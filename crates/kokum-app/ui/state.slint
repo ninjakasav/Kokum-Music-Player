@@ -1,0 +1,150 @@
+// What Rust and the interface share.
+
+export struct Item {
+    // A track, playlist or list position, depending on where the item is shown.
+    id: int,
+    title: string,
+    subtitle: string,
+    detail: string,
+    tags: [string],
+    art: image,
+    has-art: bool,
+    // A playlist's artwork: up to three covers, shown side by side.
+    covers: [image],
+    // The gradient shown without artwork.
+    top: color,
+    bottom: color,
+    favorite: bool,
+    // Such as "3 plays"; empty before the first.
+    plays: string,
+}
+
+export struct Section {
+    title: string,
+    // Its rows show how often a track was played instead of how long it is.
+    show-plays: bool,
+    items: [Item],
+}
+
+export struct SourceItem {
+    id: int,
+    name: string,
+    kind: string,
+    status: string,
+    failed: bool,
+    syncing: bool,
+}
+
+export struct FieldItem {
+    key: string,
+    label: string,
+    placeholder: string,
+    secret: bool,
+}
+
+export struct ProviderItem {
+    kind: string,
+    name: string,
+    description: string,
+    fields: [FieldItem],
+}
+
+export enum Page { home, favorites, artists, tracks, albums, genres, playlist, list, search, sources }
+
+export enum RepeatMode { off, all, one }
+
+export global App {
+    in-out property <Page> page: home;
+    // The window has the mini player's size.
+    in-out property <bool> mini;
+    // The mini player is shown, or on its way: the window keeps its size during the animation.
+    in-out property <bool> compact;
+    in property <string> message;
+
+    // Lists
+    in property <[Item]> queue;
+    in property <[Section]> sections;
+    in property <[Item]> playlists;
+    in-out property <int> playlist: -1;
+    // Its place in `playlists`.
+    in property <int> playlist-row: -1;
+    in property <string> list-title;
+    in property <[Item]> list;
+    // The list holds albums, artists or genres rather than tracks.
+    in property <bool> list-is-groups;
+    // For the Tracks and Favorites pages, which are otherwise sorted by title.
+    in-out property <bool> sort-by-plays;
+    in property <bool> library-empty;
+
+    // Player
+    in property <Item> now;
+    in property <bool> has-track;
+    in property <bool> playing;
+    in property <float> position-ms;
+    in property <float> duration-ms;
+    in property <string> position-text: "0:00";
+    in property <string> duration-text: "0:00";
+    in-out property <float> volume: 0.65;
+    in property <bool> shuffle;
+    in property <RepeatMode> repeat;
+    in property <image> backdrop;
+    in property <bool> has-backdrop;
+
+    // Sources
+    in property <[SourceItem]> sources;
+    in property <[ProviderItem]> providers;
+    in-out property <string> source-name;
+    in property <string> source-error;
+    in property <bool> adding;
+
+    callback navigate(Page);
+    callback open-playlist(int);
+    callback see-all(int);
+    callback open-group(int);
+    callback search(string);
+    // Plays an item of the queue (section -1), of a Home section, or of the list (section -2).
+    callback play(section: int, index: int);
+    callback save-queue(name: string);
+
+    callback toggle();
+    callback next();
+    callback previous();
+    callback seek(ms: float);
+    callback seek-by(ms: int);
+    callback set-volume(float);
+    callback toggle-shuffle();
+    callback cycle-repeat();
+    callback toggle-favorite();
+
+    callback set-field(key: string, value: string);
+    callback add-source(kind: string, name: string);
+    callback clear-source-form();
+    callback sync-source(int);
+    callback remove-source(int);
+
+    callback set-mini(bool);
+    // The window can be resized with its top right corner in place.
+    in property <bool> anchored;
+    // The animation to the mini player has ended.
+    callback collapsed();
+    callback close();
+}
+
+// The design file has no variables; these are its colours.
+export global Theme {
+    out property <color> accent: #7c6cff;
+    out property <color> accent-soft: #7c6cff26;
+    out property <color> panel: #12141cbf;
+    out property <color> border: #ffffff1f;
+    out property <color> text: #ffffffe6;
+    out property <color> text-dim: #ffffff99;
+    out property <color> text-faint: #ffffff8c;
+    out property <color> danger: #ff5f57;
+    out property <color> line: #ffffff14;
+    out property <color> line-soft: #ffffff0f;
+    out property <color> surface-1: #ffffff08;
+    out property <color> surface-2: #ffffff0d;
+    out property <color> surface-3: #ffffff14;
+    out property <color> surface-4: #ffffff1a;
+    out property <color> surface-5: #ffffff26;
+}

@@ -1,0 +1,311 @@
+import { App, Page, Theme } from "state.slint";
+import { Art, ChevronButton, IconButton, Label, MediaRow, NavItem, TextField, PillButton } from "widgets.slint";
+import { NowPlaying, TitleBar } from "player.slint";
+import { EmptyLibrary, HomePage, ListPage, SourcesPage } from "pages.slint";
+
+export { App, Theme }
+
+component Line inherits Rectangle {
+    height: 1px;
+    background: Theme.line-soft;
+}
+
+component Separator inherits Rectangle {
+    width: 1px;
+    background: Theme.line;
+}
+
+component LeftSidebar inherits Rectangle {
+    property <bool> naming;
+    width: 232px;
+    VerticalLayout {
+        padding: 20px;
+        padding-top: 10px;
+        spacing: 12px;
+        VerticalLayout {
+            spacing: 4px;
+            for entry in [
+                { text: "Home", icon: @image-url("icons/home.svg"), page: Page.home },
+                { text: "Favorites", icon: @image-url("icons/heart.svg"), page: Page.favorites },
+                { text: "Artists", icon: @image-url("icons/mic.svg"), page: Page.artists },
+                { text: "Tracks", icon: @image-url("icons/note.svg"), page: Page.tracks },
+                { text: "Albums", icon: @image-url("icons/disc.svg"), page: Page.albums },
+                { text: "Genres", icon: @image-url("icons/tag.svg"), page: Page.genres },
+            ]: NavItem {
+                text: entry.text;
+                icon: entry.icon;
+                active: App.page == entry.page;
+                clicked => { App.navigate(entry.page); }
+            }
+        }
+        Line { background: Theme.line; }
+        Rectangle { height: 0px; }
+        HorizontalLayout {
+            height: 32px;
+            Label {
+                text: "PLAYLISTS";
+                font-size: 11px;
+                font-weight: 500;
+                color: Theme.text-dim;
+                horizontal-stretch: 1;
+            }
+            IconButton {
+                width: 32px;
+                icon: @image-url("icons/plus.svg");
+                label: "Save the queue as a playlist";
+                enabled: App.queue.length > 0;
+                clicked => { root.naming = !root.naming; }
+            }
+        }
+        if root.naming: TextField {
+            placeholder: "Save queue as…";
+            init => { self.focus(); }
+            accepted(name) => {
+                App.save-queue(name);
+                root.naming = false;
+            }
+        }
+        list := Flickable {
+            vertical-stretch: 1;
+            content-height: App.playlists.length * 48px;
+            for item[i] in App.playlists: MediaRow {
+                x: 0;
+                y: i * 48px;
+                width: list.width;
+                height: 44px;
+                art-size: 32px;
+                item: item;
+                fill: App.page == Page.playlist && App.playlist == item.id ? Theme.surface-2 : transparent;
+                clicked => { App.open-playlist(item.id); }
+            }
+        }
+        NavItem {
+            text: "Library sources";
+            icon: @image-url("icons/library.svg");
+            active: App.page == Page.sources;
+            clicked => { App.navigate(Page.sources); }
+        }
+    }
+}
+
+component Center inherits Rectangle {
+    VerticalLayout {
+        padding: 12px;
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 8px;
+        HorizontalLayout {
+            height: 36px;
+            spacing: 16px;
+            if App.page == Page.playlist && App.playlist-row >= 0: Art {
+                width: 36px;
+                radius: 8px;
+                item: App.playlists[App.playlist-row];
+            }
+            Label {
+                text: App.list-title;
+                font-size: 24px;
+                font-weight: 600;
+                horizontal-stretch: 1;
+            }
+            if App.page == Page.tracks || App.page == Page.favorites: VerticalLayout {
+                alignment: center;
+                PillButton {
+                    text: "Most played first";
+                    active: App.sort-by-plays;
+                    clicked => {
+                        App.sort-by-plays = !App.sort-by-plays;
+                        App.navigate(App.page);
+                    }
+                }
+            }
+            TextField {
+                width: 240px;
+                placeholder: "Search";
+                has-icon: true;
+                icon: @image-url("icons/search.svg");
+                edited(text) => { App.search(text); }
+            }
+        }
+        if App.message != "": Rectangle {
+            height: 32px;
+            border-radius: 10px;
+            background: #ff5f5726;
+            Label {
+                x: 12px;
+                width: parent.width - 24px;
+                height: 100%;
+                text: App.message;
+                font-size: 12px;
+            }
+        }
+        if App.page == Page.home && !App.library-empty: HomePage { vertical-stretch: 1; }
+        if App.page == Page.home && App.library-empty: EmptyLibrary { vertical-stretch: 1; }
+        if App.page == Page.sources: SourcesPage { vertical-stretch: 1; }
+        if App.page != Page.home && App.page != Page.sources: ListPage { vertical-stretch: 1; }
+    }
+}
+
+component RightSidebar inherits Rectangle {
+    width: 340px;
+    VerticalLayout {
+        padding: 20px;
+        padding-top: 16px;
+        spacing: 16px;
+        alignment: start;
+        HorizontalLayout {
+            height: 28px;
+            Label {
+                text: "Now Playing";
+                font-size: 12px;
+                font-weight: 500;
+                color: Theme.text-dim;
+                horizontal-stretch: 1;
+            }
+        }
+        NowPlaying { spacing: 16px; }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: App.has-track ? App.now.title + " - " + App.now.subtitle + " - Kokum" : "Kokum";
+    default-font-family: "Inter";
+    default-font-size: 13px;
+    no-frame: true;
+    resize-border-width: App.mini ? 0px : 5px;
+    background: transparent;
+    preferred-width: App.mini ? 359px : 1440px;
+    preferred-height: App.mini ? 513px : 900px;
+    min-width: App.mini ? 359px : 1080px;
+    min-height: App.mini ? 513px : 640px;
+    forward-focus: keys;
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == " " {
+                App.toggle();
+                return accept;
+            }
+            if event.text == Key.RightArrow {
+                if event.modifiers.control { App.next(); } else { App.seek-by(10000); }
+                return accept;
+            }
+            if event.text == Key.LeftArrow {
+                if event.modifiers.control { App.previous(); } else { App.seek-by(-10000); }
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    // 1 is the full player, 0 the mini player.
+    property <float> openness: App.compact ? 0 : 1;
+    animate openness { duration: 300ms; easing: cubic-bezier(0.3, 0, 0.1, 1); }
+    property <bool> moving: root.openness > 0 && root.openness < 1;
+    changed openness => {
+        if root.openness == 0 && App.compact { App.collapsed(); }
+    }
+    property <length> mini-width: 359px;
+    property <length> mini-height: 513px;
+
+    // Changes its size inside the window, which is transparent.
+    frame := Rectangle {
+        x: App.anchored ? root.width - self.width : 0;
+        y: 0;
+        width: root.openness == 1 ? root.width : root.mini-width + (root.width - root.mini-width) * root.openness;
+        height: root.openness == 1 ? root.height : root.mini-height + (root.height - root.mini-height) * root.openness;
+        border-radius: root.maximized && !root.moving && !App.compact ? 0px : 16px;
+        clip: root.moving;
+        background: @linear-gradient(180deg, #7c3aed 0%, #ec4899 33.3%, #f59e0b 66.7%, #22d3ee 100%);
+        if root.openness < 1: Rectangle {
+            border-radius: frame.border-radius;
+            opacity: 1 - root.openness;
+            background: @linear-gradient(180deg, #0ea5e9 0%, #7c6cff 50%, #f472b6 100%);
+        }
+        // Blurred beforehand, once per track.
+        if App.has-backdrop: Rectangle {
+            border-radius: frame.border-radius;
+            clip: true;
+            Image {
+                width: 100%;
+                height: 100%;
+                source: App.backdrop;
+                image-fit: fill;
+            }
+        }
+        Rectangle {
+            border-radius: frame.border-radius;
+            background: Theme.panel;
+        }
+
+        // Keeps its size and its place at the right edge, so that the button stays where it is.
+        if root.openness > 0: Rectangle {
+            x: frame.width - self.width;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            opacity: ((root.openness - 0.15) / 0.6).clamp(0, 1);
+            VerticalLayout {
+                padding: 1px;
+                TitleBar {
+                    height: 40px;
+                    minimized <=> root.minimized;
+                    maximized <=> root.maximized;
+                }
+                // One line for all three columns; the vertical ones start from it.
+                Line { background: Theme.line; }
+                HorizontalLayout {
+                    LeftSidebar { }
+                    Separator { }
+                    Center { horizontal-stretch: 1; }
+                    Separator { }
+                    RightSidebar { }
+                }
+            }
+        }
+        if root.openness < 1: Rectangle {
+            x: frame.width - self.width;
+            y: 0;
+            width: root.mini-width;
+            height: root.mini-height;
+            opacity: (1 - root.openness / 0.5).clamp(0, 1);
+            VerticalLayout {
+                padding: 13px;
+                padding-top: 5px;
+                spacing: 8px;
+                alignment: start;
+                TitleBar {
+                    height: 36px;
+                    inset: 12px;
+                    resizable: false;
+                    minimized <=> root.minimized;
+                }
+                Line { }
+                // For the button below.
+                Rectangle { height: 36px; }
+                NowPlaying {
+                    spacing: 8px;
+                    art-size: 200px;
+                    bar-width: 180px;
+                    control-spacing: 10px;
+                    inset: 10px;
+                }
+            }
+        }
+        // One button for both, so that no click is lost while one turns into the other.
+        ChevronButton {
+            x: frame.width - 32px - self.width / 2;
+            y: 72px - self.height / 2;
+            width: 22px;
+            height: 22px;
+            back: root.openness < 0.5;
+            label: App.compact ? "Full player" : "Mini player";
+            clicked => { App.set-mini(!App.compact); }
+        }
+        Rectangle {
+            border-radius: parent.border-radius;
+            border-width: 1px;
+            border-color: Theme.border;
+        }
+    }
+}

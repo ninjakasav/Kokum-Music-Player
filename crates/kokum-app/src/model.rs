@@ -1,0 +1,269 @@
+//! List models. Rows are built when Slint asks for them, so long lists cost little.
+
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
+
+use kokum_core::{Group, LibraryTrack, Playlist};
+use slint::{Color, Model, ModelNotify, ModelRc, ModelTracker, SharedString, VecModel};
+
+use crate::Item;
+use crate::art::{Artwork, Key};
+
+/// Rows whose artwork is fetched before they are seen.
+const AHEAD: usize = 12;
+
+/// The design's placeholder gradients.
+const GRADIENTS: [(u32, u32); 8] = [
+    (0xff5f8f, 0x7c6cff),
+    (0x22d3ee, 0x3b82f6),
+    (0xfbbf24, 0xf97316),
+    (0x34d399, 0x0ea5e9),
+    (0xa78bfa, 0xf472b6),
+    (0xf87171, 0xfbbf24),
+    (0x60a5fa, 0x34d399),
+    (0xc084fc, 0x22d3ee),
+];
+
+pub fn gradient(seed: &str) -> (Color, Color) {
+    let hash = seed.bytes().fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(b.into()));
+    let (top, bottom) = GRADIENTS[hash as usize % GRADIENTS.len()];
+    let color = |rgb: u32| Color::from_argb_encoded(0xff00_0000 | rgb);
+    (color(top), color(bottom))
+}
+
+pub fn time(ms: u64) -> String {
+    let s = ms / 1000;
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+    } else {
+        format!("{}:{:02}", s / 60, s % 60)
+    }
+}
+
+pub fn count(tracks: usize) -> String {
+    if tracks == 1 { "1 track".into() } else { format!("{tracks} tracks") }
+}
+
+/// Empty for a track that was never played.
+fn plays(count: u32) -> String {
+    match count {
+        0 => String::new(),
+        1 => "1 play".into(),
+        n => format!("{n} plays"),
+    }
+}
+
+/// An item without artwork.
+pub fn track_item(track: &LibraryTrack) -> Item {
+    let (top, bottom) = gradient(if track.album.is_empty() { &track.title } else { &track.album });
+    let tags = [track.year.map(|y| y.to_string()), Some(time(track.duration_ms)), Some(track.genre.clone())];
+    let tags: Vec<SharedString> =
+        tags.into_iter().flatten().filter(|t| !t.is_empty()).map(Into::into).collect();
+    Item {
+        id: track.id as i32,
+        title: (&track.title).into(),
+        subtitle: (&track.artist).into(),
+        detail: time(track.duration_ms).into(),
+        tags: ModelRc::new(VecModel::from(tags)),
+        top,
+        bottom,
+        favorite: track.favorite,
+        plays: plays(track.play_count).into(),
+        ..Item::default()
+    }
+}
+
+pub enum Rows {
+    Tracks(Vec<LibraryTrack>),
+    Groups(Vec<Group>),
+    /// With the tracks whose covers make up the artwork.
+    Playlists(Vec<(Playlist, Vec<LibraryTrack>)>),
+}
+
+impl Rows {
+    fn len(&self) -> usize {
+        match self {
+            Rows::Tracks(t) => t.len(),
+            Rows::Groups(g) => g.len(),
+            Rows::Playlists(p) => p.len(),
+        }
+    }
+
+    /// The tracks that a row takes its artwork from.
+    fn artwork(&self, row: usize) -> &[LibraryTrack] {
+        match self {
+            Rows::Tracks(t) => t.get(row).map(std::slice::from_ref),
+            Rows::Groups(g) => g.get(row).map(|g| std::slice::from_ref(&g.sample)),
+            Rows::Playlists(p) => p.get(row).map(|(_, tracks)| tracks.as_slice()),
+        }
+        .unwrap_or_default()
+    }
+}
+
+pub struct ItemModel {
+    rows: RefCell<Rows>,
+    artwork: Rc<Artwork>,
+    notify: ModelNotify,
+}
+
+thread_local! {
+    static MODELS: RefCell<Vec<Weak<ItemModel>>> = const { RefCell::new(Vec::new()) };
+}
+
+impl ItemModel {
+    pub fn new(rows: Rows, artwork: &Rc<Artwork>) -> Rc<Self> {
+        let model = Rc::new(Self {
+            rows: RefCell::new(rows),
+            artwork: artwork.clone(),
+            notify: ModelNotify::default(),
+        });
+        MODELS.with_borrow_mut(|models| {
+            models.retain(|m| m.strong_count() > 0);
+            models.push(Rc::downgrade(&model));
+        });
+        model
+    }
+
+    pub fn tracks(&self) -> Vec<LibraryTrack> {
+        match &*self.rows.borrow() {
+            Rows::Tracks(t) => t.clone(),
+            Rows::Groups(_) | Rows::Playlists(_) => Vec::new(),
+        }
+    }
+
+    pub fn group(&self, row: usize) -> Option<Group> {
+        match &*self.rows.borrow() {
+            Rows::Tracks(_) | Rows::Playlists(_) => None,
+            Rows::Groups(g) => g.get(row).cloned(),
+        }
+    }
+}
+
+/// The list is a copy, because a redraw may create models.
+fn models() -> Vec<Rc<ItemModel>> {
+    MODELS.with_borrow(|m| m.iter().filter_map(Weak::upgrade).collect())
+}
+
+/// Redraws the rows that show this artwork.
+pub fn artwork_changed(key: &Key) {
+    for model in models() {
+        let rows: Vec<_> = {
+            let rows = model.rows.borrow();
+            (0..rows.len()).filter(|&r| rows.artwork(r).iter().any(|t| key.is_for(t))).collect()
+        };
+        rows.into_iter().for_each(|row| model.notify.row_changed(row));
+    }
+}
+
+/// Puts these tracks' new state into every list, which keeps its scroll position.
+pub fn tracks_changed(changed: &[LibraryTrack]) {
+    for model in models() {
+        let mut rows = Vec::new();
+        if let Rows::Tracks(tracks) = &mut *model.rows.borrow_mut() {
+            for (row, track) in tracks.iter_mut().enumerate() {
+                if let Some(new) = changed.iter().find(|t| t.id == track.id && *t != track) {
+                    *track = new.clone();
+                    rows.push(row);
+                }
+            }
+        }
+        rows.into_iter().for_each(|row| model.notify.row_changed(row));
+    }
+}
+
+impl Model for ItemModel {
+    type Data = Item;
+
+    fn row_count(&self) -> usize {
+        self.rows.borrow().len()
+    }
+
+    fn row_data(&self, row: usize) -> Option<Item> {
+        let rows = self.rows.borrow();
+        let mut item = match &*rows {
+            Rows::Playlists(playlists) => {
+                let (playlist, tracks) = playlists.get(row)?;
+                let (top, bottom) = gradient(&playlist.name);
+                let covers = self.artwork.covers(tracks).unwrap_or_default();
+                return Some(Item {
+                    id: playlist.id as i32,
+                    title: (&playlist.name).into(),
+                    subtitle: count(playlist.track_count as usize).into(),
+                    covers: ModelRc::new(VecModel::from(covers)),
+                    top,
+                    bottom,
+                    ..Item::default()
+                });
+            }
+            Rows::Tracks(tracks) => track_item(tracks.get(row)?),
+            Rows::Groups(groups) => {
+                let group = groups.get(row)?;
+                let (top, bottom) = gradient(&group.name);
+                let tracks = count(group.track_count as usize);
+                // Albums show their artist and the number of tracks; the others only the number.
+                let (subtitle, detail) = if group.artist.is_empty() {
+                    (tracks, String::new())
+                } else {
+                    (group.artist.clone(), tracks)
+                };
+                Item {
+                    id: row as i32,
+                    title: (&group.name).into(),
+                    subtitle: subtitle.into(),
+                    detail: detail.into(),
+                    top,
+                    bottom,
+                    ..Item::default()
+                }
+            }
+        };
+        // Scrolling on should find the covers there.
+        (row + 1..=row + AHEAD).filter_map(|r| rows.artwork(r).first()).for_each(|t| self.artwork.ahead(t));
+        if let Some(image) = rows.artwork(row).first().and_then(|t| self.artwork.thumb(t)) {
+            item.art = image;
+            item.has_art = true;
+        }
+        Some(item)
+    }
+
+    fn model_tracker(&self) -> &dyn ModelTracker {
+        &self.notify
+    }
+
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn labels() {
+        assert_eq!(time(72_999), "1:12");
+        assert_eq!(time(3_725_000), "1:02:05");
+        assert_eq!([0, 1, 7].map(plays), ["", "1 play", "7 plays"]);
+        assert_eq!((count(1), count(24)), ("1 track".into(), "24 tracks".into()));
+    }
+
+    #[test]
+    fn changed_tracks_are_updated_in_every_list() {
+        let track = |id| LibraryTrack { id, ..Default::default() };
+        let library = kokum_core::Library::new(
+            kokum_core::db::Db::in_memory().unwrap(),
+            kokum_core::ProviderRegistry::default(),
+            std::sync::Arc::new(kokum_core::secrets::MemorySecrets::default()),
+        );
+        let artwork = Rc::new(Artwork::new(&std::sync::Arc::new(library), crate::art::Disk(None), |_, _| {}));
+        let queue = ItemModel::new(Rows::Tracks(vec![track(1), track(2)]), &artwork);
+        let list = ItemModel::new(Rows::Tracks(vec![track(2)]), &artwork);
+        tracks_changed(&[LibraryTrack { favorite: true, play_count: 2, ..track(2) }]);
+        for item in [queue.row_data(1).unwrap(), list.row_data(0).unwrap()] {
+            assert!(item.favorite && item.plays == "2 plays");
+        }
+        assert!(!queue.row_data(0).unwrap().favorite);
+        // Playing from the list queues the new state.
+        assert!(list.tracks()[0].favorite);
+    }
+}

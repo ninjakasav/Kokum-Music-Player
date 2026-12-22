@@ -1,0 +1,503 @@
+//! The library and every built-in provider, end to end. Servers are small local mocks.
+
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use kokum_core::db::Db;
+use kokum_core::secrets::{MemorySecrets, SecretStore};
+use kokum_core::*;
+
+fn library() -> (Library, Arc<MemorySecrets>) {
+    let secrets = Arc::new(MemorySecrets::default());
+    let library = Library::new(Db::in_memory().unwrap(), ProviderRegistry::with_builtin(), secrets.clone());
+    (library, secrets)
+}
+
+fn settings(pairs: &[(&str, &str)]) -> Settings {
+    pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+}
+
+fn titles(library: &Library, query: TrackQuery) -> Vec<String> {
+    library.db().tracks(&query, None).unwrap().into_iter().map(|t| t.title).collect()
+}
+
+fn sync(library: &Library, id: i64) -> Result<SyncReport> {
+    library.sync(id, &mut |_| {})
+}
+
+/// A second of silence, tagged through a RIFF INFO chunk.
+fn write_wav(path: &Path, title: &str, artist: &str) {
+    let chunk = |id: &[u8], data: &[u8]| {
+        let mut out = [id, &(data.len() as u32).to_le_bytes(), data].concat();
+        if data.len() % 2 == 1 {
+            out.push(0);
+        }
+        out
+    };
+    let rate = 8000u32;
+    let format = [
+        &1u16.to_le_bytes()[..],
+        &1u16.to_le_bytes(),
+        &rate.to_le_bytes(),
+        &(rate * 2).to_le_bytes(),
+        &2u16.to_le_bytes(),
+        &16u16.to_le_bytes(),
+    ]
+    .concat();
+    let text = |s: &str| [s.as_bytes(), b"\0"].concat();
+    let info = [b"INFO".to_vec(), chunk(b"INAM", &text(title)), chunk(b"IART", &text(artist))].concat();
+    let body = [
+        b"WAVE".to_vec(),
+        chunk(b"fmt ", &format),
+        chunk(b"LIST", &info),
+        chunk(b"data", &vec![0; rate as usize * 2]),
+    ]
+    .concat();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, chunk(b"RIFF", &body)).unwrap();
+}
+
+#[test]
+fn local_folder_scans_incrementally_and_removes_deleted_files() {
+    let dir = tempfile::tempdir().unwrap();
+    write_wav(&dir.path().join("a/one.wav"), "One", "Ann");
+    write_wav(&dir.path().join("a/two.wav"), "Two", "Bob");
+    std::fs::write(dir.path().join("a/cover.jpg"), b"jpeg").unwrap();
+    std::fs::write(dir.path().join("a/notes.txt"), b"no").unwrap();
+
+    let (library, _) = library();
+    let id =
+        library.add_source("local-folder", "", &settings(&[("path", dir.path().to_str().unwrap())])).unwrap();
+    assert_eq!(sync(&library, id).unwrap(), SyncReport { found: 2, removed: 0, complete: true });
+    assert_eq!(library.db().sources().unwrap()[0].name, "Local folder");
+
+    let track = library.db().tracks(&TrackQuery::Search("ann on".into()), None).unwrap().remove(0);
+    assert_eq!((track.title.as_str(), track.duration_ms), ("One", 1000));
+    assert_eq!(library.artwork(&track, 100).unwrap().unwrap(), b"jpeg");
+    assert!(library.stream(&track).unwrap().location.ends_with("a/one.wav"));
+
+    // The favorite is local, and a rescan that re-reads the file keeps it.
+    library.set_favorite(&track, true).unwrap();
+    write_wav(&dir.path().join("a/one.wav"), "One again", "Ann");
+    std::fs::remove_file(dir.path().join("a/two.wav")).unwrap();
+    assert_eq!(sync(&library, id).unwrap(), SyncReport { found: 1, removed: 1, complete: true });
+    assert_eq!(titles(&library, TrackQuery::Favorites), ["One again"]);
+    assert!(titles(&library, TrackQuery::Search("bob".into())).is_empty());
+}
+
+#[test]
+fn an_unmounted_network_share_keeps_its_tracks() {
+    let dir = tempfile::tempdir().unwrap();
+    let share = dir.path().join("share");
+    write_wav(&share.join("one.wav"), "One", "Ann");
+    let (library, _) = library();
+    let id =
+        library.add_source("network-folder", "NAS", &settings(&[("path", share.to_str().unwrap())])).unwrap();
+    sync(&library, id).unwrap();
+
+    // The mount point is left as an empty folder.
+    std::fs::remove_file(share.join("one.wav")).unwrap();
+    assert!(matches!(sync(&library, id), Err(Error::Offline(_))));
+    assert_eq!(titles(&library, TrackQuery::All), ["One"]);
+    assert!(library.db().sources().unwrap()[0].error.as_ref().unwrap().contains("mounted"));
+
+    std::fs::remove_dir(&share).unwrap();
+    assert!(matches!(sync(&library, id), Err(Error::Offline(_))));
+    assert_eq!(titles(&library, TrackQuery::All), ["One"]);
+}
+
+struct Request {
+    line: String,
+    authorization: String,
+    body: String,
+}
+
+/// Answers each request with (status, content type, body).
+fn serve(
+    handler: impl Fn(&Request) -> (u16, &'static str, String) + Send + Sync + 'static,
+) -> (String, Arc<Mutex<Vec<String>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let seen = log.clone();
+    let handler = Arc::new(handler);
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let (handler, seen) = (handler.clone(), seen.clone());
+            std::thread::spawn(move || {
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                    return;
+                }
+                let mut headers = HashMap::new();
+                loop {
+                    let mut header = String::new();
+                    reader.read_line(&mut header).unwrap();
+                    let Some((k, v)) = header.trim().split_once(": ") else { break };
+                    headers.insert(k.to_lowercase(), v.to_string());
+                }
+                let length = headers.get("content-length").map_or(0, |l| l.parse().unwrap());
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).unwrap();
+                let request = Request {
+                    line: line.trim_end_matches(" HTTP/1.1\r\n").into(),
+                    authorization: headers.remove("authorization").unwrap_or_default(),
+                    body: String::from_utf8(body).unwrap(),
+                };
+                seen.lock().unwrap().push(request.line.clone());
+                let (status, kind, body) = handler(&request);
+                write!(
+                stream,
+                "HTTP/1.1 {status} X\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+            });
+        }
+    });
+    (url, log)
+}
+
+fn subsonic_reply(line: &str) -> (u16, &'static str, String) {
+    let json = |body: &str| {
+        (
+            200,
+            "application/json",
+            format!(r#"{{"subsonic-response":{{"status":"ok","version":"1.16.1"{body}}}}}"#),
+        )
+    };
+    let songs = r#"[{"id":"s1","title":"Tide","artist":"Maren","album":"Low","genre":"Ambient","year":2023,
+        "duration":245,"created":"2024-02-29T12:30:15Z","coverArt":"c1","starred":"2024-03-01T00:00:00Z","playCount":7,"played":"2024-03-02T00:00:00Z"},
+        {"id":2,"title":"Rain","artist":"KODA","album":"Low","duration":10,"isVideo":false}]"#;
+    let method = line.split("/rest/").nth(1).unwrap().split('.').next().unwrap();
+    match method {
+        _ if !line.contains("u=me&t=") => {
+            (200, "application/json", r#"{"subsonic-response":{"status":"failed","error":{"code":40,"message":"Wrong username or password"}}}"#.into())
+        }
+        "search3" => json(&format!(r#","searchResult3":{{"song":{songs}}}"#)),
+        "getAlbumList2" => json(r#","albumList2":{"album":[{"id":"a1","name":"Low"}]}"#),
+        "getAlbum" => json(&format!(r#","album":{{"id":"a1","song":{songs}}}"#)),
+        "getPlaylists" => json(r#","playlists":{"playlist":[{"id":"p1","name":"Mix"}]}"#),
+        "getPlaylist" => json(r#","playlist":{"id":"p1","entry":[{"id":"2"},{"id":"s1"},{"id":"gone"}]}"#),
+        // Rain was starred, and Tide unstarred, in the server's own interface.
+        "getStarred2" => json(r#","starred2":{"song":[{"id":"2","title":"Rain"}]}"#),
+        "getCoverArt" => (200, "image/png", "png".into()),
+        _ => json(""),
+    }
+}
+
+#[test]
+fn navidrome_and_subsonic() {
+    for (kind, listing) in [("navidrome", "search3"), ("subsonic", "getAlbum.view")] {
+        let (url, log) = serve(|r| subsonic_reply(&r.line));
+        let (library, secrets) = library();
+        let wrong = settings(&[("url", &url), ("username", "you"), ("password", "x")]);
+        assert!(matches!(library.add_source(kind, "", &wrong), Err(Error::Auth(_))));
+        assert!(library.db().sources().unwrap().is_empty());
+
+        let good = settings(&[("url", &url), ("username", "me"), ("password", "sesame")]);
+        let id = library.add_source(kind, "Home server", &good).unwrap();
+        assert_eq!(sync(&library, id).unwrap().found, 2);
+        assert!(log.lock().unwrap().iter().any(|l| l.contains(listing)), "{kind}");
+
+        // The password is only in the keychain, and is never sent.
+        assert_eq!(
+            library.db().sources().unwrap()[0].settings,
+            settings(&[("url", &url), ("username", "me")])
+        );
+        assert_eq!(secrets.get(&format!("source-{id}-password")).unwrap().unwrap(), "sesame");
+        assert!(!log.lock().unwrap().iter().any(|l| l.contains("sesame")));
+
+        let tide = library.db().tracks(&TrackQuery::Favorites, None).unwrap().remove(0);
+        assert_eq!((tide.title.as_str(), tide.duration_ms, tide.year), ("Tide", 245_000, Some(2023)));
+        assert_eq!(library.artwork(&tide, 64).unwrap().unwrap(), b"png");
+        let stream = library.stream(&tide).unwrap().location;
+        assert!(
+            stream.contains("/rest/stream.view?")
+                && stream.contains("id=s1")
+                && stream.contains("format=raw")
+        );
+
+        let playlist = library.db().playlists().unwrap().remove(0);
+        assert_eq!((playlist.name.as_str(), playlist.track_count), ("Mix", 2));
+        assert_eq!(titles(&library, TrackQuery::Playlist(playlist.id)), ["Rain", "Tide"]);
+
+        // The server's plays count here too.
+        assert_eq!(tide.play_count, 7);
+        assert_eq!(titles(&library, TrackQuery::MostPlayed), ["Tide"]);
+
+        assert_eq!(library.refresh_favorites(id).unwrap().len(), 2);
+        assert_eq!(titles(&library, TrackQuery::Favorites), ["Rain"]);
+        assert!(library.refresh_favorites(id).unwrap().is_empty());
+
+        // This server ignores changes, which must not go unnoticed.
+        assert!(matches!(library.set_favorite(&tide, true), Err(Error::Remote(_))));
+        assert_eq!(titles(&library, TrackQuery::Favorites), ["Rain"]);
+        library.set_favorite(&tide, false).unwrap();
+        library.report_playback(&tide, PlaybackReport::Played).unwrap();
+        // The mock server still says 7: the new play isn't lost.
+        sync(&library, id).unwrap();
+        assert_eq!(library.db().track(tide.id).unwrap().play_count, 8);
+        let log = log.lock().unwrap();
+        assert!(log.iter().any(|l| l.contains("/rest/unstar.view")));
+        assert!(log.iter().any(|l| l.contains("/rest/scrobble.view") && l.contains("submission=true")));
+        drop(log);
+        assert_eq!(titles(&library, TrackQuery::RecentlyPlayed), ["Tide"]);
+
+        library.remove_source(id).unwrap();
+        assert!(titles(&library, TrackQuery::All).is_empty());
+        assert_eq!(secrets.get(&format!("source-{id}-password")).unwrap(), None);
+    }
+}
+
+#[test]
+fn jellyfin_signs_in_again_when_its_token_expires() {
+    let logins = Mutex::new(0);
+    let favorite = Mutex::new(true);
+    let (url, log) = serve(move |r| {
+        let json = |body: &str| (200, "application/json", body.to_string());
+        let mut logins = logins.lock().unwrap();
+        if r.line.starts_with("POST /Users/AuthenticateByName") {
+            if !r.body.contains(r#""Pw":"sesame""#) || !r.authorization.contains("DeviceId=") {
+                return (401, "text/plain", String::new());
+            }
+            *logins += 1;
+            return json(&format!(r#"{{"AccessToken":"t{logins}","User":{{"Id":"u1"}}}}"#));
+        }
+        // The first token never works.
+        if *logins < 2 || r.authorization != format!("MediaBrowser Token=\"t{logins}\"") {
+            return (401, "text/plain", String::new());
+        }
+        match r.line.as_str() {
+            l if l.starts_with("DELETE /UserFavoriteItems/j1") => {
+                *favorite.lock().unwrap() = false;
+                json("{}")
+            }
+            l if l.contains("filters=IsFavorite") && !*favorite.lock().unwrap() => json(r#"{"Items":[]}"#),
+            l if l.contains("includeItemTypes=Audio") => json(
+                r#"{"Items":[{"Id":"j1","Name":"Orbit","Artists":["A","B"],"Album":"Sat","AlbumId":"al","AlbumPrimaryImageTag":"x",
+                   "Genres":["Lo-fi"],"ProductionYear":2022,"RunTimeTicks":3110000000,"DateCreated":"2024-01-01T00:00:00.0000000Z",
+                   "UserData":{"IsFavorite":true,"PlayCount":3,"LastPlayedDate":"2024-03-02T00:00:00Z"}}],"TotalRecordCount":1}"#,
+            ),
+            l if l.contains("includeItemTypes=Playlist") => json(r#"{"Items":[{"Id":"p","Name":"Mix"}]}"#),
+            l if l.contains("/Playlists/p/Items") => json(r#"{"Items":[{"Id":"j1"}]}"#),
+            l if l.contains("/Images/Primary") => (404, "text/plain", String::new()),
+            _ => (204, "text/plain", String::new()),
+        }
+    });
+    let (library, _) = library();
+    let id = library
+        .add_source("jellyfin", "", &settings(&[("url", &url), ("username", "me"), ("password", "sesame")]))
+        .unwrap();
+    assert_eq!(sync(&library, id).unwrap().found, 1);
+    let track = library.db().tracks(&TrackQuery::Favorites, None).unwrap().remove(0);
+    assert_eq!(
+        (track.artist.as_str(), track.duration_ms, track.artwork_id.as_deref()),
+        ("A, B", 311_000, Some("al"))
+    );
+    assert_eq!(library.artwork(&track, 64).unwrap(), None);
+    assert_eq!(library.db().playlists().unwrap()[0].track_count, 1);
+    assert_eq!(track.play_count, 3);
+    assert_eq!(titles(&library, TrackQuery::RecentlyPlayed), ["Orbit"]);
+    library.db().set_favorite(track.id, false).unwrap();
+    assert_eq!(library.refresh_favorites(id).unwrap(), [track.id]);
+    let stream = library.stream(&track).unwrap();
+    assert_eq!(stream.location, format!("{url}/Audio/j1/stream?static=true"));
+    assert_eq!(stream.headers[0].1, "MediaBrowser Token=\"t2\"");
+    library.set_favorite(&track, false).unwrap();
+    library.report_playback(&track, PlaybackReport::Started).unwrap();
+    library.report_playback(&track, PlaybackReport::Played).unwrap();
+    let log = log.lock().unwrap();
+    assert!(log.iter().any(|l| l.starts_with("DELETE /UserFavoriteItems/j1?userId=u1")));
+    assert!(log.iter().any(|l| l.contains("filters=IsFavorite")));
+    assert!(log.iter().any(|l| l == "POST /Sessions/Playing"));
+    assert!(log.iter().any(|l| l.starts_with("POST /UserPlayedItems/j1?userId=u1")));
+}
+
+/// A provider the library knows nothing about: it fails or stops early on request.
+struct Custom(Mutex<Vec<(u32, Result<Scan>)>>);
+
+impl LibraryProvider for Custom {
+    fn check(&self) -> Result<()> {
+        Ok(())
+    }
+    fn scan(&self, _: &KnownTracks, sink: &mut ScanSink) -> Result<Scan> {
+        let (count, outcome) = self.0.lock().unwrap().remove(0);
+        for i in 0..count {
+            let track = Track {
+                remote_id: i.to_string(),
+                title: format!("T{i:03}"),
+                album: "X".into(),
+                ..Track::default()
+            };
+            sink(ScanItem::Track(Box::new(track)))?;
+        }
+        outcome
+    }
+    fn stream(&self, _: &str) -> Result<StreamSource> {
+        Err(Error::NotFound("track"))
+    }
+    fn artwork(&self, _: &str, _: u32) -> Result<Option<Vec<u8>>> {
+        Ok(None)
+    }
+}
+
+#[test]
+fn custom_providers_plug_in_and_failed_syncs_remove_nothing() {
+    let mut registry = ProviderRegistry::default();
+    registry.register(ProviderDescriptor {
+        kind: "custom",
+        name: "Custom",
+        description: "",
+        fields: &[],
+        build: Arc::new(|_| {
+            Ok(Arc::new(Custom(Mutex::new(vec![
+                (450, Ok(Scan::Complete)),
+                (210, Err(Error::Offline("gone".into()))),
+                (1, Ok(Scan::Partial)),
+                (3, Ok(Scan::Complete)),
+            ]))))
+        }),
+    });
+    let library = Library::new(Db::in_memory().unwrap(), registry, Arc::new(MemorySecrets::default()));
+    let id = library.add_source("custom", "", &Settings::new()).unwrap();
+    let count = || library.db().sources().unwrap()[0].track_count;
+
+    let mut progress = Vec::new();
+    library.sync(id, &mut |n| progress.push(n)).unwrap();
+    assert_eq!((count(), progress), (450, vec![200, 400, 450]));
+    assert!(sync(&library, id).is_err());
+    assert_eq!(count(), 450);
+    assert!(!sync(&library, id).unwrap().complete);
+    assert_eq!(count(), 450);
+    assert_eq!(sync(&library, id).unwrap().removed, 447);
+    assert_eq!(count(), 3);
+    assert_eq!(library.db().sources().unwrap()[0].error, None);
+
+    let albums = library.db().groups(GroupBy::Album).unwrap();
+    assert_eq!((albums[0].name.as_str(), albums[0].track_count), ("X", 3));
+    // Search text is never read as query syntax.
+    assert!(titles(&library, TrackQuery::Search("\"x* OR (".into())).is_empty());
+}
+
+#[test]
+fn subsonic_fetches_albums_in_parallel() {
+    let (url, _) = serve(|r| {
+        let ok = |body: String| {
+            let json = format!(r#"{{"subsonic-response":{{"status":"ok"{body}}}}}"#);
+            (200, "application/json", json)
+        };
+        if r.line.contains("getAlbumList2") {
+            let albums: Vec<_> = (0..18).map(|i| format!(r#"{{"id":"{i}","name":"A"}}"#)).collect();
+            return ok(format!(r#","albumList2":{{"album":[{}]}}"#, albums.join(",")));
+        }
+        if r.line.contains("/getAlbum.view") {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            let id = r.line.rsplit("id=").next().unwrap();
+            // One album disappears during the scan.
+            if id == "7" {
+                let gone =
+                    r#"{"subsonic-response":{"status":"failed","error":{"code":70,"message":"gone"}}}"#;
+                return (200, "application/json", gone.into());
+            }
+            return ok(format!(r#","album":{{"song":[{{"id":"s{id}","title":"T","album":"A"}}]}}"#));
+        }
+        ok(String::new())
+    });
+    let (library, _) = library();
+    let id = library
+        .add_source("subsonic", "", &settings(&[("url", &url), ("username", "me"), ("password", "x")]))
+        .unwrap();
+    let begin = std::time::Instant::now();
+    assert_eq!(sync(&library, id).unwrap().found, 17);
+    // One at a time takes 1.8 s.
+    assert!(begin.elapsed().as_millis() < 1200, "{:?}", begin.elapsed());
+}
+
+#[test]
+fn removing_a_source_ends_its_sync() {
+    let mut registry = ProviderRegistry::default();
+    registry.register(ProviderDescriptor {
+        kind: "custom",
+        name: "Custom",
+        description: "",
+        fields: &[],
+        build: Arc::new(|_| Ok(Arc::new(Custom(Mutex::new(vec![(900, Ok(Scan::Complete))]))))),
+    });
+    let library = Library::new(Db::in_memory().unwrap(), registry, Arc::new(MemorySecrets::default()));
+    let id = library.add_source("custom", "", &Settings::new()).unwrap();
+    let mut batches = 0;
+    let result = library.sync(id, &mut |_| {
+        batches += 1;
+        library.remove_source(id).unwrap();
+    });
+    assert!(matches!(result, Err(Error::NotFound("source"))), "{result:?}");
+    assert_eq!(batches, 1);
+    assert!(titles(&library, TrackQuery::All).is_empty());
+}
+
+#[test]
+fn a_favorite_set_during_a_sync_survives_it() {
+    let (url, _) = serve(|r| subsonic_reply(&r.line));
+    let (library, _) = library();
+    let id = library
+        .add_source("navidrome", "", &settings(&[("url", &url), ("username", "me"), ("password", "x")]))
+        .unwrap();
+    sync(&library, id).unwrap();
+    let find = |title: &str| {
+        library.db().tracks(&TrackQuery::All, None).unwrap().into_iter().find(|t| t.title == title).unwrap()
+    };
+    // The server's answer, from before these changes, has Tide as the only favorite.
+    library
+        .sync(id, &mut |_| {
+            library.set_favorite(&find("Rain"), true).unwrap();
+            library.set_favorite(&find("Tide"), false).unwrap();
+        })
+        .unwrap();
+    assert_eq!(titles(&library, TrackQuery::Favorites), ["Rain"]);
+
+    // A change from before a sync gives way to the server.
+    sync(&library, id).unwrap();
+    assert_eq!(titles(&library, TrackQuery::Favorites), ["Tide"]);
+}
+
+#[test]
+fn playlist_covers_come_from_different_albums() {
+    let (library, _) = library();
+    let track = |id: &str, album: &str, art: Option<&str>| {
+        ScanItem::Track(Box::new(Track {
+            remote_id: id.into(),
+            title: id.into(),
+            album: album.into(),
+            artwork_id: art.map(Into::into),
+            ..Track::default()
+        }))
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let source =
+        library.add_source("local-folder", "", &settings(&[("path", dir.path().to_str().unwrap())])).unwrap();
+    let items = [
+        track("1", "A", Some("a1")),
+        track("2", "A", Some("a2")),
+        track("3", "B", None),
+        track("4", "C", Some("c")),
+        track("5", "", Some("c")),
+        track("6", "", Some("d")),
+        track("7", "E", Some("e")),
+    ];
+    library.db().store(source, 1, &items).unwrap();
+    let mut ids: Vec<_> = library.db().tracks(&TrackQuery::All, None).unwrap().iter().map(|t| t.id).collect();
+    ids.sort_unstable();
+    let list = library.db().create_playlist("Mix", &ids).unwrap();
+    let short = library.db().create_playlist("Short", &ids[1..3]).unwrap();
+    let covers = |id| -> Vec<String> {
+        library.db().playlist_covers(id, 3).unwrap().into_iter().map(|t| t.title).collect()
+    };
+    assert_eq!(covers(list), ["1", "4", "6"]);
+    assert_eq!(covers(short), ["2"]);
+}

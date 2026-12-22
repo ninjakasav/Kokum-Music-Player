@@ -1,0 +1,40 @@
+[workspace]
+resolver = "3"
+members = ["crates/kokum-core", "crates/kokum-player", "crates/kokum-app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+publish = false
+
+[workspace.dependencies]
+kokum-core = { path = "crates/kokum-core" }
+kokum-player = { path = "crates/kokum-player" }
+anyhow = "1"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+libmpv2 = "7"
+libmpv2-sys = "4"
+lofty = "0.26"
+log = "0.4"
+env_logger = "0.11"
+md5 = "0.8"
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# The feature may change in any minor release, hence the "~".
+slint = { version = "~1.19", features = ["unstable-winit-030"] }
+slint-build = "1.19"
+souvlaki = "0.9"
+tempfile = "3"
+thiserror = "2"
+ureq = { version = "3", features = ["json"] }
+walkdir = "2"
+directories = "6"
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+rand = "0.9"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

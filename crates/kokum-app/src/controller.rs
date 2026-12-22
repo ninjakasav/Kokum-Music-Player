@@ -1,0 +1,989 @@
+//! Connects the interface to the library and the player.
+//!
+//! The controller lives on the interface thread. Queries run in order on one worker thread; calls
+//! that may wait for a server or a disk get a thread of their own. Both report back with [`post`].
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::mpsc::{Sender, channel};
+use std::time::Duration;
+
+use kokum_core::{
+    Error, FieldKind, GroupBy, Library, LibraryTrack, PlaybackReport, Result, Settings, TrackQuery,
+};
+use kokum_player::{Event, Options, Player, Repeat};
+use slint::{ComponentHandle, Image, LogicalSize, ModelRc, SharedString, VecModel};
+
+use crate::art::{self, Artwork};
+use crate::media::Media;
+use crate::model::{ItemModel, Rows, count, time, track_item};
+use crate::place::{self, Anchor};
+use crate::pointer::Pointer;
+use crate::{App, FieldItem, Item, MainWindow, Page, ProviderItem, RepeatMode, Section, SourceItem};
+
+/// Tracks a Home section queues when one of them is played; four are shown.
+const SECTION: u32 = 50;
+/// A play counts after half the track or four minutes, as scrobblers do.
+const PLAYED_MS: u64 = 4 * 60 * 1000;
+/// How often the servers' favorites are fetched.
+const FAVORITES_EVERY: Duration = Duration::from_secs(60);
+const MINI: LogicalSize = LogicalSize::new(359.0, 513.0);
+/// Each takes 8 ms.
+const RESIZE_TRIES: u32 = 90;
+
+thread_local! {
+    static CONTROLLER: RefCell<Option<Rc<Controller>>> = const { RefCell::new(None) };
+}
+
+/// Runs something on the interface thread, unless the app is closing.
+pub fn post(f: impl FnOnce(&Rc<Controller>) + Send + 'static) {
+    let _ = slint::invoke_from_event_loop(move || {
+        let controller = CONTROLLER.with_borrow(Clone::clone);
+        if let Some(controller) = controller {
+            f(&controller);
+        }
+    });
+}
+
+type Job = Box<dyn FnOnce(&Library) + Send>;
+
+struct HomeSection {
+    title: &'static str,
+    query: TrackQuery,
+    model: Rc<ItemModel>,
+}
+
+/// The current track's progress towards counting as played.
+#[derive(Default)]
+struct Listening {
+    track: Option<LibraryTrack>,
+    position_ms: u64,
+    heard_ms: u64,
+    counted: bool,
+}
+
+pub struct Controller {
+    ui: slint::Weak<MainWindow>,
+    library: Arc<Library>,
+    player: Player,
+    artwork: Rc<Artwork>,
+    media: RefCell<Option<Media>>,
+    jobs: Sender<Job>,
+    sections: RefCell<Vec<HomeSection>>,
+    list: RefCell<Rc<ItemModel>>,
+    queue: RefCell<Vec<LibraryTrack>>,
+    listening: RefCell<Listening>,
+    form: RefCell<Settings>,
+    syncing: RefCell<HashSet<i64>>,
+    /// Rises with every change of the list, so that late results are dropped.
+    list_version: Cell<u32>,
+    message_version: Cell<u32>,
+    full_size: Cell<Option<LogicalSize>>,
+    was_maximized: Cell<bool>,
+    /// The window is changing its size, between the animation and the mini player.
+    resizing: Cell<bool>,
+    /// What was asked for last, perhaps while resizing.
+    wants_mini: Cell<bool>,
+    pointer: Rc<Pointer>,
+    anchor: Anchor,
+    corner: Cell<slint::PhysicalPosition>,
+    favorites_timer: slint::Timer,
+}
+
+/// `covers` is the folder that keeps artwork.
+pub fn start(
+    ui: &MainWindow,
+    library: Arc<Library>,
+    covers: Option<PathBuf>,
+    silent: bool,
+) -> anyhow::Result<()> {
+    let resolver = library.clone();
+    let player = Player::new(
+        Options { silent },
+        move |track| resolver.stream(track).map_err(|e| e.to_string()),
+        |event| post(move |c| c.player_event(event)),
+    )?;
+    let artwork = Rc::new(Artwork::new(&library, art::Disk(covers), |key, outcome| {
+        post(move |c| {
+            let retry = c.artwork.store(key.clone(), outcome);
+            crate::model::artwork_changed(&key);
+            if let Some(delay) = retry {
+                slint::Timer::single_shot(delay, move || {
+                    post(move |c| {
+                        c.artwork.retry(&key);
+                        crate::model::artwork_changed(&key);
+                    });
+                });
+            }
+        });
+    }));
+    let (jobs, queue) = channel::<Job>();
+    let worker = library.clone();
+    std::thread::spawn(move || queue.into_iter().for_each(|job| job(&worker)));
+
+    let anchor = Anchor::detect();
+    let controller = Rc::new(Controller {
+        ui: ui.as_weak(),
+        player,
+        list: RefCell::new(ItemModel::new(Rows::Tracks(Vec::new()), &artwork)),
+        artwork,
+        // The demo shouldn't take over the media keys.
+        media: RefCell::new(if silent { None } else { Media::new() }),
+        jobs,
+        library,
+        sections: RefCell::default(),
+        queue: RefCell::default(),
+        listening: RefCell::default(),
+        form: RefCell::default(),
+        syncing: RefCell::default(),
+        list_version: Cell::default(),
+        message_version: Cell::default(),
+        full_size: Cell::default(),
+        was_maximized: Cell::default(),
+        resizing: Cell::default(),
+        wants_mini: Cell::default(),
+        pointer: Pointer::follow(ui.window()),
+        anchor,
+        corner: Cell::default(),
+        favorites_timer: slint::Timer::default(),
+    });
+    ui.global::<App>().set_anchored(anchor != Anchor::Unsupported);
+    CONTROLLER.set(Some(controller.clone()));
+    controller.connect(ui);
+    controller.show_providers();
+    controller.player.set_volume(ui.global::<App>().get_volume());
+    controller.navigate(Page::Home);
+    controller.library_changed();
+    for source in controller.library.db().sources()? {
+        controller.sync(source.id);
+    }
+    controller.favorites_timer.start(slint::TimerMode::Repeated, FAVORITES_EVERY, || {
+        post(|c| c.refresh_favorites());
+    });
+    Ok(())
+}
+
+/// Ends playback; call it after the event loop.
+pub fn stop() {
+    drop(CONTROLLER.take());
+}
+
+impl Controller {
+    pub fn player(&self) -> &Player {
+        &self.player
+    }
+
+    pub fn library(&self) -> &Library {
+        &self.library
+    }
+
+    fn with_app(&self, f: impl FnOnce(App)) {
+        if let Some(ui) = self.ui.upgrade() {
+            f(ui.global::<App>());
+        }
+    }
+
+    fn connect(self: &Rc<Self>, ui: &MainWindow) {
+        let app = ui.global::<App>();
+        // A weak reference, because the window outlives the controller.
+        macro_rules! on {
+            ($callback:ident, |$c:ident $(, $arg:ident)*| $body:expr) => {{
+                let weak = Rc::downgrade(self);
+                app.$callback(move |$($arg),*| {
+                    if let Some($c) = weak.upgrade() { $body; }
+                });
+            }};
+        }
+        on!(on_navigate, |c, page| c.navigate(page));
+        on!(on_open_playlist, |c, id| c.open_playlist(id));
+        on!(on_see_all, |c, section| c.see_all(section as usize));
+        on!(on_open_group, |c, row| c.open_group(row as usize));
+        on!(on_search, |c, text| c.search(&text));
+        on!(on_play, |c, section, index| c.play(section, index as usize));
+        on!(on_save_queue, |c, name| c.save_queue(&name));
+        on!(on_toggle, |c| c.player.toggle());
+        on!(on_next, |c| c.player.next());
+        on!(on_previous, |c| c.player.previous());
+        on!(on_seek, |c, ms| c.player.seek(ms.max(0.0) as u64));
+        on!(on_seek_by, |c, ms| c.player.seek_by(ms.into()));
+        on!(on_set_volume, |c, volume| c.player.set_volume(volume));
+        on!(on_toggle_shuffle, |c| c.toggle_shuffle());
+        on!(on_cycle_repeat, |c| c.cycle_repeat());
+        on!(on_toggle_favorite, |c| c.toggle_favorite());
+        on!(on_set_field, |c, key, value| c.form.borrow_mut().insert(key.into(), value.into()));
+        on!(on_clear_source_form, |c| c.clear_form());
+        on!(on_add_source, |c, kind, name| c.add_source(kind.into(), name.into()));
+        on!(on_sync_source, |c, id| c.sync(id.into()));
+        on!(on_remove_source, |c, id| c.remove_source(id.into()));
+        on!(on_set_mini, |c, mini| c.set_mini(mini));
+        on!(on_collapsed, |c| c.collapsed());
+        app.on_close(|| drop(slint::quit_event_loop()));
+    }
+
+    /// Runs a query, then shows its result.
+    fn query<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&Library) -> Result<T> + Send + 'static,
+        show: impl FnOnce(&Rc<Self>, T) + Send + 'static,
+    ) {
+        let _ = self.jobs.send(Box::new(move |library| {
+            let result = work(library);
+            post(move |c| match result {
+                Ok(value) => show(c, value),
+                Err(e) => c.message(&e.to_string()),
+            });
+        }));
+    }
+
+    /// Runs something that may take long.
+    fn spawn<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&Library) -> T + Send + 'static,
+        done: impl FnOnce(&Rc<Self>, T) + Send + 'static,
+    ) {
+        let library = self.library.clone();
+        std::thread::spawn(move || {
+            let result = work(&library);
+            post(move |c| done(c, result));
+        });
+    }
+
+    fn message(&self, text: &str) {
+        self.with_app(|app| app.set_message(text.into()));
+        let version = self.message_version.get() + 1;
+        self.message_version.set(version);
+        slint::Timer::single_shot(Duration::from_secs(6), move || {
+            post(move |c| {
+                if c.message_version.get() == version {
+                    c.with_app(|app| app.set_message("".into()));
+                }
+            });
+        });
+    }
+
+    // Browsing
+
+    pub fn navigate(&self, page: Page) {
+        self.with_app(|app| {
+            app.set_page(page);
+            app.set_playlist(-1);
+        });
+        match page {
+            Page::Home => {
+                self.title("Home");
+                self.refresh_home(true);
+            }
+            Page::Sources => {
+                self.title("Library sources");
+                self.refresh_sources();
+            }
+            Page::Favorites => {
+                self.show_tracks("Favorites", TrackQuery::Favorites);
+                self.refresh_favorites();
+            }
+            Page::Tracks => self.show_tracks("Tracks", TrackQuery::All),
+            Page::Artists => self.show_groups("Artists", GroupBy::Artist),
+            Page::Albums => self.show_groups("Albums", GroupBy::Album),
+            Page::Genres => self.show_groups("Genres", GroupBy::Genre),
+            // These have their own entry points.
+            Page::Playlist | Page::List | Page::Search => {}
+        }
+    }
+
+    fn title(&self, title: &str) {
+        self.with_app(|app| app.set_list_title(title.into()));
+    }
+
+    fn show_tracks(&self, title: &str, query: TrackQuery) {
+        // Random and similar lists have no natural end.
+        let limit = matches!(query, TrackQuery::Random | TrackQuery::Similar(_) | TrackQuery::Search(_));
+        let by_plays = matches!(query, TrackQuery::All | TrackQuery::Favorites)
+            && self.ui.upgrade().is_some_and(|ui| ui.global::<App>().get_sort_by_plays());
+        self.show_list(title, false, move |library| {
+            let mut tracks = library.db().tracks(&query, limit.then_some(500))?;
+            if by_plays {
+                // Equal counts stay sorted by title.
+                tracks.sort_by_key(|t| std::cmp::Reverse(t.play_count));
+            }
+            Ok(Rows::Tracks(tracks))
+        });
+    }
+
+    fn show_groups(&self, title: &str, by: GroupBy) {
+        self.show_list(title, true, move |library| Ok(Rows::Groups(library.db().groups(by)?)));
+    }
+
+    fn show_list(
+        &self,
+        title: &str,
+        groups: bool,
+        rows: impl FnOnce(&Library) -> Result<Rows> + Send + 'static,
+    ) {
+        let version = self.list_version.get() + 1;
+        self.list_version.set(version);
+        self.title(title);
+        self.query(rows, move |c, rows| {
+            if c.list_version.get() == version {
+                let model = ItemModel::new(rows, &c.artwork);
+                c.with_app(|app| {
+                    app.set_list_is_groups(groups);
+                    app.set_list(model.clone().into());
+                });
+                *c.list.borrow_mut() = model;
+            }
+        });
+    }
+
+    pub fn open_playlist(&self, id: i32) {
+        self.query(
+            |library| library.db().playlists(),
+            move |c, playlists| {
+                let row = playlists.iter().position(|p| p.id == i64::from(id));
+                if let Some((row, playlist)) = row.and_then(|r| Some((r, playlists.get(r)?))) {
+                    c.with_app(|app| {
+                        app.set_page(Page::Playlist);
+                        app.set_playlist(id);
+                        app.set_playlist_row(row as i32);
+                    });
+                    c.show_tracks(&playlist.name, TrackQuery::Playlist(playlist.id));
+                }
+            },
+        );
+    }
+
+    fn open_group(&self, row: usize) {
+        let list = self.list.borrow().clone();
+        let Some(group) = list.group(row) else { return };
+        let page = self.ui.upgrade().map(|ui| ui.global::<App>().get_page());
+        let name = group.name.clone();
+        let query = match page {
+            Some(Page::Albums) => TrackQuery::Album { name, artist: group.artist.clone() },
+            Some(Page::Artists) => TrackQuery::Artist(name),
+            _ => TrackQuery::Genre(name),
+        };
+        self.with_app(|app| app.set_page(Page::List));
+        self.show_tracks(&group.name, query);
+    }
+
+    fn see_all(&self, section: usize) {
+        let Some((title, query)) = self.sections.borrow().get(section).map(|s| (s.title, s.query.clone()))
+        else {
+            return;
+        };
+        self.with_app(|app| app.set_page(Page::List));
+        self.show_tracks(title, query);
+    }
+
+    fn search(&self, text: &str) {
+        if text.trim().is_empty() {
+            return self.navigate(Page::Home);
+        }
+        self.with_app(|app| {
+            app.set_page(Page::Search);
+            app.set_playlist(-1);
+        });
+        self.show_tracks("Search", TrackQuery::Search(text.into()));
+    }
+
+    /// `all` also draws new random tracks.
+    fn refresh_home(&self, all: bool) {
+        let current = self.listening.borrow().track.as_ref().map(|t| t.id);
+        let mut wanted = vec![
+            ("Recently Played", TrackQuery::RecentlyPlayed),
+            ("Most Played", TrackQuery::MostPlayed),
+            ("Recently Added", TrackQuery::RecentlyAdded),
+        ];
+        wanted.extend(current.map(|id| ("Similar", TrackQuery::Similar(id))));
+        wanted.push(("Random Tracks", TrackQuery::Random));
+        // Random order must not change under the pointer, so those lists are kept while they apply.
+        let kept: Vec<_> = self
+            .sections
+            .borrow()
+            .iter()
+            .filter(|s| !all && matches!(s.query, TrackQuery::Random | TrackQuery::Similar(_)))
+            .map(|s| (s.query.clone(), s.model.tracks()))
+            .collect();
+        let load = move |library: &Library| {
+            let db = library.db();
+            wanted
+                .into_iter()
+                .map(|(title, query)| {
+                    let tracks = match kept.iter().find(|(q, t)| *q == query && !t.is_empty()) {
+                        Some((_, tracks)) => tracks.clone(),
+                        None => db.tracks(&query, Some(SECTION))?,
+                    };
+                    Ok((title, query, tracks))
+                })
+                .collect::<Result<Vec<_>>>()
+        };
+        self.query(load, |c, loaded| {
+            let sections: Vec<_> = loaded
+                .into_iter()
+                .filter(|(_, _, tracks)| !tracks.is_empty())
+                .map(|(title, query, tracks)| HomeSection {
+                    title,
+                    query,
+                    model: ItemModel::new(Rows::Tracks(tracks), &c.artwork),
+                })
+                .collect();
+            let items: Vec<_> = sections
+                .iter()
+                .map(|s| Section {
+                    title: s.title.into(),
+                    show_plays: s.query == TrackQuery::MostPlayed,
+                    items: s.model.clone().into(),
+                })
+                .collect();
+            c.with_app(|app| {
+                app.set_library_empty(items.is_empty());
+                app.set_sections(ModelRc::new(VecModel::from(items)));
+            });
+            *c.sections.borrow_mut() = sections;
+        });
+    }
+
+    fn refresh_playlists(&self) {
+        let load = |library: &Library| {
+            let db = library.db();
+            let playlists = db.playlists()?.into_iter();
+            playlists.map(|p| Ok((db.playlist_covers(p.id, 3)?, p))).map(|r| r.map(|(c, p)| (p, c))).collect()
+        };
+        self.query(load, |c, playlists: Vec<_>| {
+            c.with_app(|app| {
+                let open = i64::from(app.get_playlist());
+                let row = playlists.iter().position(|(p, _)| p.id == open);
+                app.set_playlist_row(row.map_or(-1, |r| r as i32));
+                app.set_playlists(ItemModel::new(Rows::Playlists(playlists), &c.artwork).into());
+            });
+        });
+    }
+
+    /// Refreshes whatever shows the library.
+    fn library_changed(&self) {
+        self.refresh_sources();
+        self.refresh_playlists();
+        let Some(page) = self.ui.upgrade().map(|ui| ui.global::<App>().get_page()) else { return };
+        match page {
+            Page::Home => self.refresh_home(false),
+            Page::Favorites => self.show_tracks("Favorites", TrackQuery::Favorites),
+            Page::Artists | Page::Tracks | Page::Albums | Page::Genres => self.navigate(page),
+            _ => {}
+        }
+    }
+
+    // Playing
+
+    /// See `App.play` for the meaning of `section`.
+    fn play(&self, section: i32, index: usize) {
+        let tracks = match section {
+            -1 => return self.player.jump(index),
+            -2 => self.list.borrow().tracks(),
+            _ => match self.sections.borrow().get(section as usize) {
+                Some(section) => section.model.tracks(),
+                None => return,
+            },
+        };
+        if index < tracks.len() {
+            self.player.play(tracks, index);
+        }
+    }
+
+    fn save_queue(&self, name: &str) {
+        let name = name.trim().to_owned();
+        let tracks: Vec<i64> = self.queue.borrow().iter().map(|t| t.id).collect();
+        if !name.is_empty() && !tracks.is_empty() {
+            self.query(
+                move |library| library.db().create_playlist(&name, &tracks),
+                |c, _| c.refresh_playlists(),
+            );
+        }
+    }
+
+    fn toggle_shuffle(&self) {
+        self.with_app(|app| {
+            let on = !app.get_shuffle();
+            app.set_shuffle(on);
+            self.player.set_shuffle(on);
+        });
+    }
+
+    fn cycle_repeat(&self) {
+        self.with_app(|app| {
+            let (mode, repeat) = match app.get_repeat() {
+                RepeatMode::Off => (RepeatMode::All, Repeat::All),
+                RepeatMode::All => (RepeatMode::One, Repeat::One),
+                RepeatMode::One => (RepeatMode::Off, Repeat::Off),
+            };
+            app.set_repeat(mode);
+            self.player.set_repeat(repeat);
+        });
+    }
+
+    fn toggle_favorite(&self) {
+        let Some(track) = self.listening.borrow().track.clone() else { return };
+        let favorite = !track.favorite;
+        self.show_favorite(track.id, favorite);
+        let id = track.id;
+        self.spawn(
+            move |library| library.set_favorite(&track, favorite),
+            move |c, result| match result {
+                Ok(()) => c.favorites_changed(vec![id]),
+                Err(e) => {
+                    log::warn!("favorite not changed: {e}");
+                    c.show_favorite(id, !favorite);
+                    c.message(&format!("Couldn't change the favorite: {e}"));
+                }
+            },
+        );
+    }
+
+    /// Shows the new state of these tracks wherever they appear.
+    fn tracks_changed(&self, ids: Vec<i64>) {
+        let load = move |library: &Library| {
+            let db = library.db();
+            // Tracks may have been removed meanwhile.
+            Ok(ids.iter().filter_map(|&id| db.track(id).ok()).collect::<Vec<_>>())
+        };
+        self.query(load, |c, tracks| {
+            crate::model::tracks_changed(&tracks);
+            let current = c.listening.borrow().track.as_ref().map(|t| t.id);
+            if let Some(track) = tracks.into_iter().find(|t| Some(t.id) == current) {
+                c.with_app(|app| {
+                    let (mut now, new) = (app.get_now(), track_item(&track));
+                    (now.favorite, now.plays) = (new.favorite, new.plays);
+                    app.set_now(now);
+                });
+                c.listening.borrow_mut().track = Some(track);
+            }
+        });
+    }
+
+    fn favorites_changed(&self, ids: Vec<i64>) {
+        self.tracks_changed(ids);
+        if self.ui.upgrade().is_some_and(|ui| ui.global::<App>().get_page() == Page::Favorites) {
+            self.show_tracks("Favorites", TrackQuery::Favorites);
+        }
+    }
+
+    /// Picks up favorites that were changed elsewhere, such as in the server's own interface.
+    fn refresh_favorites(&self) {
+        self.spawn(
+            |library| {
+                let sources = library.db().sources().unwrap_or_default();
+                let refresh = |id| {
+                    library.refresh_favorites(id).unwrap_or_else(|e| {
+                        log::info!("favorites of source {id} weren't refreshed: {e}");
+                        Vec::new()
+                    })
+                };
+                sources.into_iter().flat_map(|s| refresh(s.id)).collect::<Vec<_>>()
+            },
+            |c, changed| {
+                if !changed.is_empty() {
+                    c.favorites_changed(changed);
+                }
+            },
+        );
+    }
+
+    fn show_favorite(&self, id: i64, favorite: bool) {
+        let mut listening = self.listening.borrow_mut();
+        if let Some(track) = listening.track.as_mut().filter(|t| t.id == id) {
+            track.favorite = favorite;
+            self.with_app(|app| {
+                let mut now = app.get_now();
+                now.favorite = favorite;
+                app.set_now(now);
+            });
+        }
+    }
+
+    fn player_event(self: &Rc<Self>, event: Event) {
+        match event {
+            Event::Queue { upcoming } => {
+                if upcoming.is_empty() {
+                    self.clear_player();
+                }
+                if let Some(next) = upcoming.get(1).cloned() {
+                    let disk = self.artwork.disk().clone();
+                    self.spawn(move |library| art::prepare(library, &disk, &next), |_, ()| {});
+                }
+                let model = ItemModel::new(Rows::Tracks(upcoming.clone()), &self.artwork);
+                self.with_app(|app| app.set_queue(model.into()));
+                *self.queue.borrow_mut() = upcoming;
+            }
+            Event::Started(track) => self.track_started(track),
+            Event::Position { ms, duration_ms } => self.position(ms, duration_ms),
+            Event::Paused(paused) => {
+                self.with_app(|app| app.set_playing(!paused && app.get_has_track()));
+                self.update_media(Some(!paused));
+            }
+            Event::Stopped => {
+                self.with_app(|app| app.set_playing(false));
+                self.update_media(None);
+            }
+            Event::Failed { track, reason } => {
+                self.message(&format!("Skipped \u{201c}{}\u{201d}: {reason}", track.title));
+            }
+        }
+    }
+
+    fn clear_player(&self) {
+        *self.listening.borrow_mut() = Listening::default();
+        self.with_app(|app| {
+            app.set_has_track(false);
+            app.set_has_backdrop(false);
+            app.set_now(Item::default());
+            app.set_position_ms(0.0);
+            app.set_duration_ms(0.0);
+            app.set_position_text(time(0).into());
+            app.set_duration_text(time(0).into());
+        });
+    }
+
+    fn update_media(&self, playing: Option<bool>) {
+        if let Some(media) = &mut *self.media.borrow_mut() {
+            media.state(playing, self.listening.borrow().position_ms);
+        }
+    }
+
+    fn track_started(&self, track: LibraryTrack) {
+        let changed = self.listening.borrow().track.as_ref().map(|t| t.id) != Some(track.id);
+        self.with_app(|app| {
+            let mut item = track_item(&track);
+            // The thumbnail, or the last cover, until the large one is there.
+            if let Some(image) = self.artwork.thumb(&track) {
+                item.art = image;
+                item.has_art = true;
+            }
+            app.set_now(item);
+            app.set_has_track(true);
+            app.set_playing(true);
+        });
+        if let Some(media) = &mut *self.media.borrow_mut() {
+            media.track(&track);
+        }
+        *self.listening.borrow_mut() = Listening { track: Some(track.clone()), ..Listening::default() };
+        self.update_media(Some(true));
+
+        let (id, for_cover) = (track.id, track.clone());
+        let disk = self.artwork.disk().clone();
+        self.spawn(
+            move |library| art::cover(library, &disk, &for_cover),
+            move |c, cover| c.show_cover(id, cover),
+        );
+        // The queue's copy may be older than the last change.
+        self.tracks_changed(vec![id]);
+        self.report(track, PlaybackReport::Started);
+        if changed && self.ui.upgrade().is_some_and(|ui| ui.global::<App>().get_page() == Page::Home) {
+            self.refresh_home(false);
+        }
+    }
+
+    fn show_cover(
+        &self,
+        id: i64,
+        cover: Option<(
+            slint::SharedPixelBuffer<slint::Rgba8Pixel>,
+            slint::SharedPixelBuffer<slint::Rgba8Pixel>,
+        )>,
+    ) {
+        if self.listening.borrow().track.as_ref().map(|t| t.id) != Some(id) {
+            return;
+        }
+        self.with_app(|app| {
+            app.set_has_backdrop(cover.is_some());
+            if let Some((cover, backdrop)) = cover {
+                let mut now = app.get_now();
+                now.art = Image::from_rgba8(cover);
+                now.has_art = true;
+                app.set_now(now);
+                app.set_backdrop(Image::from_rgba8(backdrop));
+            }
+        });
+    }
+
+    fn position(&self, ms: u64, duration_ms: u64) {
+        self.with_app(|app| {
+            app.set_position_ms(ms as f32);
+            app.set_duration_ms(duration_ms as f32);
+            app.set_position_text(time(ms).into());
+            app.set_duration_text(time(duration_ms).into());
+        });
+        let mut listening = self.listening.borrow_mut();
+        // Seeking isn't listening: only small steps forward count.
+        let step = ms.saturating_sub(listening.position_ms);
+        listening.position_ms = ms;
+        if step < 2000 {
+            listening.heard_ms += step;
+        }
+        if !listening.counted && duration_ms > 0 && listening.heard_ms >= PLAYED_MS.min(duration_ms / 2) {
+            listening.counted = true;
+            if let Some(track) = listening.track.clone() {
+                drop(listening);
+                self.report(track, PlaybackReport::Played);
+            }
+        }
+    }
+
+    fn report(&self, track: LibraryTrack, report: PlaybackReport) {
+        let id = track.id;
+        self.spawn(
+            move |library| library.report_playback(&track, report),
+            move |c, result| {
+                if let Err(e) = result {
+                    log::warn!("playback wasn't reported: {e}");
+                }
+                if report == PlaybackReport::Played {
+                    c.tracks_changed(vec![id]);
+                    if c.ui.upgrade().is_some_and(|ui| ui.global::<App>().get_page() == Page::Home) {
+                        c.refresh_home(false);
+                    }
+                }
+            },
+        );
+    }
+
+    // Sources
+
+    fn show_providers(&self) {
+        let providers: Vec<_> = self
+            .library
+            .registry()
+            .iter()
+            .map(|p| {
+                let fields: Vec<_> = p
+                    .fields
+                    .iter()
+                    .map(|f| FieldItem {
+                        key: f.key.into(),
+                        label: f.label.into(),
+                        placeholder: f.placeholder.into(),
+                        secret: f.kind == FieldKind::Secret,
+                    })
+                    .collect();
+                ProviderItem {
+                    kind: p.kind.into(),
+                    name: p.name.into(),
+                    description: p.description.into(),
+                    fields: ModelRc::new(VecModel::from(fields)),
+                }
+            })
+            .collect();
+        self.with_app(|app| app.set_providers(ModelRc::new(VecModel::from(providers))));
+    }
+
+    fn refresh_sources(&self) {
+        self.query(
+            |library| library.db().sources(),
+            |c, sources| {
+                let syncing = c.syncing.borrow();
+                let items: Vec<_> = sources
+                    .into_iter()
+                    .map(|s| {
+                        let kind =
+                            c.library.registry().get(&s.kind).map_or(s.kind.as_str(), |d| d.name).into();
+                        let syncing = syncing.contains(&s.id);
+                        let tracks = count(s.track_count as usize);
+                        SourceItem {
+                            id: s.id as i32,
+                            name: s.name.into(),
+                            kind,
+                            failed: s.error.is_some() && !syncing,
+                            status: match s.error.filter(|_| !syncing) {
+                                Some(error) => format!("{tracks}. {error}").into(),
+                                None if s.track_count == 0 && s.synced_at.is_some() && !syncing => {
+                                    "No music found. Check that this source has a music library you can open."
+                                        .into()
+                                }
+                                None => SharedString::from(tracks),
+                            },
+                            syncing,
+                        }
+                    })
+                    .collect();
+                c.with_app(|app| app.set_sources(ModelRc::new(VecModel::from(items))));
+            },
+        );
+    }
+
+    fn clear_form(&self) {
+        self.form.borrow_mut().clear();
+        self.with_app(|app| {
+            app.set_source_error("".into());
+            app.set_source_name("".into());
+        });
+    }
+
+    fn add_source(&self, kind: String, name: String) {
+        let settings = self.form.borrow().clone();
+        self.with_app(|app| {
+            app.set_adding(true);
+            app.set_source_error("".into());
+        });
+        self.spawn(
+            move |library| library.add_source(&kind, &name, &settings),
+            |c, result| {
+                c.with_app(|app| app.set_adding(false));
+                match result {
+                    Ok(id) => {
+                        c.clear_form();
+                        // New rows reset the form's text fields.
+                        c.show_providers();
+                        c.sync(id);
+                    }
+                    Err(e) => c.with_app(|app| app.set_source_error(sentence(&e).into())),
+                }
+            },
+        );
+    }
+
+    fn sync(&self, id: i64) {
+        if !self.syncing.borrow_mut().insert(id) {
+            return;
+        }
+        self.refresh_sources();
+        self.spawn(
+            move |library| library.sync(id, &mut |_| post(|c| c.refresh_sources())),
+            move |c, result| {
+                c.syncing.borrow_mut().remove(&id);
+                match result {
+                    // Removed during the sync; `remove_source` has refreshed everything.
+                    Err(Error::NotFound(_)) => return,
+                    Err(e) => log::warn!("source {id} wasn't synced: {e}"),
+                    Ok(_) => {}
+                }
+                c.artwork.retry_missing();
+                c.library_changed();
+                let current = c.listening.borrow().track.as_ref().map(|t| t.id);
+                c.tracks_changed(current.into_iter().collect());
+            },
+        );
+    }
+
+    fn remove_source(&self, id: i64) {
+        self.spawn(
+            move |library| library.remove_source(id),
+            move |c, result| {
+                if let Err(e) = result {
+                    return c.message(&e.to_string());
+                }
+                c.player.remove_source(id);
+                let disk = c.artwork.disk().clone();
+                c.spawn(
+                    move |library| {
+                        let left = library.db().sources().map(|s| s.iter().map(|s| s.id).collect::<Vec<_>>());
+                        if let Ok(left) = left {
+                            disk.clean(&left, u64::MAX);
+                        }
+                    },
+                    |_, ()| {},
+                );
+                // Otherwise Home shows the removed tracks until its next refresh is done.
+                c.sections.borrow_mut().clear();
+                c.with_app(|app| app.set_sections(ModelRc::default()));
+                c.library_changed();
+            },
+        );
+    }
+
+    // Window
+
+    /// Starts the animation; the window has the larger size throughout.
+    pub fn set_mini(&self, mini: bool) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let (app, window) = (ui.global::<App>(), ui.window());
+        self.wants_mini.set(mini);
+        if self.resizing.get() {
+            // Done when it has the new size.
+            return;
+        }
+        if mini && !app.get_mini() {
+            self.was_maximized.set(window.is_maximized());
+            if !window.is_maximized() {
+                self.full_size.set(Some(window.size().to_logical(window.scale_factor())));
+            }
+            app.set_compact(true);
+        } else if !mini && app.get_mini() {
+            let size = self.full_size.get().unwrap_or(LogicalSize::new(1440.0, 900.0));
+            self.resizing.set(true);
+            self.resize(window, size, self.was_maximized.get());
+            self.when_resized(false, size, RESIZE_TRIES);
+        } else {
+            // It is still on its way: turn round.
+            app.set_compact(mini);
+        }
+    }
+
+    fn collapsed(&self) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let app = ui.global::<App>();
+        if app.get_compact() && !app.get_mini() {
+            app.set_mini(true);
+            self.resizing.set(true);
+            self.resize(ui.window(), MINI, false);
+            self.when_resized(true, MINI, RESIZE_TRIES);
+        }
+    }
+
+    fn resize(&self, window: &slint::Window, size: LogicalSize, maximized: bool) {
+        if self.anchor != Anchor::Unsupported {
+            self.pointer.resizing(window);
+        }
+        if self.anchor == Anchor::Kwin {
+            return place::with_kwin(size, maximized);
+        }
+        self.corner.set(place::top_right(window));
+        window.set_maximized(false);
+        self.resize_self(window, size);
+        if maximized {
+            window.set_maximized(true);
+        }
+    }
+
+    fn resize_self(&self, window: &slint::Window, size: LogicalSize) {
+        if self.anchor == Anchor::Position {
+            place::move_to(window, self.corner.get(), size);
+        }
+        window.set_size(size);
+    }
+
+    /// The system takes a moment to resize the window.
+    fn when_resized(&self, mini: bool, size: LogicalSize, tries: u32) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let window = ui.window();
+        let small = window.size().to_logical(window.scale_factor()).width <= MINI.width + 1.0;
+        // Leaving the maximized state, the system may restore the earlier size after ours was set.
+        let settled = !mini || self.anchor == Anchor::Kwin || tries < RESIZE_TRIES / 2;
+        if (small == mini && settled) || tries == 0 {
+            self.resizing.set(false);
+            // Not earlier: the larger minimum would resize the window by itself.
+            ui.global::<App>().set_mini(mini);
+            ui.global::<App>().set_compact(mini);
+            self.pointer.resized(window);
+            if self.wants_mini.get() != mini {
+                self.set_mini(!mini);
+            }
+            return;
+        }
+        // KWin gets some time before the app does it without the anchor.
+        if small != mini
+            && (self.anchor != Anchor::Kwin || tries < RESIZE_TRIES / 3)
+            && tries.is_multiple_of(4)
+        {
+            self.resize_self(window, size);
+        }
+        slint::Timer::single_shot(Duration::from_millis(8), move || {
+            post(move |c| c.when_resized(mini, size, tries - 1));
+        });
+    }
+}
+
+fn sentence(error: &Error) -> String {
+    let text = error.to_string();
+    let mut chars = text.chars();
+    chars.next().map_or(String::new(), |first| first.to_uppercase().chain(chars).collect())
+}

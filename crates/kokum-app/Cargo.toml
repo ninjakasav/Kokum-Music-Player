@@ -1,0 +1,35 @@
+[package]
+name = "kokum-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[[bin]]
+name = "kokum"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+directories.workspace = true
+env_logger.workspace = true
+image.workspace = true
+keyring.workspace = true
+kokum-core.workspace = true
+kokum-player.workspace = true
+log.workspace = true
+md5.workspace = true
+slint.workspace = true
+
+[target.'cfg(not(windows))'.dependencies]
+souvlaki.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+dbus = "0.9"
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true

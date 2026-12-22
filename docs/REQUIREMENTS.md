@@ -1,0 +1,70 @@
+# Kokum requirements
+
+A lightweight, fast, cross-platform desktop music player. The visual design is
+`Music Player.figcraft` ("Aurora Player"). Stack: Rust core, Slint UI, libmpv playback.
+
+Status: **done** = in the code and covered by a test or a run, **partial** = see the note, **todo** = not started.
+
+## 1. Pluggable music library
+
+The library is a set of **sources**. Each source is one configured instance of a **provider**.
+
+| ID | Requirement | Status |
+|---|---|---|
+| L1 | Every provider implements one interface (`LibraryProvider`). Nothing outside a provider's own module may depend on which kind it is. | done |
+| L2 | A provider registers a descriptor: kind, name, description, settings fields and constructor. The "Add source" form is generated from it, so a new provider needs no UI work. | done |
+| L3 | Any number of sources can be active at once, including several of the same kind. | done |
+| L4 | All sources feed one SQLite index. Browsing and search work across sources, and keep working while a source is offline. | done |
+| L5 | A sync that fails or is incomplete never removes tracks from the index. | done |
+| L6 | Optional features (favorites, playlists, playback reports) are declared as capabilities. Favorites fall back to local storage. | done |
+| L7 | Secrets go to the operating system's keychain, never to the database, logs or error messages. | done |
+| L8 | Providers are compiled in. Loading third-party providers at run time (WASM or a subprocess) can come later behind the same interface. | todo |
+
+### Providers
+
+| Kind | Provider | Notes | Status |
+|---|---|---|---|
+| `local-folder` | Local folder | Reads tags; rescans only re-read changed files. | done |
+| `network-folder` | Network folder | An SMB/NFS/WebDAV share **mounted by the OS** (a mount point or UNC path). An empty or missing mount means "offline", not "everything was deleted". | done |
+| `navidrome` | Navidrome | Subsonic API; fetches the whole library in pages through `search3`. | done |
+| `subsonic` | Subsonic | Any Subsonic-compatible server (Gonic, Airsonic, ...); walks the album list. | done |
+| `jellyfin` | Jellyfin | Own REST API; user name and password sign-in. | done |
+
+Tested with real servers: Navidrome (sign-in, a sync of 14,378 tracks, and playback), Subsonic (sign-in, and part of a
+sync) and Jellyfin (sign-in only: that server had no music). Everything else about them is tested with mocks.
+
+| ID | Later | Status |
+|---|---|---|
+| L9 | Watch local folders for changes (today: sync at start-up and on demand). | todo |
+| L10 | Connect to SMB shares directly, without an OS mount. | todo |
+| L11 | Edit a source's settings in place (today: remove and add again). | todo |
+| L12 | Keep artwork on disk (up to 300 MB), so that covers show at once, also while a server is offline. | done |
+| L13 | Favorites and play counts follow the server both ways. Favorites are fetched every minute, play counts with each sync. | done; tried with a real Navidrome server |
+
+## 2. Playback
+
+| ID | Requirement | Status |
+|---|---|---|
+| P1 | Common formats: FLAC, ALAC, MP3, AAC, Opus, Vorbis, WAV (through libmpv). | done |
+| P2 | Gapless playback: the next track is always preloaded. | done |
+| P3 | ReplayGain (track mode). | partial: on, not tested, no setting |
+| P4 | Queue, shuffle, repeat off/all/one, seek, ±10 s, volume. | done |
+| P5 | A track that fails is skipped; a queue where everything fails stops. | done |
+| P6 | Media keys and system media controls. | partial: Linux and macOS; Windows needs the window handle |
+| P7 | Output device selection. | todo |
+
+## 3. Interface
+
+| ID | Requirement | Status |
+|---|---|---|
+| U1 | Full window (1440x900) and mini player (359x513) per the design, frameless. | done |
+| U2 | Home: queue, recently played, most played, recently added, similar, random. | done |
+| U3 | Tracks, albums, artists, genres, favorites, playlists and search, in virtualised lists. | done |
+| U4 | Library sources page: add, sync, remove, status. Not in the design file; follows its style. | done |
+| U5 | Backdrop from the current cover, blurred once per track rather than live. | done |
+
+## 4. Quality
+
+- Light: no web view, no async runtime, no background polling while idle.
+- Linux, Windows and macOS. Only Linux has been built so far.
+- Network and disk work never runs on the UI thread.

@@ -1,0 +1,149 @@
+//! Playback through libmpv, with Kokum's own queue on top.
+//!
+//! One thread owns mpv. mpv's playlist never holds more than the current track and the next one:
+//! preloading the next is what makes playback gapless. Needs mpv 0.38 or newer.
+
+mod engine;
+mod events;
+mod queue;
+
+use std::sync::mpsc::{Sender, channel};
+use std::thread::JoinHandle;
+
+use kokum_core::{LibraryTrack, StreamSource};
+
+pub use queue::Repeat;
+
+#[derive(Debug, thiserror::Error)]
+#[error("libmpv: {0}")]
+pub struct Error(#[from] libmpv2::Error);
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Event {
+    /// The queue, its order or the current track changed. `upcoming` starts with the current track.
+    Queue {
+        upcoming: Vec<LibraryTrack>,
+    },
+    /// A track began.
+    Started(LibraryTrack),
+    /// Sent a few times per second while playing, and after a seek.
+    Position {
+        ms: u64,
+        duration_ms: u64,
+    },
+    Paused(bool),
+    /// The queue ended.
+    Stopped,
+    /// A track couldn't be played and was skipped.
+    Failed {
+        track: LibraryTrack,
+        reason: String,
+    },
+}
+
+pub(crate) enum Command {
+    Play {
+        tracks: Vec<LibraryTrack>,
+        index: usize,
+    },
+    /// Plays the nth upcoming track; 0 is the current one.
+    Jump(usize),
+    Toggle,
+    Pause(bool),
+    Next,
+    Previous,
+    Seek(u64),
+    SeekBy(i64),
+    Volume(f32),
+    Shuffle(bool),
+    Repeat(Repeat),
+    RemoveSource(i64),
+    /// mpv has events waiting.
+    Wake,
+    Quit,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Options {
+    /// Plays without a sound device, in real time; for tests and screenshots.
+    pub silent: bool,
+}
+
+type Resolver = dyn Fn(&LibraryTrack) -> Result<StreamSource, String> + Send;
+
+/// Controls playback from any thread, without blocking.
+pub struct Player {
+    commands: Sender<Command>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Player {
+    /// `resolve` turns a track into something to open; it and `on_event` run on the player's thread.
+    pub fn new(
+        options: Options,
+        resolve: impl Fn(&LibraryTrack) -> Result<StreamSource, String> + Send + 'static,
+        on_event: impl FnMut(Event) + Send + 'static,
+    ) -> Result<Self, Error> {
+        let (commands, receiver) = channel();
+        let wake = commands.clone();
+        let engine = engine::Engine::new(&options, wake, Box::new(resolve), Box::new(on_event))?;
+        let thread = std::thread::Builder::new()
+            .name("player".into())
+            .spawn(move || engine.run(receiver))
+            .expect("the player thread starts");
+        Ok(Self { commands, thread: Some(thread) })
+    }
+
+    fn send(&self, command: Command) {
+        let _ = self.commands.send(command);
+    }
+
+    pub fn play(&self, tracks: Vec<LibraryTrack>, index: usize) {
+        self.send(Command::Play { tracks, index });
+    }
+    pub fn jump(&self, upcoming: usize) {
+        self.send(Command::Jump(upcoming));
+    }
+    pub fn toggle(&self) {
+        self.send(Command::Toggle);
+    }
+    pub fn set_paused(&self, paused: bool) {
+        self.send(Command::Pause(paused));
+    }
+    pub fn next(&self) {
+        self.send(Command::Next);
+    }
+    /// Restarts the track, or goes back when it has only just begun.
+    pub fn previous(&self) {
+        self.send(Command::Previous);
+    }
+    pub fn seek(&self, ms: u64) {
+        self.send(Command::Seek(ms));
+    }
+    pub fn seek_by(&self, ms: i64) {
+        self.send(Command::SeekBy(ms));
+    }
+    /// From 0 to 1.
+    pub fn set_volume(&self, volume: f32) {
+        self.send(Command::Volume(volume));
+    }
+    pub fn set_shuffle(&self, on: bool) {
+        self.send(Command::Shuffle(on));
+    }
+    /// Takes a source's tracks out of the queue.
+    pub fn remove_source(&self, source_id: i64) {
+        self.send(Command::RemoveSource(source_id));
+    }
+    pub fn set_repeat(&self, repeat: Repeat) {
+        self.send(Command::Repeat(repeat));
+    }
+}
+
+impl Drop for Player {
+    fn drop(&mut self) {
+        self.send(Command::Quit);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}

@@ -1,0 +1,167 @@
+//! The interface every library source implements, and the registry that lists them.
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+
+use crate::{Error, RemotePlaylist, Result, Track};
+
+/// Values for a provider's [`Field`]s, by key.
+pub type Settings = BTreeMap<String, String>;
+
+/// Tracks the index already has: remote id to version.
+pub type KnownTracks = HashMap<String, Option<String>>;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Capabilities {
+    pub favorites: bool,
+    pub playlists: bool,
+    pub playback_reports: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ScanItem {
+    Track(Box<Track>),
+    /// Still there, with the version the index has.
+    Unchanged(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scan {
+    /// Everything was listed: tracks that weren't seen are gone.
+    Complete,
+    /// Parts could not be read: nothing may be removed.
+    Partial,
+}
+
+/// Receives what a scan finds. An error means "stop": return it from `scan`.
+pub type ScanSink<'a> = dyn FnMut(ScanItem) -> Result<()> + 'a;
+
+/// Something libmpv can open.
+#[derive(Clone, PartialEq, Eq)]
+pub struct StreamSource {
+    /// A path or URL. URLs may be signed: don't log them.
+    pub location: String,
+    pub headers: Vec<(String, String)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlaybackReport {
+    Started,
+    /// Listened to for long enough to count as a play.
+    Played,
+}
+
+/// A configured library source. Calls may block; they are made on worker threads.
+pub trait LibraryProvider: Send + Sync {
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::default()
+    }
+
+    /// Verifies that the source can be reached with its settings.
+    fn check(&self) -> Result<()>;
+
+    /// Lists every track.
+    fn scan(&self, known: &KnownTracks, sink: &mut ScanSink) -> Result<Scan>;
+
+    fn stream(&self, remote_id: &str) -> Result<StreamSource>;
+
+    /// Encoded image data, or `None` when there is no artwork.
+    fn artwork(&self, artwork_id: &str, size: u32) -> Result<Option<Vec<u8>>>;
+
+    fn playlists(&self) -> Result<Vec<RemotePlaylist>> {
+        Err(Error::Unsupported("playlists"))
+    }
+
+    /// The ids of all favorite tracks: a quick way to notice changes between scans.
+    fn favorites(&self) -> Result<Vec<String>> {
+        Err(Error::Unsupported("favorites"))
+    }
+
+    fn set_favorite(&self, _remote_id: &str, _favorite: bool) -> Result<()> {
+        Err(Error::Unsupported("favorites"))
+    }
+
+    fn report_playback(&self, _remote_id: &str, _report: PlaybackReport) -> Result<()> {
+        Err(Error::Unsupported("playback reports"))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldKind {
+    Text,
+    Path,
+    Url,
+    /// Kept in the keychain.
+    Secret,
+}
+
+/// One setting; the "Add source" form is built from these.
+#[derive(Debug, Clone, Copy)]
+pub struct Field {
+    pub key: &'static str,
+    pub label: &'static str,
+    pub placeholder: &'static str,
+    pub kind: FieldKind,
+    pub required: bool,
+}
+
+type Build = dyn Fn(&Settings) -> Result<Arc<dyn LibraryProvider>> + Send + Sync;
+
+#[derive(Clone)]
+pub struct ProviderDescriptor {
+    /// Stored with each source: never change it.
+    pub kind: &'static str,
+    pub name: &'static str,
+    pub description: &'static str,
+    pub fields: &'static [Field],
+    /// Creates the provider without contacting it.
+    pub build: Arc<Build>,
+}
+
+impl ProviderDescriptor {
+    /// Trims the values, drops unknown and empty ones, and checks the required ones.
+    pub fn clean(&self, settings: &Settings) -> Result<Settings> {
+        let mut out = Settings::new();
+        for field in self.fields {
+            let raw = settings.get(field.key).map_or("", String::as_str);
+            // Spaces can be part of a password.
+            let value = if field.kind == FieldKind::Secret { raw } else { raw.trim() };
+            if !value.is_empty() {
+                out.insert(field.key.into(), value.into());
+            } else if field.required {
+                return Err(Error::Settings(format!("{} is required", field.label)));
+            }
+        }
+        Ok(out)
+    }
+}
+
+#[derive(Default, Clone)]
+pub struct ProviderRegistry {
+    descriptors: Vec<ProviderDescriptor>,
+}
+
+impl ProviderRegistry {
+    /// Local and network folders, Navidrome, Subsonic and Jellyfin.
+    pub fn with_builtin() -> Self {
+        let mut registry = Self::default();
+        for descriptor in crate::providers::builtin() {
+            registry.register(descriptor);
+        }
+        registry
+    }
+
+    /// Adds a provider, replacing one of the same kind.
+    pub fn register(&mut self, descriptor: ProviderDescriptor) {
+        self.descriptors.retain(|d| d.kind != descriptor.kind);
+        self.descriptors.push(descriptor);
+    }
+
+    pub fn get(&self, kind: &str) -> Result<&ProviderDescriptor> {
+        self.descriptors.iter().find(|d| d.kind == kind).ok_or(Error::NotFound("provider"))
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &ProviderDescriptor> {
+        self.descriptors.iter()
+    }
+}

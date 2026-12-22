@@ -1,0 +1,17 @@
+[package]
+name = "kokum-player"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+kokum-core.workspace = true
+libmpv2.workspace = true
+libmpv2-sys.workspace = true
+log.workspace = true
+rand.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

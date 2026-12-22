@@ -1,0 +1,279 @@
+import { App, RepeatMode, Theme } from "state.slint";
+import { Art, IconButton, Label, Slider } from "widgets.slint";
+
+component TitleBarButton inherits IconButton {
+    width: 28px;
+    icon-size: 13px;
+    tint: Theme.text-dim;
+}
+
+export component TitleBar inherits Rectangle {
+    in-out property <bool> minimized;
+    in-out property <bool> maximized;
+    in property <length> inset: 16px;
+    in property <bool> resizable: true;
+    WindowMoveArea { }
+    Label {
+        x: root.inset;
+        height: 100%;
+        text: "Kokum";
+        font-size: 12px;
+        font-weight: 500;
+        color: Theme.text-dim;
+    }
+    HorizontalLayout {
+        x: root.width - self.preferred-width - root.inset;
+        width: self.preferred-width;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            TitleBarButton {
+                icon: @image-url("icons/minimize.svg");
+                label: "Minimize";
+                clicked => { root.minimized = true; }
+            }
+        }
+        if root.resizable: VerticalLayout {
+            alignment: center;
+            TitleBarButton {
+                icon: @image-url("icons/maximize.svg");
+                label: "Maximize";
+                clicked => { root.maximized = !root.maximized; }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            TitleBarButton {
+                icon: @image-url("icons/close.svg");
+                tint: Theme.danger;
+                label: "Close";
+                clicked => { App.close(); }
+            }
+        }
+    }
+}
+
+component RoundButton inherits IconButton {
+    width: 40px;
+    icon-size: 18px;
+    fill: Theme.surface-3;
+    enabled: App.has-track;
+}
+
+// Artwork, seek bar and controls, shared by the sidebar and the mini player.
+export component NowPlaying inherits VerticalLayout {
+    in property <length> art-size: 240px;
+    in property <length> bar-width: 200px;
+    in property <length> control-spacing: 12px;
+    in property <length> inset: 0px;
+    alignment: start;
+
+    HorizontalLayout {
+        alignment: center;
+        Rectangle {
+            width: root.art-size;
+            height: root.art-size;
+            border-radius: 16px;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: #00000066;
+            background: App.now.bottom;
+            Art {
+                item: App.now;
+                radius: 16px;
+            }
+        }
+    }
+    VerticalLayout {
+        height: 42px;
+        spacing: 4px;
+        Label {
+            height: 22px;
+            text: App.has-track ? App.now.title : "Nothing playing";
+            font-size: 18px;
+            font-weight: 600;
+            horizontal-alignment: center;
+        }
+        Label {
+            text: App.now.subtitle + (App.now.plays != "" ? "  ·  " + App.now.plays : "");
+            color: Theme.text-faint;
+            horizontal-alignment: center;
+        }
+    }
+    HorizontalLayout {
+        height: 20px;
+        spacing: 8px;
+        alignment: center;
+        Label {
+            min-width: 24px;
+            text: App.position-text;
+            font-size: 11px;
+            color: Theme.text-faint;
+            horizontal-alignment: right;
+            overflow: clip;
+        }
+        VerticalLayout {
+            alignment: center;
+            Slider {
+                width: root.bar-width;
+                label: "Position";
+                enabled: App.has-track;
+                value: App.duration-ms > 0 ? App.position-ms / App.duration-ms : 0;
+                moved(value) => { App.seek(value * App.duration-ms); }
+            }
+        }
+        Label {
+            min-width: 24px;
+            text: App.duration-text;
+            font-size: 11px;
+            color: Theme.text-faint;
+            overflow: clip;
+        }
+    }
+    HorizontalLayout {
+        height: 64px;
+        spacing: root.control-spacing;
+        alignment: center;
+        VerticalLayout {
+            alignment: center;
+            RoundButton {
+                width: 36px;
+                icon: @image-url("icons/previous.svg");
+                icon-size: 16px;
+                label: "Previous";
+                clicked => { App.previous(); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            RoundButton {
+                width: 48px;
+                icon: @image-url("icons/rewind.svg");
+                icon-size: 17px;
+                caption-size: 11px;
+                caption: "10";
+                label: "Back 10 seconds";
+                clicked => { App.seek-by(-10000); }
+            }
+        }
+        play := Rectangle {
+            width: 64px;
+            border-radius: 32px;
+            background: play-area.has-hover ? Theme.accent.brighter(10%) : Theme.accent;
+            opacity: App.has-track ? 1 : 0.5;
+            accessible-role: button;
+            accessible-label: App.playing ? "Pause" : "Play";
+            accessible-action-default => { play-area.clicked(); }
+            if App.playing: Rectangle {
+                x: 25px;
+                y: 22px;
+                width: 5px;
+                height: 20px;
+                border-radius: 2.5px;
+                background: white;
+            }
+            if App.playing: Rectangle {
+                x: 34px;
+                y: 22px;
+                width: 5px;
+                height: 20px;
+                border-radius: 2.5px;
+                background: white;
+            }
+            if !App.playing: Image {
+                source: @image-url("icons/play.svg");
+                width: 27px;
+                height: 27px;
+                image-fit: contain;
+                colorize: white;
+            }
+            play-area := TouchArea {
+                enabled: App.has-track;
+                clicked => { App.toggle(); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            RoundButton {
+                width: 48px;
+                icon: @image-url("icons/forward.svg");
+                icon-size: 17px;
+                caption-size: 11px;
+                caption: "10";
+                label: "Forward 10 seconds";
+                clicked => { App.seek-by(10000); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            RoundButton {
+                width: 36px;
+                icon: @image-url("icons/next.svg");
+                icon-size: 16px;
+                label: "Next";
+                clicked => { App.next(); }
+            }
+        }
+    }
+    HorizontalLayout {
+        height: 32px;
+        padding-left: root.inset;
+        padding-right: root.inset;
+        spacing: 8px;
+        IconButton {
+            width: 32px;
+            icon-size: 16px;
+            icon: @image-url("icons/heart-small.svg");
+            enabled: App.has-track;
+            fill: App.now.favorite ? Theme.accent-soft : Theme.surface-3;
+            tint: App.now.favorite ? Theme.accent : Theme.text;
+            label: App.now.favorite ? "Remove from favorites" : "Add to favorites";
+            clicked => { App.toggle-favorite(); }
+        }
+        IconButton {
+            width: 32px;
+            icon-size: 16px;
+            icon: @image-url("icons/shuffle.svg");
+            fill: App.shuffle ? Theme.accent-soft : Theme.surface-3;
+            tint: App.shuffle ? Theme.accent : Theme.text;
+            label: App.shuffle ? "Shuffle on" : "Shuffle off";
+            clicked => { App.toggle-shuffle(); }
+        }
+        IconButton {
+            width: 32px;
+            icon-size: 16px;
+            icon: @image-url("icons/repeat.svg");
+            caption: App.repeat == RepeatMode.one ? "1" : "";
+            fill: App.repeat != RepeatMode.off ? Theme.accent-soft : Theme.surface-3;
+            tint: App.repeat != RepeatMode.off ? Theme.accent : Theme.text;
+            label: App.repeat == RepeatMode.off ? "Repeat off" : App.repeat == RepeatMode.all ? "Repeat all" : "Repeat one";
+            clicked => { App.cycle-repeat(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        VerticalLayout {
+            alignment: center;
+            Image {
+                source: @image-url("icons/volume.svg");
+                width: 18px;
+                height: 18px;
+                image-fit: contain;
+                colorize: Theme.text;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Slider {
+                width: 90px;
+                label: "Volume";
+                live: true;
+                value: App.volume;
+                fill: Theme.text;
+                knob: white;
+                moved(value) => {
+                    App.volume = value;
+                    App.set-volume(value);
+                }
+            }
+        }
+    }
+}

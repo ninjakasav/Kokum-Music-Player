@@ -1,0 +1,265 @@
+import { ListView } from "std-widgets.slint";
+import { App, Item, Page, ProviderItem, Theme } from "state.slint";
+import { AlbumCard, ChevronButton, Label, MediaRow, PillButton, TextField } from "widgets.slint";
+
+component Heading inherits Label {
+    font-size: 16px;
+    font-weight: 600;
+}
+
+component Carousel inherits VerticalLayout {
+    height: 287px;
+    spacing: 12px;
+    // One card.
+    property <length> step: 196px;
+    function scroll(by: length) {
+        row.content-x = (row.content-x + by).clamp(Math.min(0px, row.width - row.content-width), 0px);
+    }
+    HorizontalLayout {
+        height: 28px;
+        spacing: 8px;
+        Heading {
+            text: "Now Playing Queue";
+            horizontal-stretch: 1;
+        }
+        ChevronButton {
+            back: true;
+            label: "Scroll back";
+            enabled: row.content-x < 0;
+            clicked => { root.scroll(root.step); }
+        }
+        ChevronButton {
+            label: "Scroll on";
+            enabled: row.content-x > row.width - row.content-width;
+            clicked => { root.scroll(-root.step); }
+        }
+    }
+    row := Flickable {
+        content-width: Math.max(self.width, App.queue.length * root.step - 16px);
+        content-height: self.height;
+        animate content-x { duration: 200ms; easing: ease-out; }
+        for item[i] in App.queue: AlbumCard {
+            x: i * root.step;
+            y: 0;
+            item: item;
+            clicked => { App.play(-1, i); }
+        }
+        if App.queue.length == 0: Label {
+            x: 0;
+            text: "Play something and it shows up here.";
+            color: Theme.text-faint;
+        }
+    }
+}
+
+export component HomePage inherits Flickable {
+    content-height: Math.max(self.height, content.preferred-height);
+    content := VerticalLayout {
+        width: root.width;
+        alignment: start;
+        spacing: 8px;
+        Carousel { }
+        for section[s] in App.sections: VerticalLayout {
+            spacing: 8px;
+            HorizontalLayout {
+                height: 20px;
+                Heading {
+                    text: section.title;
+                    horizontal-stretch: 1;
+                }
+                see-all := TouchArea {
+                    width: 44px;
+                    accessible-role: button;
+                    accessible-label: "See all: " + section.title;
+                    accessible-action-default => { self.clicked(); }
+                    clicked => { App.see-all(s); }
+                    Label {
+                        width: 100%;
+                        text: "See all";
+                        font-size: 12px;
+                        font-weight: 500;
+                        color: see-all.has-hover ? Theme.accent.brighter(20%) : Theme.accent;
+                        horizontal-alignment: right;
+                    }
+                }
+            }
+            HorizontalLayout {
+                height: 64px;
+                spacing: 12px;
+                // Four equal columns, also when there are fewer tracks.
+                for i in 4: Rectangle {
+                    horizontal-stretch: 1;
+                    preferred-width: 0;
+                    if i < section.items.length: MediaRow {
+                        item: section.items[i];
+                        show-plays: section.show-plays;
+                        show-detail: !section.show-plays;
+                        current: App.has-track && self.item.id == App.now.id;
+                        clicked => { App.play(s, i); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component EmptyLibrary inherits VerticalLayout {
+    alignment: center;
+    spacing: 16px;
+    Heading {
+        text: "Your library is empty";
+        font-size: 18px;
+        horizontal-alignment: center;
+    }
+    Label {
+        text: "Add a music folder, or connect to Navidrome, Subsonic or Jellyfin.";
+        color: Theme.text-faint;
+        horizontal-alignment: center;
+    }
+    HorizontalLayout {
+        alignment: center;
+        PillButton {
+            text: "Add a source";
+            primary: true;
+            clicked => { App.navigate(Page.sources); }
+        }
+    }
+}
+
+export component ListPage inherits Rectangle {
+    if App.list.length == 0: Label {
+        text: App.page == Page.search ? "Nothing found." : "Nothing here yet.";
+        color: Theme.text-faint;
+    }
+    ListView {
+        for item[i] in App.list: Rectangle {
+            height: 56px;
+            MediaRow {
+                x: 0;
+                width: parent.width - 14px;
+                height: 52px;
+                y: 0;
+                art-size: 40px;
+                item: item;
+                show-plays: true;
+                current: !App.list-is-groups && App.has-track && item.id == App.now.id;
+                clicked => {
+                    if App.list-is-groups { App.open-group(i); } else { App.play(-2, i); }
+                }
+            }
+        }
+    }
+}
+
+export component SourcesPage inherits Flickable {
+    property <int> chosen: 0;
+    property <ProviderItem> provider: App.providers[root.chosen];
+    content-height: Math.max(self.height, content.preferred-height);
+    content := VerticalLayout {
+        width: root.width;
+        alignment: start;
+        spacing: 12px;
+        for source in App.sources: Rectangle {
+            height: 60px;
+            border-radius: 10px;
+            background: Theme.surface-1;
+            HorizontalLayout {
+                padding: 12px;
+                spacing: 10px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    Label { text: source.name + "  ·  " + source.kind; }
+                    Label {
+                        text: source.status;
+                        font-size: 11px;
+                        color: source.failed ? Theme.danger : Theme.text-faint;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    PillButton {
+                        text: source.syncing ? "Syncing…" : "Sync";
+                        enabled: !source.syncing;
+                        clicked => { App.sync-source(source.id); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    remove := PillButton {
+                        // Asks once more, so that a stray click removes nothing.
+                        property <bool> armed;
+                        text: self.armed ? "Click again to remove" : "Remove";
+                        active: self.armed;
+                        clicked => {
+                            if self.armed { App.remove-source(source.id); }
+                            self.armed = !self.armed;
+                        }
+                    }
+                }
+            }
+        }
+        Heading { text: "Add a source"; }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            for provider[i] in App.providers: PillButton {
+                text: provider.name;
+                active: i == root.chosen;
+                clicked => {
+                    root.chosen = i;
+                    App.clear-source-form();
+                }
+            }
+        }
+        Label {
+            text: root.provider.description;
+            color: Theme.text-faint;
+        }
+        HorizontalLayout {
+            alignment: start;
+            VerticalLayout {
+                width: 420px;
+                spacing: 8px;
+                for field in root.provider.fields: VerticalLayout {
+                    spacing: 4px;
+                    Label {
+                        text: field.label;
+                        font-size: 11px;
+                        color: Theme.text-dim;
+                    }
+                    TextField {
+                        placeholder: field.placeholder;
+                        secret: field.secret;
+                        edited(text) => { App.set-field(field.key, text); }
+                    }
+                }
+                Label {
+                    text: "Name (optional)";
+                    font-size: 11px;
+                    color: Theme.text-dim;
+                }
+                TextField {
+                    placeholder: root.provider.name;
+                    text <=> App.source-name;
+                }
+                if App.source-error != "": Text {
+                    text: App.source-error;
+                    color: Theme.danger;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    PillButton {
+                        text: App.adding ? "Connecting…" : "Add source";
+                        primary: true;
+                        enabled: !App.adding;
+                        clicked => { App.add-source(root.provider.kind, App.source-name); }
+                    }
+                }
+            }
+        }
+    }
+}

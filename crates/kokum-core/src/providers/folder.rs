@@ -1,0 +1,208 @@
+//! Folders of audio files, on this computer or on a mounted network share.
+
+use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
+use std::time::UNIX_EPOCH;
+
+use lofty::config::ParseOptions;
+use lofty::file::{AudioFile, TaggedFileExt};
+use lofty::picture::PictureType;
+use lofty::probe::Probe;
+use lofty::tag::{Accessor, ItemKey};
+use walkdir::WalkDir;
+
+use crate::provider::*;
+use crate::{Error, Result, Track};
+
+const EXTENSIONS: &[&str] =
+    &["aac", "aif", "aiff", "ape", "flac", "m4a", "mp3", "mpc", "oga", "ogg", "opus", "wav", "wma", "wv"];
+const COVERS: &[&str] = &["cover", "folder", "front", "album"];
+
+#[derive(Clone, Copy, PartialEq)]
+enum Place {
+    Local,
+    Network,
+}
+
+pub fn local() -> ProviderDescriptor {
+    ProviderDescriptor {
+        kind: "local-folder",
+        name: "Local folder",
+        description: "Music files on this computer",
+        fields: &[Field {
+            key: "path",
+            label: "Folder",
+            placeholder: "/home/me/Music",
+            kind: FieldKind::Path,
+            required: true,
+        }],
+        build: Arc::new(|s| FolderProvider::build(s, Place::Local)),
+    }
+}
+
+pub fn network() -> ProviderDescriptor {
+    ProviderDescriptor {
+        kind: "network-folder",
+        name: "Network folder",
+        description: "A mounted SMB, NFS or WebDAV share",
+        fields: &[Field {
+            key: "path",
+            label: "Mounted folder",
+            placeholder: "/mnt/nas/music or \\\\nas\\music",
+            kind: FieldKind::Path,
+            required: true,
+        }],
+        build: Arc::new(|s| FolderProvider::build(s, Place::Network)),
+    }
+}
+
+struct FolderProvider {
+    root: PathBuf,
+    place: Place,
+}
+
+impl FolderProvider {
+    fn build(settings: &Settings, place: Place) -> Result<Arc<dyn LibraryProvider>> {
+        let root = PathBuf::from(settings.get("path").map_or("", String::as_str));
+        if !root.is_absolute() {
+            return Err(Error::Settings("The folder must be a full path".into()));
+        }
+        Ok(Arc::new(Self { root, place }))
+    }
+
+    /// Ids are paths relative to the root, so a share can be mounted elsewhere later.
+    fn resolve(&self, remote_id: &str) -> Result<PathBuf> {
+        let relative = Path::new(remote_id);
+        if !relative.components().all(|c| matches!(c, Component::Normal(_))) {
+            return Err(Error::NotFound("track"));
+        }
+        Ok(self.root.join(relative))
+    }
+}
+
+impl LibraryProvider for FolderProvider {
+    fn check(&self) -> Result<()> {
+        match std::fs::read_dir(&self.root) {
+            Ok(_) => Ok(()),
+            Err(e) if self.place == Place::Network => {
+                Err(Error::Offline(format!("{} ({e}). Is the share mounted?", self.root.display())))
+            }
+            Err(e) => Err(Error::Offline(format!("{} ({e})", self.root.display()))),
+        }
+    }
+
+    fn scan(&self, known: &KnownTracks, sink: &mut ScanSink) -> Result<Scan> {
+        self.check()?;
+        let mut result = Scan::Complete;
+        let mut found = 0usize;
+        for entry in WalkDir::new(&self.root).follow_links(true).sort_by_file_name() {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(e) => {
+                    log::warn!("skipped while scanning: {e}");
+                    result = Scan::Partial;
+                    continue;
+                }
+            };
+            if !entry.file_type().is_file() || !has_extension(entry.path(), EXTENSIONS) {
+                continue;
+            }
+            let relative = entry.path().strip_prefix(&self.root).unwrap_or(entry.path());
+            let Some(remote_id) = relative.to_str() else {
+                log::warn!("skipped a file whose name isn't valid Unicode: {}", relative.display());
+                continue;
+            };
+            let Ok(meta) = entry.metadata() else {
+                result = Scan::Partial;
+                continue;
+            };
+            let modified =
+                meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).unwrap_or_default();
+            let version = format!("{}:{}", modified.as_millis(), meta.len());
+            found += 1;
+            if known.get(remote_id).is_some_and(|v| v.as_deref() == Some(&version)) {
+                sink(ScanItem::Unchanged(remote_id.into()))?;
+                continue;
+            }
+            let mut track = read_track(entry.path(), remote_id);
+            track.added_at = modified.as_secs() as i64;
+            track.version = Some(version);
+            sink(ScanItem::Track(Box::new(track)))?;
+        }
+        // An unmounted share looks like an empty folder.
+        if found == 0 && !known.is_empty() && self.place == Place::Network {
+            return Err(Error::Offline(format!("{} is empty. Is the share mounted?", self.root.display())));
+        }
+        Ok(result)
+    }
+
+    fn stream(&self, remote_id: &str) -> Result<StreamSource> {
+        let path = self.resolve(remote_id)?;
+        if !path.is_file() {
+            return Err(Error::Offline(format!("{} can't be read", path.display())));
+        }
+        let location = path.to_str().ok_or(Error::NotFound("track"))?.to_owned();
+        Ok(StreamSource { location, headers: Vec::new() })
+    }
+
+    /// The embedded cover, else `cover.jpg` and friends beside the file.
+    fn artwork(&self, artwork_id: &str, _size: u32) -> Result<Option<Vec<u8>>> {
+        let path = self.resolve(artwork_id)?;
+        if let Ok(file) = lofty::probe::read_from_path(&path) {
+            let pictures = || file.tags().iter().flat_map(|t| t.pictures());
+            let cover =
+                pictures().find(|p| p.pic_type() == PictureType::CoverFront).or_else(|| pictures().next());
+            if let Some(picture) = cover {
+                return Ok(Some(picture.data().to_vec()));
+            }
+        }
+        let Some(folder) = path.parent() else { return Ok(None) };
+        for entry in std::fs::read_dir(folder)?.flatten() {
+            let path = entry.path();
+            let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+            if COVERS.contains(&stem.as_str()) && has_extension(&path, &["jpg", "jpeg", "png", "webp"]) {
+                return Ok(Some(std::fs::read(path)?));
+            }
+        }
+        Ok(None)
+    }
+}
+
+fn has_extension(path: &Path, list: &[&str]) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| list.iter().any(|x| x.eq_ignore_ascii_case(e)))
+}
+
+/// Falls back to the file name when there are no readable tags.
+fn read_track(path: &Path, remote_id: &str) -> Track {
+    let mut track = Track {
+        remote_id: remote_id.into(),
+        title: path.file_stem().unwrap_or_default().to_string_lossy().into_owned(),
+        artwork_id: Some(remote_id.into()),
+        ..Track::default()
+    };
+    let mut options = ParseOptions::new();
+    options.read_cover_art(false);
+    let file = match Probe::open(path).map(|p| p.options(options)).and_then(|p| p.read()) {
+        Ok(file) => file,
+        Err(e) => {
+            log::warn!("no tags read from {}: {e}", path.display());
+            return track;
+        }
+    };
+    track.duration_ms = file.properties().duration().as_millis() as u64;
+    if let Some(tag) = file.primary_tag().or_else(|| file.first_tag()) {
+        let text = |v: Option<std::borrow::Cow<str>>| v.map(|v| v.trim().to_owned()).unwrap_or_default();
+        let title = text(tag.title());
+        if !title.is_empty() {
+            track.title = title;
+        }
+        track.artist = text(tag.artist());
+        track.album = text(tag.album());
+        track.genre = text(tag.genre());
+        track.album_artist = tag.get_string(ItemKey::AlbumArtist).unwrap_or("").trim().to_owned();
+        track.year = tag.date().map(|d| i32::from(d.year));
+        track.track_no = tag.track();
+        track.disc_no = tag.disk();
+    }
+    track
+}

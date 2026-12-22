@@ -1,0 +1,335 @@
+//! Jellyfin's REST API.
+
+use std::sync::{Arc, Mutex};
+
+use serde::Deserialize;
+use serde_json::json;
+use ureq::Agent;
+
+use super::http::{self, PAGE};
+use crate::provider::*;
+use crate::{Error, RemotePlaylist, Result, Track};
+
+pub fn descriptor() -> ProviderDescriptor {
+    ProviderDescriptor {
+        kind: "jellyfin",
+        name: "Jellyfin",
+        description: "The music on a Jellyfin server",
+        fields: &[
+            Field {
+                key: "url",
+                label: "Server address",
+                placeholder: "https://jellyfin.example.com",
+                kind: FieldKind::Url,
+                required: true,
+            },
+            Field {
+                key: "username",
+                label: "User name",
+                placeholder: "",
+                kind: FieldKind::Text,
+                required: true,
+            },
+            // Jellyfin allows users without a password.
+            Field {
+                key: "password",
+                label: "Password",
+                placeholder: "",
+                kind: FieldKind::Secret,
+                required: false,
+            },
+        ],
+        build: Arc::new(|s| {
+            let base = http::base_url(s.get("url"))?;
+            let username = s.get("username").cloned().unwrap_or_default();
+            Ok(Arc::new(JellyfinProvider {
+                agent: http::agent(),
+                device: format!("{:x}", md5::compute(format!("kokum {base} {username}"))),
+                password: s.get("password").cloned().unwrap_or_default(),
+                base,
+                username,
+                session: Mutex::new(None),
+            }))
+        }),
+    }
+}
+
+#[derive(Clone)]
+struct Session {
+    token: String,
+    user: String,
+}
+
+struct JellyfinProvider {
+    agent: Agent,
+    base: String,
+    username: String,
+    password: String,
+    device: String,
+    session: Mutex<Option<Session>>,
+}
+
+type Response = ureq::http::Response<ureq::Body>;
+
+impl JellyfinProvider {
+    /// Signs in on first use.
+    fn session(&self) -> Result<Session> {
+        let mut slot = self.session.lock().unwrap();
+        if let Some(session) = &*slot {
+            return Ok(session.clone());
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Reply {
+            access_token: String,
+            user: User,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct User {
+            id: String,
+        }
+        let identity = format!(
+            "MediaBrowser Client=\"{}\", Device=\"Desktop\", DeviceId=\"{}\", Version=\"{}\"",
+            http::CLIENT,
+            self.device,
+            http::VERSION
+        );
+        let response = self
+            .agent
+            .post(format!("{}/Users/AuthenticateByName", self.base))
+            .header("Authorization", identity)
+            .content_type("application/json")
+            .send(json!({ "Username": self.username, "Pw": self.password }).to_string())
+            .map_err(http::error)?;
+        let reply: Reply = serde_json::from_slice(&http::bytes(response)?)
+            .map_err(|_| Error::Remote("this isn't a Jellyfin server".into()))?;
+        let session = Session { token: reply.access_token, user: reply.user.id };
+        *slot = Some(session.clone());
+        Ok(session)
+    }
+
+    /// Runs a request, signing in again once if the token has expired.
+    fn with_session(
+        &self,
+        request: impl Fn(&Session, &str) -> Result<Response, ureq::Error>,
+    ) -> Result<Response> {
+        for retry in [true, false] {
+            let session = self.session()?;
+            match request(&session, &authorization(&session)) {
+                Err(ureq::Error::StatusCode(401)) if retry => *self.session.lock().unwrap() = None,
+                other => return other.map_err(http::error),
+            }
+        }
+        unreachable!("the second attempt always returns")
+    }
+
+    fn items(&self, path: &str, params: &[(&str, &str)]) -> Result<Vec<Item>> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Page {
+            items: Vec<Item>,
+        }
+        let response = self.with_session(|session, auth| {
+            self.agent
+                .get(format!("{}{path}", self.base))
+                .query("userId", &session.user)
+                .query_pairs(params.iter().copied())
+                .header("Authorization", auth)
+                .call()
+        })?;
+        let page: Page = serde_json::from_slice(&http::bytes(response)?)?;
+        Ok(page.items)
+    }
+}
+
+/// Without commas, because mpv splits header lists on them.
+fn authorization(session: &Session) -> String {
+    format!("MediaBrowser Token=\"{}\"", session.token)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Item {
+    id: String,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    artists: Vec<String>,
+    #[serde(default)]
+    album: Option<String>,
+    #[serde(default)]
+    album_id: Option<String>,
+    #[serde(default)]
+    album_artist: Option<String>,
+    #[serde(default)]
+    album_primary_image_tag: Option<String>,
+    #[serde(default)]
+    image_tags: std::collections::HashMap<String, String>,
+    #[serde(default)]
+    genres: Vec<String>,
+    #[serde(default)]
+    production_year: Option<i32>,
+    #[serde(default)]
+    index_number: Option<u32>,
+    #[serde(default)]
+    parent_index_number: Option<u32>,
+    #[serde(default)]
+    run_time_ticks: Option<u64>,
+    #[serde(default)]
+    date_created: Option<String>,
+    #[serde(default)]
+    user_data: Option<UserData>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "PascalCase")]
+struct UserData {
+    #[serde(default)]
+    is_favorite: bool,
+    #[serde(default)]
+    play_count: Option<u32>,
+    #[serde(default)]
+    last_played_date: Option<String>,
+}
+
+impl From<Item> for Track {
+    fn from(i: Item) -> Self {
+        let artwork_id = if i.image_tags.contains_key("Primary") {
+            Some(i.id.clone())
+        } else {
+            i.album_id.filter(|_| i.album_primary_image_tag.is_some())
+        };
+        let user = i.user_data.unwrap_or_default();
+        Track {
+            remote_id: i.id,
+            title: i.name.unwrap_or_default(),
+            artist: i.artists.join(", "),
+            album: i.album.unwrap_or_default(),
+            album_artist: i.album_artist.unwrap_or_default(),
+            genre: i.genres.into_iter().next().unwrap_or_default(),
+            year: i.production_year,
+            track_no: i.index_number,
+            disc_no: i.parent_index_number,
+            duration_ms: i.run_time_ticks.unwrap_or(0) / 10_000,
+            added_at: i.date_created.as_deref().and_then(http::unix_time).unwrap_or(0),
+            artwork_id,
+            favorite: Some(user.is_favorite),
+            play_count: user.play_count,
+            played_at: user.last_played_date.as_deref().and_then(http::unix_time),
+            version: None,
+        }
+    }
+}
+
+impl LibraryProvider for JellyfinProvider {
+    fn capabilities(&self) -> Capabilities {
+        Capabilities { favorites: true, playlists: true, playback_reports: true }
+    }
+
+    fn check(&self) -> Result<()> {
+        self.session().map(drop)
+    }
+
+    fn scan(&self, _known: &KnownTracks, sink: &mut ScanSink) -> Result<Scan> {
+        let limit = PAGE.to_string();
+        for page in 0.. {
+            let start = (page * PAGE).to_string();
+            let items = self.items(
+                "/Items",
+                &[
+                    ("includeItemTypes", "Audio"),
+                    ("recursive", "true"),
+                    ("fields", "Genres,DateCreated"),
+                    ("sortBy", "DateCreated,SortName"),
+                    ("startIndex", &start),
+                    ("limit", &limit),
+                ],
+            )?;
+            let count = items.len();
+            for item in items {
+                sink(ScanItem::Track(Box::new(item.into())))?;
+            }
+            if count < PAGE {
+                break;
+            }
+        }
+        Ok(Scan::Complete)
+    }
+
+    fn stream(&self, remote_id: &str) -> Result<StreamSource> {
+        let session = self.session()?;
+        Ok(StreamSource {
+            location: format!("{}/Audio/{}/stream?static=true", self.base, http::encode(remote_id)),
+            headers: vec![("Authorization".into(), authorization(&session))],
+        })
+    }
+
+    fn artwork(&self, artwork_id: &str, size: u32) -> Result<Option<Vec<u8>>> {
+        let url = format!("{}/Items/{}/Images/Primary", self.base, http::encode(artwork_id));
+        let response = self.with_session(|_, auth| {
+            self.agent
+                .get(&url)
+                .query("fillWidth", size.to_string())
+                .query("fillHeight", size.to_string())
+                .header("Authorization", auth)
+                .config()
+                .timeout_global(http::ARTWORK_TIMEOUT)
+                .build()
+                .call()
+        });
+        match response {
+            Ok(response) => http::bytes(response).map(Some),
+            Err(Error::Remote(e)) if e == "HTTP 404" => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn playlists(&self) -> Result<Vec<RemotePlaylist>> {
+        self.items("/Items", &[("includeItemTypes", "Playlist"), ("recursive", "true")])?
+            .into_iter()
+            .map(|p| {
+                let path = format!("/Playlists/{}/Items", http::encode(&p.id));
+                let track_ids = self.items(&path, &[])?.into_iter().map(|i| i.id).collect();
+                Ok(RemotePlaylist { remote_id: p.id, name: p.name.unwrap_or_default(), track_ids })
+            })
+            .collect()
+    }
+
+    fn favorites(&self) -> Result<Vec<String>> {
+        let filter = [("includeItemTypes", "Audio"), ("recursive", "true"), ("filters", "IsFavorite")];
+        Ok(self.items("/Items", &filter)?.into_iter().map(|i| i.id).collect())
+    }
+
+    fn set_favorite(&self, remote_id: &str, favorite: bool) -> Result<()> {
+        let url = format!("{}/UserFavoriteItems/{}", self.base, http::encode(remote_id));
+        self.with_session(|session, auth| {
+            if favorite {
+                let request = self.agent.post(&url).query("userId", &session.user);
+                request.header("Authorization", auth).send_empty()
+            } else {
+                let request = self.agent.delete(&url).query("userId", &session.user);
+                request.header("Authorization", auth).call()
+            }
+        })
+        .map(drop)
+    }
+
+    fn report_playback(&self, remote_id: &str, report: PlaybackReport) -> Result<()> {
+        self.with_session(|session, auth| match report {
+            PlaybackReport::Started => self
+                .agent
+                .post(format!("{}/Sessions/Playing", self.base))
+                .header("Authorization", auth)
+                .content_type("application/json")
+                .send(json!({ "ItemId": remote_id }).to_string()),
+            PlaybackReport::Played => self
+                .agent
+                .post(format!("{}/UserPlayedItems/{}", self.base, http::encode(remote_id)))
+                .query("userId", &session.user)
+                .header("Authorization", auth)
+                .send_empty(),
+        })
+        .map(drop)
+    }
+}

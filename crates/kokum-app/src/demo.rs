@@ -1,0 +1,163 @@
+//! Sample data from the design file, as one more provider. Its tracks are silent.
+
+use std::io::Cursor;
+use std::sync::Arc;
+
+use image::{ImageFormat, Rgb, RgbImage};
+use kokum_core::*;
+
+use crate::Page;
+use crate::controller::post;
+
+/// Title, artist, seconds, genre, year and cover colours.
+type Sample = (&'static str, &'static str, u64, &'static str, i32, u32, u32);
+
+const TRACKS: &[Sample] = &[
+    // The queue
+    ("Midnight Drive", "Neon Coast", 222, "Synthwave", 2021, 0xff5f8f, 0x7c6cff),
+    ("Glass Waves", "Oceanic", 245, "Ambient", 2023, 0x22d3ee, 0x3b82f6),
+    ("Electric Bloom", "Circuit Garden", 198, "Electro", 2020, 0xfbbf24, 0xf97316),
+    ("Slow Orbit", "Satellite", 311, "Lo-fi", 2022, 0x34d399, 0x0ea5e9),
+    // Recently played
+    ("Golden Hour", "Ivy Fields", 204, "Indie", 2022, 0xff5f8f, 0x7c6cff),
+    ("Static Love", "The Volts", 178, "Rock", 2019, 0x22d3ee, 0x3b82f6),
+    ("Paper Planes", "Mellow D", 252, "Hip-hop", 2020, 0xfbbf24, 0xf97316),
+    ("Neon Rain", "KODA", 216, "Electro", 2023, 0x34d399, 0x0ea5e9),
+    // Most played
+    ("Solar Flare", "Nova Kid", 185, "Pop", 2021, 0xa78bfa, 0xf472b6),
+    ("Gravity", "Lunar Park", 241, "Indie", 2018, 0xf87171, 0xfbbf24),
+    ("Daydream", "Cloud Nine Club", 213, "Pop", 2022, 0x60a5fa, 0x34d399),
+    ("Runaway", "The Echoes", 167, "Rock", 2020, 0xc084fc, 0x22d3ee),
+    // Recently added
+    ("Crystal Skies", "Aurora Lane", 238, "Ambient", 2024, 0xff5f8f, 0x7c6cff),
+    ("Low Tide", "Maren", 260, "Ambient", 2024, 0x22d3ee, 0x3b82f6),
+    ("Fireflies", "June & The Wave", 195, "Indie", 2024, 0xfbbf24, 0xf97316),
+    ("Ultraviolet", "Prism Club", 229, "Electro", 2024, 0x34d399, 0x0ea5e9),
+    // Similar
+    ("Afterglow", "Velvet Static", 284, "Synthwave", 2020, 0xa78bfa, 0xf472b6),
+    ("Slow Motion", "Cassette Hearts", 207, "Synthwave", 2019, 0xf87171, 0xfbbf24),
+    ("Satellite Signals", "Orbital", 302, "Synthwave", 2021, 0x60a5fa, 0x34d399),
+    ("Midnight Parade", "The Night Owls", 191, "Synthwave", 2022, 0xc084fc, 0x22d3ee),
+    // More
+    ("Echo Chamber", "Reverb", 273, "Rock", 2017, 0xff5f8f, 0x7c6cff),
+    ("Sugar Rush", "Bubblegum Riot", 161, "Pop", 2023, 0x22d3ee, 0x3b82f6),
+    ("Northern Lights", "Fjord", 326, "Ambient", 2018, 0xfbbf24, 0xf97316),
+    ("Camomile", "Sleepy Town", 236, "Lo-fi", 2021, 0x34d399, 0x0ea5e9),
+];
+
+const PLAYLISTS: [(&str, usize); 5] = [
+    ("Chill Vibes", 24),
+    ("Workout Mix", 31),
+    ("Focus Flow", 18),
+    ("Late Night Jazz", 12),
+    ("Road Trip", 27),
+];
+
+struct Demo;
+
+pub fn descriptor() -> ProviderDescriptor {
+    ProviderDescriptor {
+        kind: "demo",
+        name: "Demo",
+        description: "Silent sample tracks",
+        fields: &[],
+        build: Arc::new(|_| Ok(Arc::new(Demo))),
+    }
+}
+
+fn sample(id: &str) -> Result<&'static Sample> {
+    id.parse().ok().and_then(|i: usize| TRACKS.get(i)).ok_or(Error::NotFound("track"))
+}
+
+impl LibraryProvider for Demo {
+    fn capabilities(&self) -> Capabilities {
+        Capabilities { playlists: true, ..Capabilities::default() }
+    }
+
+    fn check(&self) -> Result<()> {
+        Ok(())
+    }
+
+    fn scan(&self, _: &KnownTracks, sink: &mut ScanSink) -> Result<Scan> {
+        for (i, &(title, artist, seconds, genre, year, ..)) in TRACKS.iter().enumerate() {
+            sink(ScanItem::Track(Box::new(Track {
+                remote_id: i.to_string(),
+                title: title.into(),
+                artist: artist.into(),
+                album: format!("{title} EP"),
+                genre: genre.into(),
+                year: Some(year),
+                duration_ms: seconds * 1000,
+                added_at: if (12..16).contains(&i) { 1000 - i as i64 } else { i as i64 },
+                artwork_id: Some(i.to_string()),
+                ..Track::default()
+            })))?;
+        }
+        Ok(Scan::Complete)
+    }
+
+    fn stream(&self, id: &str) -> Result<StreamSource> {
+        let seconds = sample(id)?.2;
+        Ok(StreamSource { location: format!("av://lavfi:anullsrc=d={seconds}"), headers: Vec::new() })
+    }
+
+    fn artwork(&self, id: &str, size: u32) -> Result<Option<Vec<u8>>> {
+        let &(.., top, bottom) = sample(id)?;
+        let mix = |shift: u32, y: u32| {
+            let channel = |c: u32| (c >> shift & 0xff) as f32;
+            (channel(top) + (channel(bottom) - channel(top)) * y as f32 / size as f32) as u8
+        };
+        let cover = RgbImage::from_fn(size, size, |_, y| Rgb([mix(16, y), mix(8, y), mix(0, y)]));
+        let mut png = Cursor::new(Vec::new());
+        cover.write_to(&mut png, ImageFormat::Png).map_err(|e| Error::Remote(e.to_string()))?;
+        Ok(Some(png.into_inner()))
+    }
+
+    fn playlists(&self) -> Result<Vec<RemotePlaylist>> {
+        let playlist = |(i, &(name, count)): (usize, &(&str, usize))| RemotePlaylist {
+            remote_id: name.into(),
+            name: name.into(),
+            track_ids: (0..count).map(|n| ((n + i * 5 + 8) % TRACKS.len()).to_string()).collect(),
+        };
+        Ok(PLAYLISTS.iter().enumerate().map(playlist).collect())
+    }
+}
+
+/// Adds the demo source, with a listening history that fills the Home sections.
+pub fn fill(library: &Library) -> Result<()> {
+    let source = library.add_source("demo", "Demo", &Settings::new())?;
+    library.sync(source, &mut |_| {})?;
+    let db = library.db();
+    let mut tracks = db.tracks(&TrackQuery::All, None)?;
+    tracks.sort_by_key(|t| t.id);
+    for (i, track) in tracks[4..12].iter().enumerate() {
+        let (plays, last) = if i < 4 { (1, 1000 - i as i64) } else { (20 - i, 100 - i as i64) };
+        for _ in 0..plays {
+            db.record_play(track.id, last)?;
+        }
+        db.set_favorite(track.id, i % 3 == 1)?;
+    }
+    Ok(())
+}
+
+/// Shows what the design shows.
+pub fn present(page: Option<&str>) {
+    let page = page.unwrap_or("home").to_owned();
+    post(move |c| {
+        let mut queue = c.library().db().tracks(&TrackQuery::All, None).unwrap_or_default();
+        queue.sort_by_key(|t| t.id);
+        queue.truncate(4);
+        c.player().play(queue, 0);
+        c.player().seek(72_000);
+        match page.as_str() {
+            "albums" => c.navigate(Page::Albums),
+            "tracks" => c.navigate(Page::Tracks),
+            "playlist" => c.open_playlist(1),
+            "favorites" => c.navigate(Page::Favorites),
+            "sources" => c.navigate(Page::Sources),
+            "mini" => c.set_mini(true),
+            "paused" => c.player().set_paused(true),
+            _ => {}
+        }
+    });
+}
