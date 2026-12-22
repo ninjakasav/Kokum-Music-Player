@@ -227,7 +227,7 @@ export component ExpandedSection inherits VerticalLayout {
 
 export component ListPage inherits Rectangle {
     if App.list.length == 0: Label {
-        text: App.page == Page.search ? "Nothing found." : "Nothing here yet.";
+        text: App.search-text != "" ? "Nothing found." : "Nothing here yet.";
         color: Theme.text-faint;
     }
     ItemsView {

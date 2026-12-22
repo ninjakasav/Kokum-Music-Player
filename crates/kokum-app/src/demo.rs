@@ -153,7 +153,10 @@ pub fn fill(library: &Library) -> Result<()> {
 
 /// Shows what the design shows.
 pub fn present(page: Option<&str>) {
-    let page = page.unwrap_or("home").to_owned();
+    // Such as "artists" or, with something typed into the search, "artists:neon".
+    let page = page.unwrap_or("home");
+    let (page, typed) = page.split_once(':').unwrap_or((page, ""));
+    let (page, typed) = (page.to_owned(), typed.to_owned());
     post(move |c| {
         let mut queue = c.library().db().tracks(&TrackQuery::All, None).unwrap_or_default();
         queue.sort_by_key(|t| t.id);
@@ -163,6 +166,7 @@ pub fn present(page: Option<&str>) {
         match page.as_str() {
             "albums" => c.navigate(Page::Albums),
             "tracks" => c.navigate(Page::Tracks),
+            "genres" => c.navigate(Page::Genres),
             "artists" => c.navigate(Page::Artists),
             "artist" | "artist-albums" | "artist-names" => {
                 if let Ok(Some(artist)) = c.library().db().artist_named("Neon Coast") {
@@ -203,6 +207,12 @@ pub fn present(page: Option<&str>) {
             }
             "paused" => c.player().set_paused(true),
             _ => {}
+        }
+        if !typed.is_empty() {
+            // Once the page has its list.
+            slint::Timer::single_shot(std::time::Duration::from_millis(500), move || {
+                post(move |c| c.type_search(&typed));
+            });
         }
     });
 }

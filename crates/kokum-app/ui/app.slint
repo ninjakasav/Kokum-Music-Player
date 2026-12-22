@@ -138,7 +138,10 @@ component LeftSidebar inherits Rectangle {
                 text: entry.text;
                 icon: entry.icon;
                 active: App.page == entry.page || (App.page == Page.artist && entry.page == Page.artists);
-                clicked => { App.navigate(entry.page); }
+                clicked => {
+                    App.search-text = "";
+                    App.navigate(entry.page);
+                }
             }
         }
         Line { background: Theme.line; }
@@ -302,7 +305,15 @@ component Center inherits Rectangle {
             }
             TextField {
                 width: 240px;
-                placeholder: "Search";
+                placeholder: App.page == Page.artists ? "Search artists"
+                    : App.page == Page.albums ? "Search albums"
+                    : App.page == Page.genres ? "Search genres"
+                    : App.page == Page.favorites ? "Search favorites"
+                    : App.page == Page.playlist ? "Search this playlist"
+                    : App.page == Page.artist ? "Search this artist"
+                    : App.page == Page.list ? "Search this list"
+                    : "Search all tracks";
+                text <=> App.search-text;
                 has-icon: true;
                 icon: @image-url("icons/search.svg");
                 edited(text) => { App.search(text); }

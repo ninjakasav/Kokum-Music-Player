@@ -95,6 +95,8 @@ export global App {
     // Its place in `playlists`.
     in property <int> playlist-row: -1;
     in property <string> list-title;
+    // What is typed in the search field; it searches the page's own list.
+    in-out property <string> search-text;
     in property <[Item]> list;
     // The list holds albums, artists or genres rather than tracks.
     in property <bool> list-is-groups;

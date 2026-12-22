@@ -101,6 +101,8 @@ pub struct Controller {
     media: RefCell<Option<Media>>,
     jobs: Sender<Job>,
     sections: RefCell<Vec<HomeSection>>,
+    /// The page's list, and what the search leaves of it.
+    whole_list: RefCell<Rc<ItemModel>>,
     list: RefCell<Rc<ItemModel>>,
     /// The Home section that fills the page.
     expanded: RefCell<Rc<ItemModel>>,
@@ -179,6 +181,7 @@ pub fn start(
     let controller = Rc::new(Controller {
         ui: ui.as_weak(),
         player,
+        whole_list: RefCell::new(ItemModel::new(Rows::Tracks(Vec::new()), &artwork)),
         list: RefCell::new(ItemModel::new(Rows::Tracks(Vec::new()), &artwork)),
         expanded: RefCell::new(ItemModel::new(Rows::Tracks(Vec::new()), &artwork)),
         recent_albums: RefCell::new(ItemModel::new(Rows::Groups(Vec::new()), &artwork)),
@@ -390,6 +393,9 @@ impl Controller {
 
     pub fn navigate(&self, page: Page) {
         self.with_app(|app| {
+            if app.get_page() != page {
+                app.set_search_text("".into());
+            }
             app.set_page(page);
             app.set_playlist(-1);
         });
@@ -408,7 +414,11 @@ impl Controller {
                 self.show_tracks("Favorites", TrackQuery::Favorites);
                 self.refresh_favorites();
             }
-            Page::Tracks => self.show_tracks("Tracks", TrackQuery::All),
+            Page::Tracks => {
+                let typed = self.typed();
+                let all = typed.trim().is_empty();
+                self.show_tracks("Tracks", if all { TrackQuery::All } else { TrackQuery::Search(typed) });
+            }
             Page::Artists => self.show_groups("Artists", GroupBy::Artist),
             Page::Albums => self.show_groups("Albums", GroupBy::Album),
             Page::Genres => self.show_groups("Genres", GroupBy::Genre),
@@ -424,8 +434,10 @@ impl Controller {
     fn show_tracks(&self, title: &str, query: TrackQuery) {
         // Random and similar lists have no natural end.
         let limit = matches!(query, TrackQuery::Random | TrackQuery::Similar(_) | TrackQuery::Search(_));
-        let by_plays = matches!(query, TrackQuery::All | TrackQuery::Favorites)
-            && self.ui.upgrade().is_some_and(|ui| ui.global::<App>().get_sort_by_plays());
+        let by_plays = self.ui.upgrade().is_some_and(|ui| {
+            let app = ui.global::<App>();
+            app.get_sort_by_plays() && matches!(app.get_page(), Page::Tracks | Page::Favorites)
+        });
         self.show_list(title, false, move |library| {
             let mut tracks = library.db().tracks(&query, limit.then_some(500))?;
             if by_plays {
@@ -451,12 +463,9 @@ impl Controller {
         self.title(title);
         self.query(rows, move |c, rows| {
             if c.list_version.get() == version {
-                let model = ItemModel::new(rows, &c.artwork);
-                c.with_app(|app| {
-                    app.set_list_is_groups(groups);
-                    app.set_list(model.clone().into());
-                });
-                *c.list.borrow_mut() = model;
+                *c.whole_list.borrow_mut() = ItemModel::new(rows, &c.artwork);
+                c.with_app(|app| app.set_list_is_groups(groups));
+                c.search_list();
             }
         });
     }
@@ -469,6 +478,7 @@ impl Controller {
                 if let Some((row, playlist)) = row.and_then(|r| Some((r, playlists.get(r)?))) {
                     c.with_app(|app| {
                         app.set_page(Page::Playlist);
+                        app.set_search_text("".into());
                         app.set_playlist(id);
                         app.set_playlist_row(row as i32);
                     });
@@ -493,6 +503,7 @@ impl Controller {
         let tab = if artist.track_count == 0 { ArtistTab::Albums } else { ArtistTab::Tracks };
         self.with_app(|app| {
             app.set_page(Page::Artist);
+            app.set_search_text("".into());
             app.set_playlist(-1);
             app.set_artist_names_open(false);
         });
@@ -623,6 +634,7 @@ impl Controller {
     fn show_page(&self, title: &str, query: TrackQuery) {
         self.with_app(|app| {
             app.set_page(Page::List);
+            app.set_search_text("".into());
             app.set_playlist(-1);
         });
         self.show_tracks(title, query);
@@ -636,7 +648,40 @@ impl Controller {
         self.show_page(title, query);
     }
 
-    fn search(&self, text: &str) {
+    fn typed(&self) -> String {
+        self.ui.upgrade().map(|ui| ui.global::<App>().get_search_text().into()).unwrap_or_default()
+    }
+
+    pub fn type_search(&self, text: &str) {
+        self.with_app(|app| app.set_search_text(text.into()));
+        self.search(text);
+    }
+
+    /// Shows what the search leaves of the page's list.
+    fn search_list(&self) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let app = ui.global::<App>();
+        let typed = app.get_search_text();
+        let whole = self.whole_list.borrow().clone();
+        // The library has searched for these.
+        let done = matches!(app.get_page(), Page::Tracks | Page::Search);
+        let list = if done || typed.trim().is_empty() {
+            whole
+        } else {
+            ItemModel::new(whole.search(&typed), &self.artwork)
+        };
+        app.set_list(list.clone().into());
+        *self.list.borrow_mut() = list;
+    }
+
+    pub fn search(&self, text: &str) {
+        let Some(page) = self.ui.upgrade().map(|ui| ui.global::<App>().get_page()) else { return };
+        match page {
+            // They have no list of their own.
+            Page::Home | Page::Settings | Page::Search => {}
+            Page::Tracks => return self.navigate(Page::Tracks),
+            _ => return self.search_list(),
+        }
         if text.trim().is_empty() {
             return self.navigate(Page::Home);
         }

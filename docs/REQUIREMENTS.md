@@ -74,6 +74,7 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 | U12 | Tray icon: a click shows or hides the window; the menu has the song, play/pause, next, previous, settings and quit. | done, tried on KDE; GNOME needs an extension; not tried on Windows and macOS |
 | U13 | Starting Kokum again shows the running one. | done on Linux; not on Windows |
 | U14 | An artist's page has the tracks that credit the artist, and the albums they are credited or appear on. | done |
+| U15 | Search looks through the current page: artists, albums, genres, favorites, a playlist, or one artist's tracks or albums. Elsewhere it searches all tracks. Spelling differences as in L15 don't matter for names. | done |
 
 ## 4. Quality
 

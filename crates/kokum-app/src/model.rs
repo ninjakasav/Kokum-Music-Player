@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
+use kokum_core::artists::{finder, plain};
 use kokum_core::{Group, LibraryTrack, Playlist};
 use slint::{Color, Model, ModelNotify, ModelRc, ModelTracker, SharedString, VecModel};
 
@@ -133,6 +134,27 @@ impl ItemModel {
         match &*self.rows.borrow() {
             Rows::Tracks(t) => t.clone(),
             Rows::Groups(_) | Rows::Playlists(_) => Vec::new(),
+        }
+    }
+
+    /// Tracks are found by title, artist and album, everything else by its name.
+    pub fn search(&self, typed: &str) -> Rows {
+        let finds = finder(typed);
+        match &*self.rows.borrow() {
+            Rows::Tracks(tracks) => {
+                let text = |t: &LibraryTrack| format!("{} {} {}", t.title, t.artist, t.album);
+                Rows::Tracks(tracks.iter().filter(|t| finds(&text(t))).cloned().collect())
+            }
+            Rows::Groups(groups) => {
+                let mut found: Vec<_> = groups.iter().filter(|g| finds(&g.name)).cloned().collect();
+                // "kk" is first of all K.K., then Kakkar.
+                let start = plain(typed);
+                found.sort_by_cached_key(|g| !plain(&g.name).starts_with(&start));
+                Rows::Groups(found)
+            }
+            Rows::Playlists(playlists) => {
+                Rows::Playlists(playlists.iter().filter(|(p, _)| finds(&p.name)).cloned().collect())
+            }
         }
     }
 
@@ -272,6 +294,20 @@ mod tests {
             assert!(item.favorite && item.plays == "2 plays");
         }
         assert!(!queue.row_data(0).unwrap().favorite);
+        let group = |name: &str| Group {
+            name: name.into(),
+            artist: String::new(),
+            track_count: 1,
+            album_count: 0,
+            key: String::new(),
+            sample: track(1),
+        };
+        let artists =
+            ItemModel::new(Rows::Groups(vec![group("Kakkar"), group("K.K."), group("Shaan")]), &artwork);
+        let Rows::Groups(found) = artists.search("kk") else { panic!() };
+        assert_eq!(found.iter().map(|g| g.name.as_str()).collect::<Vec<_>>(), ["K.K.", "Kakkar"]);
+        let Rows::Tracks(found) = queue.search("") else { panic!() };
+        assert_eq!(found.len(), 2);
         // Playing from the list queues the new state.
         assert!(list.tracks()[0].favorite);
     }

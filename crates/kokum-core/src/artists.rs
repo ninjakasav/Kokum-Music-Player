@@ -226,6 +226,22 @@ impl<'a> Names<'a> {
     }
 }
 
+/// Tells whether a text has every word that was typed, or the whole of it written differently:
+/// "ajay atul" finds "Ajay-Atul". Words may be cut short.
+pub fn finder(typed: &str) -> impl Fn(&str) -> bool {
+    let parts = |text: &str| -> Vec<String> {
+        let split = text.split(|c: char| c.is_whitespace() || "-/,;•&()[]".contains(c));
+        split.filter(|w| !w.is_empty()).map(plain).collect()
+    };
+    let (whole, words) = (plain(typed), parts(typed));
+    move |text| {
+        plain(text).contains(&whole) || {
+            let own = parts(text);
+            words.iter().all(|typed| own.iter().any(|word| word.starts_with(typed)))
+        }
+    }
+}
+
 /// The number of letters to change to get from one to the other.
 pub fn distance(a: &str, b: &str) -> usize {
     let b: Vec<char> = b.chars().collect();
@@ -328,6 +344,21 @@ mod tests {
             [("B.o.B", "Bob"), ("!!!", "???"), ("Hariharan", "Haricharan"), ("कि", "की"), ("The Who", "Who")]
         {
             assert!(!same(a, b), "{a} / {b}");
+        }
+    }
+
+    #[test]
+    fn typed_words_find_names() {
+        for (typed, text) in [
+            ("ajay atul", "Ajay-Atul"),
+            ("ar rah", "A. R. Rahman"),
+            ("rahman a.r.", "A.R. Rahman"),
+            ("", "X"),
+        ] {
+            assert!(finder(typed)(text), "{typed} / {text}");
+        }
+        for (typed, text) in [("a r rahman", "Habib ur Rahman"), ("nigam x", "Sonu Nigam"), ("?", "X")] {
+            assert!(!finder(typed)(text), "{typed} / {text}");
         }
     }
 
