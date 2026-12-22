@@ -83,6 +83,8 @@ fn main() -> anyhow::Result<()> {
     };
 
     let ui = MainWindow::new()?;
+    // The desktop finds the icon through the menu entry of this name.
+    slint::set_xdg_app_id("kokum")?;
     controller::start(&ui, Arc::new(library), covers, args.demo)?;
     if args.demo {
         demo::present(args.page.as_deref());

@@ -18,6 +18,17 @@ cargo test --workspace          # the format test also needs ffmpeg
 
 The interface uses the Inter typeface when it is installed, else the system's default.
 
+## Build packages
+
+```sh
+scripts/build.sh                # into dist/: an archive with an installer, and an Arch package
+scripts/build.sh --check        # the same, after the linter and all tests
+```
+
+Install the Arch package with `sudo pacman -U dist/kokum-*.pkg.tar.zst`, or unpack the archive and run
+`./install.sh` (for you only; `./install.sh --uninstall` removes it). A build runs on distributions
+whose glibc is at least as new as the one it was built with. Windows and macOS have no script yet.
+
 ## Layout
 
 | Crate | What it does |

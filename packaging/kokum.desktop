@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Kokum
+GenericName=Music Player
+Comment=Play local music and Navidrome, Subsonic and Jellyfin libraries
+Exec=kokum
+Icon=kokum
+Terminal=false
+Categories=AudioVideo;Audio;Player;Music;
+Keywords=music;audio;player;navidrome;subsonic;jellyfin;
+StartupWMClass=kokum

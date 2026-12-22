@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="fruit" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f472b6"/>
+      <stop offset="0.45" stop-color="#b83a9b"/>
+      <stop offset="1" stop-color="#5b3fd6"/>
+    </linearGradient>
+    <radialGradient id="shine" cx="0.3" cy="0.22" r="0.5">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <path d="M128 52C188 40 240 82 240 144C240 204 190 244 128 244C66 244 16 204 16 144C16 82 68 40 128 52Z" fill="url(#fruit)"/>
+  <path d="M128 52C188 40 240 82 240 144C240 204 190 244 128 244C66 244 16 204 16 144C16 82 68 40 128 52Z" fill="url(#shine)"/>
+  <path d="M128 62C128 40 134 24 148 12" fill="none" stroke="#2f9e6b" stroke-width="11" stroke-linecap="round"/>
+  <path d="M126 66C104 72 80 62 70 40C94 32 118 42 126 66ZM130 66C150 74 176 66 188 46C166 34 140 42 130 66Z" fill="#34d399"/>
+  <path d="M72 168V136M100 188V116M128 204V100M156 180V124M184 164V140" fill="none" stroke="#ffffff" stroke-width="15" stroke-linecap="round"/>
+</svg>

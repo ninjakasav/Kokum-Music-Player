@@ -1,0 +1,18 @@
+# Packs what scripts/build.sh has built; run that instead of makepkg.
+pkgname=kokum
+pkgver=${KOKUM_VERSION:?run scripts/build.sh arch}
+pkgrel=1
+pkgdesc="Lightweight music player for local folders, Navidrome, Subsonic and Jellyfin"
+arch=(x86_64 aarch64)
+license=(custom)
+depends=(dbus fontconfig gcc-libs glibc libglvnd libxkbcommon mpv wayland)
+optdepends=(
+    "org.freedesktop.secrets: remember server passwords"
+    "inter-font: the typeface Kokum was designed with"
+)
+# Already stripped.
+options=(!strip !debug)
+
+package() {
+    DESTDIR=$pkgdir PREFIX=/usr "$KOKUM_FILES/install.sh"
+}
