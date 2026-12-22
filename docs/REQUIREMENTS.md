@@ -40,6 +40,8 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 | L11 | Edit a source's settings in place (today: remove and add again). | todo |
 | L12 | Keep artwork on disk (up to 300 MB), so that covers show at once, also while a server is offline. | done |
 | L13 | Favorites and play counts follow the server both ways. Favorites are fetched every minute, play counts with each sync. | done; tried with a real Navidrome server |
+| L14 | Artists are single: a track or album by several appears under each of them. Lists from the server or the tags are used where there are any. Commas, slashes and "&" only separate names when the rest of the library supports it, so AC/DC stays whole. Can be turned off. | done |
+| L15 | Spellings of one name (case, accents, spaces, dots, hyphens, "&"/"and") are one artist. Can be turned off. Other names are merged or kept separate by hand; that is remembered and can be undone. Files and servers are never changed. | done |
 
 ## 2. Playback
 
@@ -61,7 +63,7 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 | U1 | Full window (1440x900) and mini player (359x513) per the design, frameless. | done |
 | U2 | Home: queue, recently played, most played, recently added, similar, random. | done |
 | U3 | Tracks, albums, artists, genres, favorites, playlists and search, in virtualised lists. | done |
-| U4 | Settings page with tabs: general, appearance, and library sources (add, sync, remove, status). Not in the design file; follows its style. | done |
+| U4 | Settings page with tabs: general, appearance, artists, and library sources (add, sync, remove, status). Not in the design file; follows its style. | done |
 | U5 | Backdrop from the current cover, blurred once per track rather than live. | done |
 | U6 | Visualizer behind the player: waves, bars or off, in the cover's colors and in time with the sound. Remembered. Costs nothing while paused or off. | done, tried on Linux; not on Windows yet (mpv can't be given the pipe there) |
 | U7 | Lists show as a list, a compact list or a grid; remembered separately for tracks and for albums, artists and genres. | done |
@@ -71,6 +73,7 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 | U11 | Closing the window quits, minimizes, or keeps Kokum in the tray; it starts in a window, minimized, or in the tray. Without a tray it minimizes instead. | done, tried on KDE |
 | U12 | Tray icon: a click shows or hides the window; the menu has the song, play/pause, next, previous, settings and quit. | done, tried on KDE; GNOME needs an extension; not tried on Windows and macOS |
 | U13 | Starting Kokum again shows the running one. | done on Linux; not on Windows |
+| U14 | An artist's page has the tracks that credit the artist, and the albums they are credited or appear on. | done |
 
 ## 4. Quality
 

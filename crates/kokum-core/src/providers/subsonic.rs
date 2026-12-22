@@ -170,6 +170,9 @@ struct Song {
     title: String,
     artist: String,
     display_album_artist: String,
+    /// One by one; only from OpenSubsonic servers.
+    artists: Vec<Named>,
+    album_artists: Vec<Named>,
     album: String,
     genre: String,
     year: Option<i32>,
@@ -186,6 +189,12 @@ struct Song {
     is_video: bool,
 }
 
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Named {
+    name: String,
+}
+
 impl From<Song> for Track {
     fn from(s: Song) -> Self {
         Track {
@@ -194,6 +203,8 @@ impl From<Song> for Track {
             artist: s.artist,
             album: s.album,
             album_artist: s.display_album_artist,
+            artists: s.artists.into_iter().map(|a| a.name).collect(),
+            album_artists: s.album_artists.into_iter().map(|a| a.name).collect(),
             genre: s.genre,
             year: s.year,
             track_no: s.track,

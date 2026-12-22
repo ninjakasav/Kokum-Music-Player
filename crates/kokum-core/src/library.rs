@@ -78,6 +78,7 @@ impl Library {
     pub fn remove_source(&self, id: i64) -> Result<()> {
         let source = self.source(id)?;
         self.db().remove_source(id)?;
+        self.db().update_artists()?;
         self.providers.lock().unwrap().remove(&id);
         if let Ok(descriptor) = self.registry.get(&source.kind) {
             for field in descriptor.fields.iter().filter(|f| f.kind == FieldKind::Secret) {
@@ -125,6 +126,9 @@ impl Library {
         let result = self.run_sync(id, progress);
         let restored = self.restore_favorites(changes);
         let result = result.and_then(|report| restored.map(|()| report));
+        // Also after a failure, which may come after many new tracks.
+        let artists = self.db().update_artists();
+        let result = result.and_then(|report| artists.map(|()| report));
         self.syncing.lock().unwrap().remove(&id);
         if result.is_err() {
             // A source removed meanwhile makes the sync fail in some arbitrary way: say what happened.

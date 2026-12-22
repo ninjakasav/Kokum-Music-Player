@@ -197,9 +197,17 @@ fn read_track(path: &Path, remote_id: &str) -> Track {
             track.title = title;
         }
         track.artist = text(tag.artist());
+        // One tag for each artist, in either of two ways.
+        let listed = |key| tag.get_strings(key).map(|a| a.trim().to_owned()).collect::<Vec<_>>();
+        track.artists = [ItemKey::TrackArtists, ItemKey::TrackArtist]
+            .into_iter()
+            .map(listed)
+            .find(|artists| artists.len() > 1)
+            .unwrap_or_default();
         track.album = text(tag.album());
         track.genre = text(tag.genre());
         track.album_artist = tag.get_string(ItemKey::AlbumArtist).unwrap_or("").trim().to_owned();
+        track.album_artists = listed(ItemKey::AlbumArtist);
         track.year = tag.date().map(|d| i32::from(d.year));
         track.track_no = tag.track();
         track.disc_no = tag.disk();

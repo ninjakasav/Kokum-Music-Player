@@ -7,7 +7,7 @@ use image::{ImageFormat, Rgb, RgbImage};
 use kokum_core::*;
 
 use crate::controller::post;
-use crate::{Page, SettingsTab, ViewMode};
+use crate::{ArtistTab, Page, SettingsTab, ViewMode};
 
 /// Title, artist, seconds, genre, year and cover colours.
 type Sample = (&'static str, &'static str, u64, &'static str, i32, u32, u32);
@@ -39,10 +39,10 @@ const TRACKS: &[Sample] = &[
     ("Satellite Signals", "Orbital", 302, "Synthwave", 2021, 0x60a5fa, 0x34d399),
     ("Midnight Parade", "The Night Owls", 191, "Synthwave", 2022, 0xc084fc, 0x22d3ee),
     // More
-    ("Echo Chamber", "Reverb", 273, "Rock", 2017, 0xff5f8f, 0x7c6cff),
+    ("Echo Chamber", "Reverb • Neon Coast", 273, "Rock", 2017, 0xff5f8f, 0x7c6cff),
     ("Sugar Rush", "Bubblegum Riot", 161, "Pop", 2023, 0x22d3ee, 0x3b82f6),
-    ("Northern Lights", "Fjord", 326, "Ambient", 2018, 0xfbbf24, 0xf97316),
-    ("Camomile", "Sleepy Town", 236, "Lo-fi", 2021, 0x34d399, 0x0ea5e9),
+    ("Northern Lights", "Neon Coats", 326, "Ambient", 2018, 0xfbbf24, 0xf97316),
+    ("Camomile", "Neon-Coast", 236, "Lo-fi", 2021, 0x34d399, 0x0ea5e9),
 ];
 
 const PLAYLISTS: [(&str, usize); 5] = [
@@ -163,6 +163,18 @@ pub fn present(page: Option<&str>) {
         match page.as_str() {
             "albums" => c.navigate(Page::Albums),
             "tracks" => c.navigate(Page::Tracks),
+            "artists" => c.navigate(Page::Artists),
+            "artist" | "artist-albums" | "artist-names" => {
+                if let Ok(Some(artist)) = c.library().db().artist_named("Neon Coast") {
+                    c.open_artist(artist);
+                }
+                match page.as_str() {
+                    "artist-albums" => c.show_artist(ArtistTab::Albums),
+                    "artist-names" => c.edit_artist_names(),
+                    _ => {}
+                }
+            }
+            "artist-settings" => c.open_settings(SettingsTab::Artists),
             "playlist" => c.open_playlist(1),
             "favorites" => c.navigate(Page::Favorites),
             "sources" => c.open_settings(SettingsTab::Sources),

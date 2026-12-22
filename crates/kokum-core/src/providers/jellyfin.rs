@@ -163,6 +163,8 @@ struct Item {
     #[serde(default)]
     album_artist: Option<String>,
     #[serde(default)]
+    album_artists: Vec<Named>,
+    #[serde(default)]
     album_primary_image_tag: Option<String>,
     #[serde(default)]
     image_tags: std::collections::HashMap<String, String>,
@@ -180,6 +182,13 @@ struct Item {
     date_created: Option<String>,
     #[serde(default)]
     user_data: Option<UserData>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Named {
+    #[serde(default)]
+    name: String,
 }
 
 #[derive(Deserialize, Default)]
@@ -205,8 +214,10 @@ impl From<Item> for Track {
             remote_id: i.id,
             title: i.name.unwrap_or_default(),
             artist: i.artists.join(", "),
+            artists: i.artists,
             album: i.album.unwrap_or_default(),
             album_artist: i.album_artist.unwrap_or_default(),
+            album_artists: i.album_artists.into_iter().map(|a| a.name).collect(),
             genre: i.genres.into_iter().next().unwrap_or_default(),
             year: i.production_year,
             track_no: i.index_number,

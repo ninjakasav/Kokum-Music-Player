@@ -1,5 +1,5 @@
 import { ListView } from "std-widgets.slint";
-import { App, Item, Page, ProviderItem, SettingsTab, Theme, ViewMode } from "state.slint";
+import { App, ArtistTab, Item, Page, ProviderItem, SettingsTab, Theme, ViewMode } from "state.slint";
 import {
     AlbumCard, ChevronButton, CompactRow, Label, MediaCard, MediaRow, PillButton, TextField, TextLink, ViewSwitch
 } from "widgets.slint";
@@ -238,6 +238,90 @@ export component ListPage inherits Rectangle {
             if App.list-is-groups { App.open-group(i); } else { App.play(-2, i); }
         }
     }
+}
+
+// Merges the artist with others, or separates its spellings.
+component ArtistNames inherits Rectangle {
+    border-radius: 10px;
+    background: Theme.surface-1;
+    VerticalLayout {
+        padding: 14px;
+        spacing: 10px;
+        if App.artist-names.length > 0: Label {
+            text: "Also written as";
+            font-size: 12px;
+            color: Theme.text-dim;
+        }
+        for name in App.artist-names: HorizontalLayout {
+            spacing: 12px;
+            alignment: start;
+            Label {
+                text: name;
+                overflow: clip;
+            }
+            TextLink {
+                text: "Keep separate";
+                label: "Keep separate: " + name;
+                clicked => { App.separate-artist(name); }
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+            TextField {
+                width: 320px;
+                placeholder: "Merge with… (type an artist's name)";
+                edited(text) => { App.find-artists(text); }
+            }
+        }
+        // At most five.
+        for match[i] in App.artist-matches: HorizontalLayout {
+            spacing: 12px;
+            alignment: start;
+            Label {
+                text: match.title;
+                overflow: clip;
+            }
+            Label {
+                text: match.subtitle;
+                color: Theme.text-faint;
+                overflow: clip;
+            }
+            TextLink {
+                text: "Merge";
+                label: "Merge with " + match.title;
+                clicked => { App.merge-artist(i); }
+            }
+        }
+    }
+}
+
+export component ArtistPage inherits VerticalLayout {
+    spacing: 12px;
+    HorizontalLayout {
+        height: 32px;
+        spacing: 8px;
+        PillButton {
+            text: "Tracks";
+            active: App.artist-tab == ArtistTab.tracks;
+            clicked => { App.show-artist(ArtistTab.tracks); }
+        }
+        PillButton {
+            text: "Albums";
+            active: App.artist-tab == ArtistTab.albums;
+            clicked => { App.show-artist(ArtistTab.albums); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        PillButton {
+            text: "Edit names";
+            active: App.artist-names-open;
+            clicked => {
+                App.artist-names-open = !App.artist-names-open;
+                App.find-artists("");
+            }
+        }
+    }
+    if App.artist-names-open: ArtistNames { }
+    ListPage { vertical-stretch: 1; }
 }
 
 export component SourcesPage inherits Flickable {

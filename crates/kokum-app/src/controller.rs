@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant};
 
+use kokum_core::db::{MERGE_ARTISTS, SPLIT_ARTISTS};
 use kokum_core::{
     Error, FieldKind, Group, GroupBy, Library, LibraryTrack, PlaybackReport, Result, Settings, Station,
     TrackQuery, radio,
@@ -29,8 +30,8 @@ use crate::place::{self, Anchor};
 use crate::pointer::Pointer;
 use crate::visual::{self, Visual};
 use crate::{
-    Accent, App, CloseAction, FieldItem, Item, MainWindow, Page, ProviderItem, RepeatMode, Section,
-    SettingsTab, SourceItem, StartAction, Theme, Tray, ViewMode, VisualizerMode,
+    Accent, App, ArtistRule, ArtistTab, CloseAction, FieldItem, Item, MainWindow, Page, ProviderItem,
+    RepeatMode, Section, SettingsTab, SourceItem, StartAction, Theme, Tray, ViewMode, VisualizerMode,
 };
 use crate::{accent, tray};
 
@@ -49,6 +50,8 @@ const CLOSE_ACTION: &str = "close-action";
 const START_ACTION: &str = "start-action";
 const SHOW_TRAY: &str = "show-tray";
 const ACCENT: &str = "accent";
+/// Artists offered for merging.
+const MATCHES: usize = 5;
 /// Albums in the sidebar.
 const RECENT_ALBUMS: u32 = 12;
 const MINI: LogicalSize = LogicalSize::new(359.0, 513.0);
@@ -102,6 +105,9 @@ pub struct Controller {
     /// The Home section that fills the page.
     expanded: RefCell<Rc<ItemModel>>,
     recent_albums: RefCell<Rc<ItemModel>>,
+    /// The artist whose page was opened last.
+    artist: RefCell<Option<Group>>,
+    artist_matches: RefCell<Rc<ItemModel>>,
     stations: RefCell<Vec<Station>>,
     queue: RefCell<Vec<LibraryTrack>>,
     listening: RefCell<Listening>,
@@ -176,6 +182,8 @@ pub fn start(
         list: RefCell::new(ItemModel::new(Rows::Tracks(Vec::new()), &artwork)),
         expanded: RefCell::new(ItemModel::new(Rows::Tracks(Vec::new()), &artwork)),
         recent_albums: RefCell::new(ItemModel::new(Rows::Groups(Vec::new()), &artwork)),
+        artist: RefCell::default(),
+        artist_matches: RefCell::new(ItemModel::new(Rows::Groups(Vec::new()), &artwork)),
         stations: RefCell::default(),
         artwork,
         // The demo shouldn't take over the media keys.
@@ -271,6 +279,12 @@ impl Controller {
         on!(on_open_playlist, |c, id| c.open_playlist(id));
         on!(on_see_all, |c, section| c.see_all(section as usize));
         on!(on_open_group, |c, row| c.open_group(row as usize));
+        on!(on_show_artist, |c, tab| c.show_artist(tab));
+        on!(on_find_artists, |c, text| c.find_artists(text.into()));
+        on!(on_merge_artist, |c, row| c.merge_artist(row as usize));
+        on!(on_separate_artist, |c, name| c.separate_artist(name.into()));
+        on!(on_save_artist_options, |c| c.save_artist_options());
+        on!(on_remove_artist_rule, |c, name| c.remove_artist_rule(name.into()));
         on!(on_search, |c, text| c.search(&text));
         on!(on_play, |c, section, index| c.play(section, index as usize));
         on!(on_save_queue, |c, name| c.save_queue(&name));
@@ -388,6 +402,7 @@ impl Controller {
                 self.title("Settings");
                 self.with_app(|app| app.set_tray_available(tray::available()));
                 self.refresh_sources();
+                self.refresh_artist_rules();
             }
             Page::Favorites => {
                 self.show_tracks("Favorites", TrackQuery::Favorites);
@@ -398,7 +413,7 @@ impl Controller {
             Page::Albums => self.show_groups("Albums", GroupBy::Album),
             Page::Genres => self.show_groups("Genres", GroupBy::Genre),
             // These have their own entry points.
-            Page::Playlist | Page::List | Page::Search => {}
+            Page::Playlist | Page::List | Page::Search | Page::Artist => {}
         }
     }
 
@@ -467,10 +482,130 @@ impl Controller {
         let list = self.list.borrow().clone();
         let Some(group) = list.group(row) else { return };
         match self.ui.upgrade().map(|ui| ui.global::<App>().get_page()) {
-            Some(Page::Albums) => self.show_album(group),
-            Some(Page::Artists) => self.show_page(&group.name, TrackQuery::Artist(group.name.clone())),
+            Some(Page::Albums | Page::Artist) => self.show_album(group),
+            Some(Page::Artists) => self.open_artist(group),
             _ => self.show_page(&group.name, TrackQuery::Genre(group.name.clone())),
         }
+    }
+
+    pub fn open_artist(&self, artist: Group) {
+        // Some are only named by albums.
+        let tab = if artist.track_count == 0 { ArtistTab::Albums } else { ArtistTab::Tracks };
+        self.with_app(|app| {
+            app.set_page(Page::Artist);
+            app.set_playlist(-1);
+            app.set_artist_names_open(false);
+        });
+        let (key, shown) = (artist.key.clone(), artist.name.clone());
+        *self.artist.borrow_mut() = Some(artist);
+        self.show_artist(tab);
+        self.query(
+            move |library| library.db().artist_names(&key),
+            move |c, names| {
+                if c.artist.borrow().as_ref().is_some_and(|a| a.name == shown) {
+                    let others = names.into_iter().filter(|n| *n != shown).map(SharedString::from);
+                    let others = VecModel::from_iter(others);
+                    c.with_app(|app| app.set_artist_names(ModelRc::new(others)));
+                }
+            },
+        );
+    }
+
+    pub fn show_artist(&self, tab: ArtistTab) {
+        let Some(artist) = self.artist.borrow().clone() else { return };
+        self.with_app(|app| app.set_artist_tab(tab));
+        match tab {
+            ArtistTab::Tracks => self.show_tracks(&artist.name, TrackQuery::Artist(artist.key)),
+            ArtistTab::Albums => self.show_list(&artist.name, true, move |library| {
+                Ok(Rows::Groups(library.db().artist_albums(&artist.key)?))
+            }),
+        }
+    }
+
+    pub fn edit_artist_names(&self) {
+        self.with_app(|app| app.set_artist_names_open(true));
+        self.find_artists(String::new());
+    }
+
+    fn find_artists(&self, text: String) {
+        let Some(key) = self.artist.borrow().as_ref().map(|a| a.key.clone()) else { return };
+        self.query(
+            move |library| library.db().artist_matches(&key, &text, MATCHES),
+            |c, matches| {
+                let model = ItemModel::new(Rows::Groups(matches), &c.artwork);
+                c.with_app(|app| app.set_artist_matches(model.clone().into()));
+                *c.artist_matches.borrow_mut() = model;
+            },
+        );
+    }
+
+    fn merge_artist(&self, row: usize) {
+        let (artist, into) = (self.artist.borrow().clone(), self.artist_matches.borrow().group(row));
+        if let (Some(artist), Some(into)) = (artist, into) {
+            let name = into.name.clone();
+            self.change_artists(Some(name), move |library| library.db().merge_artist(&artist.key, &into.key));
+        }
+    }
+
+    fn separate_artist(&self, name: String) {
+        let shown = self.artist.borrow().as_ref().map(|a| a.name.clone());
+        self.change_artists(shown, move |library| library.db().separate_artist(&name));
+    }
+
+    fn remove_artist_rule(&self, name: String) {
+        self.change_artists(None, move |library| library.db().remove_artist_rule(&name));
+    }
+
+    fn save_artist_options(&self) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let app = ui.global::<App>();
+        let value = |on| if on { "yes" } else { "no" };
+        let (split, merge) = (value(app.get_split_artists()), value(app.get_merge_artists()));
+        self.change_artists(None, move |library| {
+            let mut db = library.db();
+            db.set_preference(SPLIT_ARTISTS, split)?;
+            db.set_preference(MERGE_ARTISTS, merge)?;
+            db.update_artists()
+        });
+    }
+
+    /// Changes who is one artist, then opens the one with this name again.
+    fn change_artists(
+        &self,
+        name: Option<String>,
+        change: impl FnOnce(&Library) -> Result<()> + Send + 'static,
+    ) {
+        self.query(
+            move |library| {
+                change(library)?;
+                name.map_or(Ok(None), |name| library.db().artist_named(&name))
+            },
+            |c, artist| {
+                c.refresh_artist_rules();
+                let on_page = c.ui.upgrade().is_some_and(|ui| ui.global::<App>().get_page() == Page::Artist);
+                if let Some(artist) = artist.filter(|_| on_page) {
+                    c.open_artist(artist);
+                }
+            },
+        );
+    }
+
+    fn refresh_artist_rules(&self) {
+        self.query(
+            |library| library.db().artist_rules(),
+            |c, rules| {
+                let rules = rules.into_iter().map(|r| ArtistRule {
+                    note: if r.name == r.artist {
+                        "kept separate".into()
+                    } else {
+                        format!("merged with {}", r.artist).into()
+                    },
+                    name: r.name.into(),
+                });
+                let rules = VecModel::from_iter(rules);
+                c.with_app(|app| app.set_artist_rules(ModelRc::new(rules)));
+            },
+        );
     }
 
     fn open_recent_album(&self, row: usize) {
@@ -817,6 +952,8 @@ impl Controller {
                 _ => StartAction::Window,
             });
             app.set_show_tray(self.saved(SHOW_TRAY).as_deref() != Some("no"));
+            app.set_split_artists(self.saved(SPLIT_ARTISTS).as_deref() != Some("no"));
+            app.set_merge_artists(self.saved(MERGE_ARTISTS).as_deref() != Some("no"));
             let presets = accent::PRESETS.iter().filter_map(|(name, code)| {
                 let shade = accent::color(accent::parse(code)?);
                 Some(Accent { name: (*name).into(), code: (*code).into(), shade })

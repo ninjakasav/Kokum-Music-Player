@@ -1,5 +1,6 @@
 //! Kokum's music library: pluggable providers feeding one local index.
 
+pub mod artists;
 pub mod db;
 pub mod error;
 pub mod library;

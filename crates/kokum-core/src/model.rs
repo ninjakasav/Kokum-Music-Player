@@ -7,6 +7,9 @@ pub struct Track {
     pub artist: String,
     pub album: String,
     pub album_artist: String,
+    /// The artists one by one, if the provider knows them.
+    pub artists: Vec<String>,
+    pub album_artists: Vec<String>,
     pub genre: String,
     pub year: Option<i32>,
     pub track_no: Option<u32>,
@@ -79,8 +82,20 @@ pub struct Group {
     /// The album artist; empty for artists and genres.
     pub artist: String,
     pub track_count: u32,
+    /// Only for artists: the albums they are credited or play on.
+    pub album_count: u32,
+    /// Only for artists: what [`TrackQuery::Artist`] finds them by.
+    pub key: String,
     /// A track to take the artwork from.
     pub sample: LibraryTrack,
+}
+
+/// A decision of the user about an artist's name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ArtistRule {
+    pub name: String,
+    /// The artist it belongs to. The name itself: it stays an artist of its own.
+    pub artist: String,
 }
 
 /// What a list of tracks shows.
@@ -91,7 +106,7 @@ pub enum TrackQuery {
     RecentlyPlayed,
     MostPlayed,
     RecentlyAdded,
-    /// Same artist or genre as this track.
+    /// Shares an artist or the genre with this track.
     Similar(i64),
     Random,
     Search(String),
@@ -99,6 +114,7 @@ pub enum TrackQuery {
         name: String,
         artist: String,
     },
+    /// The tracks that credit the artist with this [`Group::key`].
     Artist(String),
     Genre(String),
     Playlist(i64),

@@ -44,6 +44,10 @@ pub fn count(tracks: usize) -> String {
     if tracks == 1 { "1 track".into() } else { format!("{tracks} tracks") }
 }
 
+fn album_count(albums: u32) -> String {
+    if albums == 1 { "1 album".into() } else { format!("{albums} albums") }
+}
+
 /// Empty for a track that was never played.
 fn plays(count: u32) -> String {
     match count {
@@ -200,7 +204,11 @@ impl Model for ItemModel {
             Rows::Groups(groups) => {
                 let group = groups.get(row)?;
                 let (top, bottom) = gradient(&group.name);
-                let tracks = count(group.track_count as usize);
+                let tracks = match (group.track_count, group.album_count) {
+                    (tracks, 0) => count(tracks as usize),
+                    (0, albums) => album_count(albums),
+                    (tracks, albums) => format!("{}  ·  {}", count(tracks as usize), album_count(albums)),
+                };
                 // Albums show their artist and the number of tracks; the others only the number.
                 let (subtitle, detail) = if group.artist.is_empty() {
                     (tracks, String::new())

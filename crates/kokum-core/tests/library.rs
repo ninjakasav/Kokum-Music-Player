@@ -6,7 +6,7 @@ use std::net::TcpListener;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use kokum_core::db::Db;
+use kokum_core::db::{Db, MERGE_ARTISTS, SPLIT_ARTISTS};
 use kokum_core::secrets::{MemorySecrets, SecretStore};
 use kokum_core::*;
 
@@ -175,7 +175,7 @@ fn subsonic_reply(line: &str) -> (u16, &'static str, String) {
     };
     let songs = r#"[{"id":"s1","title":"Tide","artist":"Maren","album":"Low","genre":"Ambient","year":2023,
         "duration":245,"created":"2024-02-29T12:30:15Z","coverArt":"c1","starred":"2024-03-01T00:00:00Z","playCount":7,"played":"2024-03-02T00:00:00Z"},
-        {"id":2,"title":"Rain","artist":"KODA","album":"Low","duration":10,"isVideo":false}]"#;
+        {"id":2,"title":"Rain","artist":"KODA with Maren","artists":[{"id":"k","name":"KODA"},{"id":"m","name":"Maren"}],"album":"Low","duration":10,"isVideo":false}]"#;
     let method = line.split("/rest/").nth(1).unwrap().split('.').next().unwrap();
     match method {
         _ if !line.contains("u=me&t=") => {
@@ -224,6 +224,8 @@ fn navidrome_and_subsonic() {
                 && stream.contains("id=s1")
                 && stream.contains("format=raw")
         );
+
+        assert_eq!(artists(&library.db()), [("KODA".into(), 1, 1), ("Maren".into(), 2, 2)]);
 
         let playlist = library.db().playlists().unwrap().remove(0);
         assert_eq!((playlist.name.as_str(), playlist.track_count), ("Mix", 2));
@@ -282,7 +284,7 @@ fn jellyfin_signs_in_again_when_its_token_expires() {
             }
             l if l.contains("filters=IsFavorite") && !*favorite.lock().unwrap() => json(r#"{"Items":[]}"#),
             l if l.contains("includeItemTypes=Audio") => json(
-                r#"{"Items":[{"Id":"j1","Name":"Orbit","Artists":["A","B"],"Album":"Sat","AlbumId":"al","AlbumPrimaryImageTag":"x",
+                r#"{"Items":[{"Id":"j1","Name":"Orbit","Artists":["A","B, C"],"AlbumArtist":"B, C","AlbumArtists":[{"Name":"B, C","Id":"b"}],"Album":"Sat","AlbumId":"al","AlbumPrimaryImageTag":"x",
                    "Genres":["Lo-fi"],"ProductionYear":2022,"RunTimeTicks":3110000000,"DateCreated":"2024-01-01T00:00:00.0000000Z",
                    "UserData":{"IsFavorite":true,"PlayCount":3,"LastPlayedDate":"2024-03-02T00:00:00Z"}}],"TotalRecordCount":1}"#,
             ),
@@ -300,8 +302,9 @@ fn jellyfin_signs_in_again_when_its_token_expires() {
     let track = library.db().tracks(&TrackQuery::Favorites, None).unwrap().remove(0);
     assert_eq!(
         (track.artist.as_str(), track.duration_ms, track.artwork_id.as_deref()),
-        ("A, B", 311_000, Some("al"))
+        ("A, B, C", 311_000, Some("al"))
     );
+    assert_eq!(artists(&library.db()), [("A".into(), 1, 1), ("B, C".into(), 1, 1)]);
     assert_eq!(library.artwork(&track, 64).unwrap(), None);
     assert_eq!(library.db().playlists().unwrap()[0].track_count, 1);
     assert_eq!(track.play_count, 3);
@@ -504,6 +507,11 @@ fn playlist_covers_come_from_different_albums() {
     assert_eq!(covers(short), ["2"]);
 }
 
+/// Undoes version 4.
+const WITHOUT_ARTISTS: &str = "DROP TABLE track_artists; DROP TABLE artist_names; DROP TABLE artists;
+    DROP TABLE artist_rules; ALTER TABLE tracks DROP COLUMN artist_list;
+    ALTER TABLE tracks DROP COLUMN album_artist_list;";
+
 #[test]
 fn preferences_are_kept_and_older_libraries_get_them() {
     let dir = tempfile::tempdir().unwrap();
@@ -517,7 +525,10 @@ fn preferences_are_kept_and_older_libraries_get_them() {
 
     // As version 1 left it.
     let old = rusqlite::Connection::open(&path).unwrap();
-    old.execute_batch("DROP TABLE preferences; DROP TABLE stations; PRAGMA user_version = 1;").unwrap();
+    old.execute_batch(&format!(
+        "{WITHOUT_ARTISTS} DROP TABLE preferences; DROP TABLE stations; PRAGMA user_version = 1;"
+    ))
+    .unwrap();
     old.execute("INSERT INTO sources (kind, name, settings) VALUES ('folder', 'Music', '{}')", []).unwrap();
     drop(old);
     let db = Db::open(&path).unwrap();
@@ -528,7 +539,7 @@ fn preferences_are_kept_and_older_libraries_get_them() {
 
     // As version 2 left it.
     let old = rusqlite::Connection::open(&path).unwrap();
-    old.execute_batch("DROP TABLE stations; PRAGMA user_version = 2;").unwrap();
+    old.execute_batch(&format!("{WITHOUT_ARTISTS} DROP TABLE stations; PRAGMA user_version = 2;")).unwrap();
     drop(old);
     let db = Db::open(&path).unwrap();
     assert_eq!(db.preference("visualizer").unwrap().as_deref(), Some("bars"));
@@ -601,4 +612,109 @@ fn recent_albums_come_newest_first() {
     assert_eq!(names, [("New", "T3", 2), ("Old", "T1", 1)]);
     let all: Vec<_> = db.groups(GroupBy::Album).unwrap().into_iter().map(|a| a.name).collect();
     assert_eq!(all, ["New", "Old", "Older"]);
+}
+
+/// Name, tracks and albums.
+fn artists(db: &Db) -> Vec<(String, u32, u32)> {
+    let artists = db.groups(GroupBy::Artist).unwrap();
+    artists.into_iter().map(|a| (a.name, a.track_count, a.album_count)).collect()
+}
+
+fn names(groups: Vec<Group>) -> Vec<String> {
+    groups.into_iter().map(|g| g.name).collect()
+}
+
+#[test]
+fn artists_are_single_and_spellings_merge() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("library.db");
+    let mut db = Db::open(&path).unwrap();
+    let id = db.add_source("folder", "Music", &Settings::new()).unwrap();
+    let track = |n: usize, artist: &str, album: &str, album_artist: &str| {
+        ScanItem::Track(Box::new(Track {
+            remote_id: n.to_string(),
+            title: format!("T{n}"),
+            artist: artist.into(),
+            album: album.into(),
+            album_artist: album_artist.into(),
+            version: Some("1".into()),
+            ..Track::default()
+        }))
+    };
+    let items = [
+        track(0, "A. R. Rahman • Sonu Nigam", "Film", "A.R. Rahman • Other One"),
+        track(1, "A.R. Rahman", "Film", "A.R. Rahman • Other One"),
+        track(2, "A.R. Rahman • Shreya Ghosal", "Solo", "A.R. Rahman"),
+        track(3, "Shreya Ghoshal", "Songs", "Shreya Ghoshal"),
+    ];
+    let scan = db.begin_scan(id).unwrap();
+    db.store(id, scan, &items).unwrap();
+    db.update_artists().unwrap();
+    let list = |db: &Db| -> Vec<String> {
+        artists(db).into_iter().map(|(name, tracks, albums)| format!("{name} {tracks}/{albums}")).collect()
+    };
+    let all =
+        ["A.R. Rahman 3/2", "Other One 0/1", "Shreya Ghosal 1/1", "Shreya Ghoshal 1/1", "Sonu Nigam 1/1"];
+    assert_eq!(list(&db), all);
+
+    // Its tracks are those that credit it, its albums are whole.
+    let key = |db: &Db, name: &str| db.artist_named(name).unwrap().unwrap().key;
+    let tracks = |db: &Db, name: &str| {
+        let tracks = db.tracks(&TrackQuery::Artist(key(db, name)), None).unwrap();
+        tracks.into_iter().map(|t| t.title).collect::<Vec<_>>()
+    };
+    assert_eq!(tracks(&db, "A. R. Rahman"), ["T2", "T0", "T1"]);
+    assert!(tracks(&db, "Other One").is_empty());
+    let albums = db.artist_albums(&key(&db, "Sonu Nigam")).unwrap();
+    assert_eq!((albums.len(), albums[0].name.as_str(), albums[0].track_count), (1, "Film", 2));
+    assert_eq!(names(db.artist_albums(&key(&db, "Other One")).unwrap()), ["Film"]);
+    let similar =
+        db.tracks(&TrackQuery::Similar(db.tracks(&TrackQuery::All, None).unwrap()[0].id), None).unwrap();
+    assert_eq!(similar.len(), 2);
+
+    // The user's own decisions.
+    let ghosal = key(&db, "Shreya Ghosal");
+    assert_eq!(names(db.artist_matches(&ghosal, "", 5).unwrap()), ["Shreya Ghoshal"]);
+    assert_eq!(names(db.artist_matches(&ghosal, "nig", 5).unwrap()), ["Sonu Nigam"]);
+    db.merge_artist(&ghosal, &key(&db, "Shreya Ghoshal")).unwrap();
+    assert_eq!(tracks(&db, "Shreya Ghosal"), ["T2", "T3"]);
+    assert_eq!(db.artist_names(&key(&db, "Shreya Ghosal")).unwrap(), ["Shreya Ghosal", "Shreya Ghoshal"]);
+    assert_eq!(db.artist_named("Shreya Ghosal").unwrap().unwrap().name, "Shreya Ghoshal");
+    db.separate_artist("A. R. Rahman").unwrap();
+    assert_eq!(tracks(&db, "A. R. Rahman"), ["T0"]);
+    assert_eq!(db.artist_rules().unwrap().len(), 2);
+
+    // They survive another sync, a restart and the settings.
+    let scan = db.begin_scan(id).unwrap();
+    db.store(id, scan, &items).unwrap();
+    db.set_preference(MERGE_ARTISTS, "no").unwrap();
+    db.update_artists().unwrap();
+    drop(db);
+    let mut db = Db::open(&path).unwrap();
+    assert_eq!(tracks(&db, "Shreya Ghosal"), ["T2", "T3"]);
+    db.remove_artist_rule("Shreya Ghosal").unwrap();
+    db.remove_artist_rule("A. R. Rahman").unwrap();
+    assert_eq!(artists(&db).len(), 6);
+    db.set_preference(SPLIT_ARTISTS, "no").unwrap();
+    db.update_artists().unwrap();
+    assert_eq!(tracks(&db, "A. R. Rahman • Sonu Nigam"), ["T0"]);
+    assert_eq!(artists(&db).len(), 5);
+    db.set_preference(MERGE_ARTISTS, "yes").unwrap();
+    db.set_preference(SPLIT_ARTISTS, "yes").unwrap();
+    db.update_artists().unwrap();
+    assert_eq!(list(&db), all);
+    drop(db);
+
+    // As version 3 left it.
+    let old = rusqlite::Connection::open(&path).unwrap();
+    old.execute_batch(&format!("{WITHOUT_ARTISTS} PRAGMA user_version = 3;")).unwrap();
+    drop(old);
+    let mut db = Db::open(&path).unwrap();
+    assert_eq!(list(&db), all);
+    // Files are read again.
+    assert!(db.known_tracks(id).unwrap().values().all(Option::is_none));
+
+    db.remove_source(id).unwrap();
+    db.update_artists().unwrap();
+    assert!(artists(&db).is_empty());
 }

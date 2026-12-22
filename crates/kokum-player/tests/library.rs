@@ -43,7 +43,7 @@ fn scans_and_plays_every_common_format() {
     let settings = Settings::from([("path".into(), dir.path().to_str().unwrap().into())]);
     let id = library.add_source("local-folder", "", &settings).unwrap();
     library.sync(id, &mut |_| {}).unwrap();
-    let tracks = library.db().tracks(&TrackQuery::Artist("Tester".into()), None).unwrap();
+    let tracks = library.db().tracks(&TrackQuery::Artist("tester".into()), None).unwrap();
     assert_eq!(tracks.len(), FORMATS.len());
     assert!(tracks.iter().all(|t| t.title.starts_with("In ") && t.duration_ms >= 390), "{tracks:#?}");
 

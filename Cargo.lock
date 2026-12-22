@@ -2872,6 +2872,7 @@ dependencies = [
 name = "kokum-core"
 version = "0.1.0"
 dependencies = [
+ "icu_normalizer",
  "lofty",
  "log",
  "md5",

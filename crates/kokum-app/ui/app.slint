@@ -3,7 +3,7 @@ import {
     Art, ChevronButton, IconButton, Label, MediaRow, NavItem, PillButton, TextField, ViewSwitch
 } from "widgets.slint";
 import { NowPlaying, TitleBar, Visualizer } from "player.slint";
-import { EmptyLibrary, ExpandedSection, HomePage, ListPage } from "pages.slint";
+import { ArtistPage, EmptyLibrary, ExpandedSection, HomePage, ListPage } from "pages.slint";
 import { SettingsPage } from "settings.slint";
 import { Tray } from "tray.slint";
 
@@ -137,7 +137,7 @@ component LeftSidebar inherits Rectangle {
             ]: NavItem {
                 text: entry.text;
                 icon: entry.icon;
-                active: App.page == entry.page;
+                active: App.page == entry.page || (App.page == Page.artist && entry.page == Page.artists);
                 clicked => { App.navigate(entry.page); }
             }
         }
@@ -324,7 +324,8 @@ component Center inherits Rectangle {
         if App.page == Page.home && !App.library-empty && App.expanded != "": ExpandedSection { vertical-stretch: 1; }
         if App.page == Page.home && App.library-empty: EmptyLibrary { vertical-stretch: 1; }
         if App.page == Page.settings: SettingsPage { vertical-stretch: 1; }
-        if App.page != Page.home && App.page != Page.settings: ListPage { vertical-stretch: 1; }
+        if App.page == Page.artist: ArtistPage { vertical-stretch: 1; }
+        if App.page != Page.home && App.page != Page.settings && App.page != Page.artist: ListPage { vertical-stretch: 1; }
     }
 }
 

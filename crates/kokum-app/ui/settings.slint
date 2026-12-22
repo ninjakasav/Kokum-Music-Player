@@ -1,5 +1,6 @@
+import { ListView } from "std-widgets.slint";
 import { App, CloseAction, SettingsTab, StartAction, Theme, VisualizerMode } from "state.slint";
-import { Label, PillButton, TextField } from "widgets.slint";
+import { Label, PillButton, TextField, TextLink } from "widgets.slint";
 import { SourcesPage } from "pages.slint";
 
 // A setting's name and explanation, with its choices below.
@@ -158,6 +159,64 @@ component AppearanceTab inherits VerticalLayout {
     }
 }
 
+component ArtistsTab inherits VerticalLayout {
+    spacing: 28px;
+    Setting {
+        title: "Split combined artists";
+        note: "A track or album by several artists appears under each of them. Names such as AC/DC or Simon & Garfunkel stay whole.";
+        Choices {
+            names: ["On", "Off"];
+            chosen: App.split-artists ? 0 : 1;
+            picked(i) => {
+                App.split-artists = i == 0;
+                App.save-artist-options();
+            }
+        }
+    }
+    Setting {
+        title: "Merge different spellings";
+        note: "Ajay-Atul, Ajay Atul and Ajay - Atul become one artist: case, accents, spaces, dots and hyphens don't matter.";
+        Choices {
+            names: ["On", "Off"];
+            chosen: App.merge-artists ? 0 : 1;
+            picked(i) => {
+                App.merge-artists = i == 0;
+                App.save-artist-options();
+            }
+        }
+    }
+    Setting {
+        title: "Your own changes";
+        note: App.artist-rules.length == 0 ? "None yet. To merge or separate names yourself, open an artist and choose Edit names."
+            : "These apply whatever is chosen above.";
+    }
+    ListView {
+        vertical-stretch: 1;
+        for rule in App.artist-rules: Rectangle {
+            height: 40px;
+            HorizontalLayout {
+                width: parent.width - 14px;
+                height: 36px;
+                spacing: 12px;
+                Label { text: rule.name; }
+                Label {
+                    text: rule.note;
+                    color: Theme.text-faint;
+                    horizontal-stretch: 1;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    TextLink {
+                        text: "Undo";
+                        label: "Undo: " + rule.name;
+                        clicked => { App.remove-artist-rule(rule.name); }
+                    }
+                }
+            }
+        }
+    }
+}
+
 component Tab inherits Rectangle {
     in property <string> text;
     in property <bool> active;
@@ -195,6 +254,7 @@ export component SettingsPage inherits VerticalLayout {
             for entry in [
                 { text: "General", tab: SettingsTab.general },
                 { text: "Appearance", tab: SettingsTab.appearance },
+                { text: "Artists", tab: SettingsTab.artists },
                 { text: "Library sources", tab: SettingsTab.sources },
             ]: Tab {
                 text: entry.text;
@@ -209,5 +269,6 @@ export component SettingsPage inherits VerticalLayout {
     }
     if App.settings-tab == SettingsTab.general: GeneralTab { vertical-stretch: 1; }
     if App.settings-tab == SettingsTab.appearance: AppearanceTab { vertical-stretch: 1; }
+    if App.settings-tab == SettingsTab.artists: ArtistsTab { vertical-stretch: 1; }
     if App.settings-tab == SettingsTab.sources: SourcesPage { vertical-stretch: 1; }
 }

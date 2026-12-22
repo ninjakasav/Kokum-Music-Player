@@ -49,9 +49,17 @@ export struct ProviderItem {
     fields: [FieldItem],
 }
 
-export enum Page { home, favorites, artists, tracks, albums, genres, playlist, list, search, settings }
+export enum Page { home, favorites, artists, tracks, albums, genres, playlist, list, search, settings, artist }
 
-export enum SettingsTab { general, appearance, sources }
+export enum ArtistTab { tracks, albums }
+
+// A decision of the user about an artist's name.
+export struct ArtistRule {
+    name: string,
+    note: string,
+}
+
+export enum SettingsTab { general, appearance, artists, sources }
 
 // What closing the window does.
 export enum CloseAction { quit, minimize, tray }
@@ -93,6 +101,15 @@ export global App {
     // For the Tracks and Favorites pages, which are otherwise sorted by title.
     in-out property <bool> sort-by-plays;
     in property <bool> library-empty;
+
+    // One artist's page; its tracks or albums are in the list.
+    in property <ArtistTab> artist-tab;
+    // The other spellings of the name.
+    in property <[string]> artist-names;
+    // The names are being edited.
+    in-out property <bool> artist-names-open;
+    in property <[Item]> artist-matches;
+
     // One for lists of tracks, one for albums, artists and genres.
     in-out property <ViewMode> tracks-view: ViewMode.list;
     in-out property <ViewMode> groups-view: ViewMode.list;
@@ -152,6 +169,9 @@ export global App {
     in property <string> accent-code;
     in-out property <string> accent-text;
     in property <string> accent-error;
+    in-out property <bool> split-artists: true;
+    in-out property <bool> merge-artists: true;
+    in property <[ArtistRule]> artist-rules;
 
     // Sources
     in property <[SourceItem]> sources;
@@ -165,6 +185,12 @@ export global App {
     callback see-all(int);
     callback open-group(int);
     callback search(string);
+    callback show-artist(ArtistTab);
+    // Looks for artists to merge the shown one with; without a text, for similar names.
+    callback find-artists(text: string);
+    // Merges the shown artist into one of the matches.
+    callback merge-artist(int);
+    callback separate-artist(name: string);
     // Plays an item of the queue (section -1), of a Home section, of the list (section -2),
     // or of the expanded section (section -3).
     callback play(section: int, index: int);
@@ -195,6 +221,8 @@ export global App {
     callback open-settings(SettingsTab);
     callback save-window-options();
     callback set-accent(code: string);
+    callback save-artist-options();
+    callback remove-artist-rule(name: string);
 
     callback set-field(key: string, value: string);
     callback add-source(kind: string, name: string);

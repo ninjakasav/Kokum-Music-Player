@@ -1,11 +1,16 @@
 //! The SQLite index over every source.
 
+use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, Params, Row, params};
 
+use crate::artists::{self, Names, Splitter};
 use crate::provider::{KnownTracks, ScanItem, Settings};
-use crate::{Error, Group, GroupBy, LibraryTrack, Playlist, RemotePlaylist, Result, Station, TrackQuery};
+use crate::{
+    ArtistRule, Error, Group, GroupBy, LibraryTrack, Playlist, RemotePlaylist, Result, Station, TrackQuery,
+};
 
 const SCHEMA: &str = r#"
 CREATE TABLE sources (
@@ -98,6 +103,48 @@ CREATE TABLE stations (
 PRAGMA user_version = 3;
 ";
 
+/// Added in version 4. All but the lists and the rules follows from the tracks.
+const ARTISTS: &str = "
+-- One artist per line; empty when the provider only gives the text.
+ALTER TABLE tracks ADD COLUMN artist_list TEXT NOT NULL DEFAULT '';
+ALTER TABLE tracks ADD COLUMN album_artist_list TEXT NOT NULL DEFAULT '';
+-- Reads files again, which may list their artists.
+UPDATE tracks SET version = NULL;
+DELETE FROM preferences WHERE key = 'artists-state';
+CREATE TABLE artists (
+    id INTEGER PRIMARY KEY,
+    key TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    track_count INTEGER NOT NULL,
+    album_count INTEGER NOT NULL,
+    sample INTEGER NOT NULL
+);
+CREATE TABLE artist_names (
+    artist_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    PRIMARY KEY (artist_id, name)
+) WITHOUT ROWID;
+CREATE TABLE track_artists (
+    artist_id INTEGER NOT NULL,
+    track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+    -- 0 when only the album names the artist.
+    credited INTEGER NOT NULL,
+    PRIMARY KEY (artist_id, track_id)
+) WITHOUT ROWID;
+CREATE INDEX track_artists_track ON track_artists (track_id);
+CREATE TABLE artist_rules (
+    name TEXT PRIMARY KEY,
+    artist TEXT NOT NULL
+) WITHOUT ROWID;
+PRAGMA user_version = 4;
+";
+
+/// The preferences for artists' names, which are on unless they say "no".
+pub const SPLIT_ARTISTS: &str = "split-artists";
+pub const MERGE_ARTISTS: &str = "merge-artists";
+/// What the artists were made from.
+const ARTISTS_STATE: &str = "artists-state";
+
 const COLUMNS: &str = "t.id, t.source_id, t.remote_id, t.title, t.artist, t.album, t.genre, t.year, \
                        t.duration_ms, t.artwork_id, t.favorite, t.play_count";
 
@@ -132,13 +179,20 @@ impl Db {
         conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         match version {
-            0 => conn.execute_batch(&format!("BEGIN; {SCHEMA} {PREFERENCES} {STATIONS} COMMIT;"))?,
-            1 => conn.execute_batch(&format!("BEGIN; {PREFERENCES} {STATIONS} COMMIT;"))?,
-            2 => conn.execute_batch(&format!("BEGIN; {STATIONS} COMMIT;"))?,
-            3 => {}
+            0 => {
+                conn.execute_batch(&format!("BEGIN; {SCHEMA} {PREFERENCES} {STATIONS} {ARTISTS} COMMIT;"))?
+            }
+            1 => conn.execute_batch(&format!("BEGIN; {PREFERENCES} {STATIONS} {ARTISTS} COMMIT;"))?,
+            2 => conn.execute_batch(&format!("BEGIN; {STATIONS} {ARTISTS} COMMIT;"))?,
+            3 => conn.execute_batch(&format!("BEGIN; {ARTISTS} COMMIT;"))?,
+            4 => {}
             _ => return Err(Error::Settings("The library was made by a newer version of Kokum".into())),
         }
-        Ok(Self { conn })
+        let mut db = Self { conn };
+        if version < 4 {
+            db.update_artists()?;
+        }
+        Ok(db)
     }
 
     // Preferences
@@ -222,12 +276,13 @@ impl Db {
             let mut upsert = tx.prepare_cached(
                 "INSERT INTO tracks (source_id, remote_id, title, artist, album, album_artist, genre, year,
                      track_no, disc_no, duration_ms, added_at, artwork_id, favorite, version, scan,
-                     play_count, played_at)
+                     play_count, played_at, artist_list, album_artist_list)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, coalesce(?14, 0), ?15, ?16,
-                     coalesce(?17, 0), ?18)
+                     coalesce(?17, 0), ?18, ?19, ?20)
                  ON CONFLICT (source_id, remote_id) DO UPDATE SET
                      title = ?3, artist = ?4, album = ?5, album_artist = ?6, genre = ?7, year = ?8,
                      track_no = ?9, disc_no = ?10, duration_ms = ?11, artwork_id = ?13,
+                     artist_list = ?19, album_artist_list = ?20,
                      favorite = coalesce(?14, favorite), version = ?15, scan = ?16,
                      -- The higher count: a play the server hasn't heard of isn't forgotten.
                      play_count = max(play_count, coalesce(?17, 0)),
@@ -240,8 +295,11 @@ impl Db {
                     }
                     ScanItem::Track(t) => {
                         let title = if t.title.is_empty() { "Unknown title" } else { &t.title };
-                        let album_artist =
-                            if t.album_artist.is_empty() { &t.artist } else { &t.album_artist };
+                        let (album_artist, album_artists) = if t.album_artist.is_empty() {
+                            (&t.artist, &t.artists)
+                        } else {
+                            (&t.album_artist, &t.album_artists)
+                        };
                         upsert.execute(params![
                             source_id,
                             t.remote_id,
@@ -260,7 +318,9 @@ impl Db {
                             t.version,
                             scan,
                             t.play_count,
-                            t.played_at
+                            t.played_at,
+                            artist_list(&t.artists),
+                            artist_list(album_artists)
                         ])?;
                     }
                 }
@@ -336,7 +396,10 @@ impl Db {
             TrackQuery::Random => self.select("", "random()", limit, []),
             TrackQuery::Similar(id) => self.select(
                 "JOIN tracks s ON s.id = ?1 AND t.id <> s.id
-                 AND ((t.genre = s.genre AND s.genre <> '') OR (t.artist = s.artist AND s.artist <> ''))",
+                 AND ((t.genre = s.genre AND s.genre <> '') OR t.id IN (
+                     SELECT other.track_id FROM track_artists own
+                     JOIN track_artists other ON other.artist_id = own.artist_id AND other.credited
+                     WHERE own.track_id = ?1 AND own.credited))",
                 "random()",
                 limit,
                 [id],
@@ -358,9 +421,13 @@ impl Db {
             TrackQuery::Album { name, artist } => {
                 self.select("WHERE t.album = ?1 AND t.album_artist = ?2", BY_ALBUM, limit, [name, artist])
             }
-            TrackQuery::Artist(name) => {
-                self.select("WHERE t.artist = ?1 OR t.album_artist = ?1", BY_ALBUM, limit, [name])
-            }
+            TrackQuery::Artist(key) => self.select(
+                "JOIN track_artists c ON c.track_id = t.id AND c.credited
+                 WHERE c.artist_id = (SELECT id FROM artists WHERE key = ?1)",
+                BY_ALBUM,
+                limit,
+                [key],
+            ),
             TrackQuery::Genre(name) => self.select("WHERE t.genre = ?1", BY_ALBUM, limit, [name]),
             TrackQuery::Playlist(id) => self.select(
                 "JOIN playlist_tracks p ON p.track_id = t.id WHERE p.playlist_id = ?1",
@@ -386,21 +453,27 @@ impl Db {
     }
 
     pub fn groups(&self, by: GroupBy) -> Result<Vec<Group>> {
-        self.list_groups(by, None)
+        match by {
+            GroupBy::Album => self.list_groups("t.album", "t.album_artist", "", None, []),
+            GroupBy::Genre => self.list_groups("t.genre", "''", "", None, []),
+            GroupBy::Artist => self.artists("", []),
+        }
     }
 
     /// The albums with the newest tracks, newest first.
     pub fn recent_albums(&self, limit: u32) -> Result<Vec<Group>> {
-        self.list_groups(GroupBy::Album, Some(limit))
+        self.list_groups("t.album", "t.album_artist", "", Some(limit), [])
     }
 
     /// Sorted by name, or the `newest` ones.
-    fn list_groups(&self, by: GroupBy, newest: Option<u32>) -> Result<Vec<Group>> {
-        let (name, artist) = match by {
-            GroupBy::Album => ("t.album", "t.album_artist"),
-            GroupBy::Artist => ("t.artist", "''"),
-            GroupBy::Genre => ("t.genre", "''"),
-        };
+    fn list_groups(
+        &self,
+        name: &str,
+        artist: &str,
+        filter: &str,
+        newest: Option<u32>,
+        params: impl Params,
+    ) -> Result<Vec<Group>> {
         let by_name = format!("{name} COLLATE NOCASE, {artist}");
         let (picked, order, limit): (_, _, i64) = match newest {
             None => ("min(t.id)", by_name, -1),
@@ -409,14 +482,232 @@ impl Db {
         // SQLite takes the bare columns from the row that holds the one minimum or maximum.
         let sql = format!(
             "SELECT {COLUMNS}, {name}, {artist}, count(*), {picked} AS picked FROM tracks t
-             WHERE {name} <> '' GROUP BY {name}, {artist} ORDER BY {order} LIMIT {limit}"
+             WHERE {name} <> '' {filter} GROUP BY {name}, {artist} ORDER BY {order} LIMIT {limit}"
         );
         let mut statement = self.conn.prepare_cached(&sql)?;
-        let rows = statement.query_map([], |r| {
-            Ok(Group { sample: track(r)?, name: r.get(12)?, artist: r.get(13)?, track_count: r.get(14)? })
+        let rows = statement.query_map(params, |r| {
+            Ok(Group {
+                sample: track(r)?,
+                name: r.get(12)?,
+                artist: r.get(13)?,
+                track_count: r.get(14)?,
+                album_count: 0,
+                key: String::new(),
+            })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
+
+    // Artists
+
+    /// `filter` is SQL from this file, never user input.
+    fn artists(&self, filter: &str, params: impl Params) -> Result<Vec<Group>> {
+        let sql = format!(
+            "SELECT {COLUMNS}, a.name, a.track_count, a.album_count, a.key
+             FROM artists a JOIN tracks t ON t.id = a.sample {filter} ORDER BY a.name COLLATE NOCASE, a.key"
+        );
+        let mut statement = self.conn.prepare_cached(&sql)?;
+        let rows = statement.query_map(params, |r| {
+            Ok(Group {
+                sample: track(r)?,
+                name: r.get(12)?,
+                artist: String::new(),
+                track_count: r.get(13)?,
+                album_count: r.get(14)?,
+                key: r.get(15)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// The artist that a name belongs to.
+    pub fn artist_named(&self, name: &str) -> Result<Option<Group>> {
+        let filter = "WHERE a.id = (SELECT artist_id FROM artist_names WHERE name = ?1)";
+        Ok(self.artists(filter, [name])?.pop())
+    }
+
+    /// The whole albums that an artist is credited or plays on.
+    pub fn artist_albums(&self, key: &str) -> Result<Vec<Group>> {
+        let filter = "AND (t.album, t.album_artist) IN (
+            SELECT own.album, own.album_artist FROM track_artists c JOIN tracks own ON own.id = c.track_id
+            WHERE c.artist_id = (SELECT id FROM artists WHERE key = ?1))";
+        self.list_groups("t.album", "t.album_artist", filter, None, [key])
+    }
+
+    /// Every spelling of an artist's name.
+    pub fn artist_names(&self, key: &str) -> Result<Vec<String>> {
+        let mut statement = self.conn.prepare_cached(
+            "SELECT n.name FROM artist_names n JOIN artists a ON a.id = n.artist_id
+             WHERE a.key = ? ORDER BY n.name COLLATE NOCASE, n.name",
+        )?;
+        Ok(statement.query_map([key], |r| r.get(0))?.collect::<Result<_, _>>()?)
+    }
+
+    /// Other artists whose name contains the text or, without a text, looks like this artist's.
+    pub fn artist_matches(&self, key: &str, text: &str, count: usize) -> Result<Vec<Group>> {
+        let artists = self.groups(GroupBy::Artist)?;
+        let Some(own) = artists.iter().find(|a| a.key == key).map(|a| artists::plain(&a.name)) else {
+            return Ok(Vec::new());
+        };
+        let text = text.trim();
+        let wanted = artists::plain(text);
+        let mut found: Vec<_> = artists
+            .into_iter()
+            .filter(|a| a.key != key)
+            .filter_map(|a| {
+                let name = artists::plain(&a.name);
+                let rank = if text.is_empty() {
+                    // A letter in four may differ.
+                    Some(artists::distance(&own, &name)).filter(|d| d * 4 <= own.chars().count())
+                } else {
+                    // Names that start with it come first.
+                    name.find(&wanted).map(|at| at.min(1))
+                };
+                rank.map(|rank| (rank, a))
+            })
+            .collect();
+        found.sort_by_key(|(rank, a)| (*rank, std::cmp::Reverse(a.track_count)));
+        Ok(found.into_iter().take(count).map(|(_, a)| a).collect())
+    }
+
+    /// Makes one artist of two. The other's name stays.
+    pub fn merge_artist(&mut self, key: &str, into: &str) -> Result<()> {
+        let names = self.artist_names(key)?;
+        let find = "SELECT name FROM artists WHERE key = ?";
+        let target: Option<String> = self.conn.query_row(find, [into], |r| r.get(0)).optional()?;
+        let target = target.ok_or(Error::NotFound("artist"))?;
+        let tx = self.conn.transaction()?;
+        for name in names.iter().filter(|n| **n != target) {
+            tx.execute("INSERT OR REPLACE INTO artist_rules (name, artist) VALUES (?, ?)", [name, &target])?;
+        }
+        tx.commit()?;
+        self.update_artists()
+    }
+
+    /// Makes a spelling an artist of its own.
+    pub fn separate_artist(&mut self, name: &str) -> Result<()> {
+        self.conn.execute("INSERT OR REPLACE INTO artist_rules (name, artist) VALUES (?1, ?1)", [name])?;
+        self.update_artists()
+    }
+
+    pub fn artist_rules(&self) -> Result<Vec<ArtistRule>> {
+        let mut statement =
+            self.conn.prepare_cached("SELECT name, artist FROM artist_rules ORDER BY name COLLATE NOCASE")?;
+        let rows = statement.query_map([], |r| Ok(ArtistRule { name: r.get(0)?, artist: r.get(1)? }))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn remove_artist_rule(&mut self, name: &str) -> Result<()> {
+        self.conn.execute("DELETE FROM artist_rules WHERE name = ?", [name])?;
+        self.update_artists()
+    }
+
+    /// Makes the artists anew from the tracks, the preferences and the rules, if any of them changed.
+    pub fn update_artists(&mut self) -> Result<()> {
+        let on = |key| Ok::<_, Error>(self.preference(key)?.as_deref() != Some("no"));
+        let (split, merge) = (on(SPLIT_ARTISTS)?, on(MERGE_ARTISTS)?);
+        let rules: Vec<_> = self.artist_rules()?.into_iter().map(|r| (r.name, r.artist)).collect();
+
+        // Equal credits and albums are kept once.
+        let mut credits: Interned<String> = Interned::default();
+        let mut albums: Interned<(String, String)> = Interned::default();
+        let mut tracks: Vec<(i64, Option<usize>, usize, usize)> = Vec::new();
+        {
+            let mut statement = self.conn.prepare_cached(
+                "SELECT id, album, artist, album_artist, artist_list, album_artist_list FROM tracks ORDER BY id",
+            )?;
+            let mut rows = statement.query([])?;
+            while let Some(r) = rows.next()? {
+                let (album, artist, album_artist): (String, String, String) =
+                    (r.get(1)?, r.get(2)?, r.get(3)?);
+                let (list, album_list): (String, String) = (r.get(4)?, r.get(5)?);
+                let album = (!album.is_empty()).then(|| albums.add((album, album_artist.clone())));
+                let credit = |text, list: String| if split && !list.is_empty() { list } else { text };
+                let own = credits.add(credit(artist, list));
+                tracks.push((r.get(0)?, album, own, credits.add(credit(album_artist, album_list))));
+            }
+        }
+        let mut state = DefaultHasher::new();
+        (artists::RULES, split, merge, &rules, &credits.values, &albums.values, &tracks).hash(&mut state);
+        let state = state.finish().to_string();
+        if self.preference(ARTISTS_STATE)?.as_deref() == Some(&state) {
+            return Ok(());
+        }
+
+        // The names in each credit.
+        let mut uses = vec![0u32; credits.values.len()];
+        tracks.iter().for_each(|&(_, _, own, album)| [own, album].iter().for_each(|&c| uses[c] += 1));
+        let names: Vec<Vec<String>> = if split {
+            let splitter = Splitter::new(credits.values.iter().map(String::as_str).zip(uses.iter().copied()));
+            credits.values.iter().map(|c| splitter.split(c)).collect()
+        } else {
+            credits.values.iter().map(|c| Vec::from_iter((!c.is_empty()).then(|| c.clone()))).collect()
+        };
+
+        // The artists in each credit, and how often each has which name.
+        let rules: HashMap<String, String> = rules.into_iter().collect();
+        let resolver = Names::new(merge, &rules, names.iter().flatten().map(String::as_str));
+        let mut keys: Interned<String> = Interned::default();
+        let mut spellings: Vec<HashMap<&str, u32>> = Vec::new();
+        let mut credited: Vec<Vec<usize>> = Vec::with_capacity(names.len());
+        for (names, uses) in names.iter().zip(&uses) {
+            let artists = names.iter().map(|name| {
+                let artist = keys.add(resolver.key(name));
+                spellings.resize_with(keys.values.len(), HashMap::new);
+                *spellings[artist].entry(name).or_default() += uses;
+                artist
+            });
+            credited.push(artists.collect());
+        }
+        // Whatever the user merged something into gives its name.
+        let chosen: HashSet<&str> = rules.values().map(String::as_str).collect();
+
+        let mut stats: Vec<Stats> = keys.values.iter().map(|_| Stats::default()).collect();
+        let tx = self.conn.transaction()?;
+        tx.execute_batch("DELETE FROM track_artists; DELETE FROM artist_names; DELETE FROM artists;")?;
+        {
+            let mut link = tx.prepare_cached(
+                "INSERT OR IGNORE INTO track_artists (artist_id, track_id, credited) VALUES (?, ?, ?)",
+            )?;
+            for &(track, album, own, by_album) in &tracks {
+                for (credit, is_own) in [(own, true), (by_album, false)] {
+                    for &artist in &credited[credit] {
+                        if link.execute(params![artist as i64, track, is_own])? == 0 {
+                            continue;
+                        }
+                        let stats = &mut stats[artist];
+                        stats.albums.extend(album);
+                        stats.tracks += u32::from(is_own);
+                        // A track of their own has the better picture.
+                        if stats.sample.is_none_or(|(_, sample_is_own)| is_own && !sample_is_own) {
+                            stats.sample = Some((track, is_own));
+                        }
+                    }
+                }
+            }
+            let mut add = tx.prepare_cached("INSERT INTO artists VALUES (?, ?, ?, ?, ?, ?)")?;
+            let mut add_name = tx.prepare_cached("INSERT INTO artist_names VALUES (?, ?)")?;
+            for (id, ((key, names), stats)) in keys.values.iter().zip(&spellings).zip(&stats).enumerate() {
+                let (Some((name, _)), Some((sample, _))) = (
+                    names
+                        .iter()
+                        .max_by_key(|&(name, uses)| (chosen.contains(name), uses, std::cmp::Reverse(name))),
+                    stats.sample,
+                ) else {
+                    continue;
+                };
+                add.execute(params![id as i64, key, name, stats.tracks, stats.albums.len() as i64, sample])?;
+                for name in names.keys() {
+                    add_name.execute(params![id as i64, name])?;
+                }
+            }
+        }
+        tx.execute("INSERT OR REPLACE INTO preferences (key, value) VALUES (?, ?)", [ARTISTS_STATE, &state])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    // Playlists and stations
 
     pub fn playlists(&self) -> Result<Vec<Playlist>> {
         let mut statement = self.conn.prepare_cached(
@@ -504,6 +795,43 @@ impl Db {
         )?;
         Ok(())
     }
+}
+
+/// Numbers equal values once.
+struct Interned<T> {
+    values: Vec<T>,
+    places: HashMap<T, usize>,
+}
+
+impl<T> Default for Interned<T> {
+    fn default() -> Self {
+        Self { values: Vec::new(), places: HashMap::new() }
+    }
+}
+
+impl<T: Clone + Eq + Hash> Interned<T> {
+    fn add(&mut self, value: T) -> usize {
+        if let Some(&place) = self.places.get(&value) {
+            return place;
+        }
+        self.values.push(value.clone());
+        self.places.insert(value, self.values.len() - 1);
+        self.values.len() - 1
+    }
+}
+
+/// What the list of artists shows about one.
+#[derive(Default)]
+struct Stats {
+    tracks: u32,
+    albums: HashSet<usize>,
+    /// A track, and whether it credits the artist itself.
+    sample: Option<(i64, bool)>,
+}
+
+fn artist_list(artists: &[String]) -> String {
+    let clean = artists.iter().map(|a| a.split_whitespace().collect::<Vec<_>>().join(" "));
+    clean.filter(|a| !a.is_empty()).collect::<Vec<_>>().join(&artists::LISTED.to_string())
 }
 
 fn track(r: &Row) -> rusqlite::Result<LibraryTrack> {
