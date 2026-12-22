@@ -15,6 +15,7 @@ use kokum_core::{
     Error, FieldKind, GroupBy, Library, LibraryTrack, PlaybackReport, Result, Settings, TrackQuery,
 };
 use kokum_player::{BANDS, Event, Levels, Options, Player, Repeat};
+use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, Image, LogicalSize, Model, ModelRc, SharedString, VecModel};
 
 use crate::VisualizerMode;
@@ -234,6 +235,7 @@ impl Controller {
         on!(on_remove_source, |c, id| c.remove_source(id.into()));
         on!(on_set_mini, |c, mini| c.set_mini(mini));
         on!(on_collapsed, |c| c.collapsed());
+        on!(on_minimize, |c| c.minimize());
         app.on_close(|| drop(slint::quit_event_loop()));
     }
 
@@ -585,7 +587,7 @@ impl Controller {
         let moving = self.visual.borrow_mut().step(Instant::now());
         if !moving {
             self.visual_timer.stop();
-        } else if ui.window().is_minimized() {
+        } else if ui.window().with_winit_window(|w| w.is_minimized()) == Some(Some(true)) {
             return;
         }
         for (i, level) in self.visual.borrow().levels().iter().enumerate() {
@@ -989,6 +991,14 @@ impl Controller {
         } else {
             // It is still on its way: turn round.
             app.set_compact(mini);
+        }
+    }
+
+    /// Not through Slint, which would remember it: on Wayland nobody tells an app that its window
+    /// is back, so it would count as minimized forever and couldn't be minimized again.
+    pub fn minimize(&self) {
+        if let Some(ui) = self.ui.upgrade() {
+            ui.window().with_winit_window(|w| w.set_minimized(true));
         }
     }
 

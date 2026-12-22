@@ -263,7 +263,6 @@ export component MainWindow inherits Window {
                 padding: 1px;
                 TitleBar {
                     height: 40px;
-                    minimized <=> root.minimized;
                     maximized <=> root.maximized;
                 }
                 // One line for all three columns; the vertical ones start from it.
@@ -292,7 +291,6 @@ export component MainWindow inherits Window {
                     height: 36px;
                     inset: 12px;
                     resizable: false;
-                    minimized <=> root.minimized;
                 }
                 Line { }
                 // For the button below.

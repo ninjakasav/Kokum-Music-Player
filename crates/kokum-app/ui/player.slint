@@ -8,7 +8,6 @@ component TitleBarButton inherits IconButton {
 }
 
 export component TitleBar inherits Rectangle {
-    in-out property <bool> minimized;
     in-out property <bool> maximized;
     in property <length> inset: 16px;
     in property <bool> resizable: true;
@@ -30,7 +29,7 @@ export component TitleBar inherits Rectangle {
             TitleBarButton {
                 icon: @image-url("icons/minimize.svg");
                 label: "Minimize";
-                clicked => { root.minimized = true; }
+                clicked => { App.minimize(); }
             }
         }
         if root.resizable: VerticalLayout {
