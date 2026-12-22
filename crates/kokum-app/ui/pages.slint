@@ -195,16 +195,16 @@ component ItemsView inherits Rectangle {
 
 // One Home section, in all of the page.
 export component ExpandedSection inherits VerticalLayout {
-    property <bool> queue: App.expanded == App.queue-title;
+    property <bool> queue: App.queue-only || App.expanded == App.queue-title;
     spacing: 12px;
     HorizontalLayout {
         height: 28px;
         spacing: 16px;
         Heading {
-            text: App.expanded;
+            text: root.queue ? App.queue-title : App.expanded;
             horizontal-stretch: 1;
         }
-        TextLink {
+        if !App.queue-only: TextLink {
             text: "Collapse";
             label: "Collapse: " + App.expanded;
             clicked => { App.expand(""); }
@@ -216,6 +216,10 @@ export component ExpandedSection inherits VerticalLayout {
                 App.save-layout();
             }
         }
+    }
+    if root.queue && App.queue.length == 0: Label {
+        text: "Play something and it shows up here.";
+        color: Theme.text-faint;
     }
     ItemsView {
         vertical-stretch: 1;

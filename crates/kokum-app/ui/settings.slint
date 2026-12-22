@@ -147,6 +147,19 @@ component AppearanceTab inherits VerticalLayout {
         }
     }
     Setting {
+        title: "Sections on Home";
+        note: "Click one to show or hide it. With all of them hidden, the Now Playing Queue fills the page.";
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            for section[i] in App.section-choices: PillButton {
+                text: section.title;
+                active: section.shown;
+                clicked => { App.toggle-section(i); }
+            }
+        }
+    }
+    Setting {
         title: "Visualizer";
         note: "Moves with the music behind the player.";
         Choices {

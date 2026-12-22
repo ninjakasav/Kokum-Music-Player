@@ -73,6 +73,12 @@ export struct Accent {
     shade: color,
 }
 
+// Whether Home has a section.
+export struct SectionChoice {
+    title: string,
+    shown: bool,
+}
+
 export enum RepeatMode { off, all, one }
 
 export enum ViewMode { list, compact, grid }
@@ -121,6 +127,8 @@ export global App {
     out property <string> queue-title: "Now Playing Queue";
     // The items of an expanded section; the queue has its own.
     in property <[Item]> expanded-items;
+    // Every section is hidden, so the queue has all of Home.
+    in property <bool> queue-only;
 
     // Lists in the sidebar
     in-out property <bool> playlists-open: true;
@@ -171,6 +179,7 @@ export global App {
     in property <string> accent-code;
     in-out property <string> accent-text;
     in property <string> accent-error;
+    in property <[SectionChoice]> section-choices;
     in-out property <bool> split-artists: true;
     in-out property <bool> merge-artists: true;
     in property <[ArtistRule]> artist-rules;
@@ -223,6 +232,7 @@ export global App {
     callback open-settings(SettingsTab);
     callback save-window-options();
     callback set-accent(code: string);
+    callback toggle-section(int);
     callback save-artist-options();
     callback remove-artist-rule(name: string);
 

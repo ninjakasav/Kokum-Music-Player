@@ -31,7 +31,8 @@ use crate::pointer::Pointer;
 use crate::visual::{self, Visual};
 use crate::{
     Accent, App, ArtistRule, ArtistTab, CloseAction, FieldItem, Item, MainWindow, Page, ProviderItem,
-    RepeatMode, Section, SettingsTab, SourceItem, StartAction, Theme, Tray, ViewMode, VisualizerMode,
+    RepeatMode, Section, SectionChoice, SettingsTab, SourceItem, StartAction, Theme, Tray, ViewMode,
+    VisualizerMode,
 };
 use crate::{accent, tray};
 
@@ -50,6 +51,17 @@ const CLOSE_ACTION: &str = "close-action";
 const START_ACTION: &str = "start-action";
 const SHOW_TRAY: &str = "show-tray";
 const ACCENT: &str = "accent";
+const HIDDEN_SECTIONS: &str = "hidden-sections";
+/// The sections of Home, and what the preferences call them.
+const SECTIONS: [(&str, &str); 5] = [
+    ("Recently Played", "recently-played"),
+    ("Most Played", "most-played"),
+    ("Recently Added", "recently-added"),
+    ("Similar", "similar"),
+    ("Random Tracks", "random"),
+];
+/// Which of them are hidden.
+type Hidden = [bool; SECTIONS.len()];
 /// Artists offered for merging.
 const MATCHES: usize = 5;
 /// Albums in the sidebar.
@@ -74,6 +86,15 @@ pub fn post(f: impl FnOnce(&Rc<Controller>) + Send + 'static) {
             f(&controller);
         }
     });
+}
+
+fn hidden_names(hidden: Hidden) -> String {
+    let names = SECTIONS.iter().zip(hidden).filter(|(_, hidden)| *hidden).map(|((_, name), _)| *name);
+    names.collect::<Vec<_>>().join(" ")
+}
+
+fn hidden_sections(names: &str) -> Hidden {
+    SECTIONS.map(|(_, name)| names.split(' ').any(|n| n == name))
 }
 
 type Job = Box<dyn FnOnce(&Library) + Send>;
@@ -101,6 +122,7 @@ pub struct Controller {
     media: RefCell<Option<Media>>,
     jobs: Sender<Job>,
     sections: RefCell<Vec<HomeSection>>,
+    hidden_sections: Cell<Hidden>,
     /// The page's list, and what the search leaves of it.
     whole_list: RefCell<Rc<ItemModel>>,
     list: RefCell<Rc<ItemModel>>,
@@ -194,6 +216,7 @@ pub fn start(
         jobs,
         library,
         sections: RefCell::default(),
+        hidden_sections: Cell::default(),
         queue: RefCell::default(),
         listening: RefCell::default(),
         form: RefCell::default(),
@@ -286,6 +309,7 @@ impl Controller {
         on!(on_find_artists, |c, text| c.find_artists(text.into()));
         on!(on_merge_artist, |c, row| c.merge_artist(row as usize));
         on!(on_separate_artist, |c, name| c.separate_artist(name.into()));
+        on!(on_toggle_section, |c, section| c.toggle_section(section as usize));
         on!(on_save_artist_options, |c| c.save_artist_options());
         on!(on_remove_artist_rule, |c, name| c.remove_artist_rule(name.into()));
         on!(on_search, |c, text| c.search(&text));
@@ -702,6 +726,8 @@ impl Controller {
         ];
         wanted.extend(current.map(|id| ("Similar", TrackQuery::Similar(id))));
         wanted.push(("Random Tracks", TrackQuery::Random));
+        let hidden = self.hidden_sections.get();
+        wanted.retain(|(title, _)| !SECTIONS.iter().zip(hidden).any(|((t, _), hidden)| t == title && hidden));
         // Random order must not change under the pointer, so those lists are kept while they apply.
         let kept: Vec<_> = self
             .sections
@@ -712,7 +738,8 @@ impl Controller {
             .collect();
         let load = move |library: &Library| {
             let db = library.db();
-            wanted
+            let empty = db.tracks(&TrackQuery::RecentlyAdded, Some(1))?.is_empty();
+            let sections = wanted
                 .into_iter()
                 .map(|(title, query)| {
                     let tracks = match kept.iter().find(|(q, t)| *q == query && !t.is_empty()) {
@@ -721,9 +748,10 @@ impl Controller {
                     };
                     Ok((title, query, tracks))
                 })
-                .collect::<Result<Vec<_>>>()
+                .collect::<Result<Vec<_>>>()?;
+            Ok((sections, empty))
         };
-        self.query(load, |c, loaded| {
+        self.query(load, |c, (loaded, empty)| {
             let sections: Vec<_> = loaded
                 .into_iter()
                 .filter(|(_, _, tracks)| !tracks.is_empty())
@@ -742,7 +770,7 @@ impl Controller {
                 })
                 .collect();
             c.with_app(|app| {
-                app.set_library_empty(items.is_empty());
+                app.set_library_empty(empty);
                 app.set_sections(ModelRc::new(VecModel::from(items)));
             });
             *c.sections.borrow_mut() = sections;
@@ -1005,10 +1033,33 @@ impl Controller {
             });
             app.set_accents(ModelRc::new(VecModel::from_iter(presets)));
         });
+        self.show_sections(hidden_sections(&self.saved(HIDDEN_SECTIONS).unwrap_or_default()));
         let saved = self.saved(ACCENT).and_then(|code| accent::parse(&code));
         if let Some(color) = saved.or(accent::parse(accent::PRESETS[0].1)) {
             self.show_accent(color);
         }
+    }
+
+    pub fn toggle_section(&self, section: usize) {
+        let mut hidden = self.hidden_sections.get();
+        let Some(changed) = hidden.get_mut(section) else { return };
+        *changed = !*changed;
+        self.show_sections(hidden);
+        self.save(vec![(HIDDEN_SECTIONS, hidden_names(hidden))]);
+        self.refresh_home(false);
+    }
+
+    fn show_sections(&self, hidden: Hidden) {
+        self.hidden_sections.set(hidden);
+        let choice = |((title, _), hidden): (&(&str, &str), bool)| SectionChoice {
+            title: (*title).into(),
+            shown: !hidden,
+        };
+        let choices = VecModel::from_iter(SECTIONS.iter().zip(hidden).map(choice));
+        self.with_app(|app| {
+            app.set_section_choices(ModelRc::new(choices));
+            app.set_queue_only(hidden.iter().all(|h| *h));
+        });
     }
 
     fn save_window_options(self: &Rc<Self>) {
@@ -1822,4 +1873,18 @@ fn sentence(error: &Error) -> String {
     let text = error.to_string();
     let mut chars = text.chars();
     chars.next().map_or(String::new(), |first| first.to_uppercase().chain(chars).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hidden_sections_are_remembered() {
+        assert_eq!(hidden_sections(""), [false; 5]);
+        assert_eq!(hidden_sections("similar gone"), [false, false, false, true, false]);
+        for hidden in [[false; 5], [true; 5], [true, false, true, false, true]] {
+            assert_eq!(hidden_sections(&hidden_names(hidden)), hidden);
+        }
+    }
 }

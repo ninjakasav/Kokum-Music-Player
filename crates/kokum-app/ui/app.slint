@@ -331,8 +331,8 @@ component Center inherits Rectangle {
                 font-size: 12px;
             }
         }
-        if App.page == Page.home && !App.library-empty && App.expanded == "": HomePage { vertical-stretch: 1; }
-        if App.page == Page.home && !App.library-empty && App.expanded != "": ExpandedSection { vertical-stretch: 1; }
+        if App.page == Page.home && !App.library-empty && App.expanded == "" && !App.queue-only: HomePage { vertical-stretch: 1; }
+        if App.page == Page.home && !App.library-empty && (App.expanded != "" || App.queue-only): ExpandedSection { vertical-stretch: 1; }
         if App.page == Page.home && App.library-empty: EmptyLibrary { vertical-stretch: 1; }
         if App.page == Page.settings: SettingsPage { vertical-stretch: 1; }
         if App.page == Page.artist: ArtistPage { vertical-stretch: 1; }

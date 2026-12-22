@@ -161,8 +161,10 @@ pub fn present(page: Option<&str>) {
         let mut queue = c.library().db().tracks(&TrackQuery::All, None).unwrap_or_default();
         queue.sort_by_key(|t| t.id);
         queue.truncate(4);
-        c.player().play(queue, 0);
-        c.player().seek(72_000);
+        if page != "empty-queue" {
+            c.player().play(queue, 0);
+            c.player().seek(72_000);
+        }
         match page.as_str() {
             "albums" => c.navigate(Page::Albums),
             "tracks" => c.navigate(Page::Tracks),
@@ -184,6 +186,12 @@ pub fn present(page: Option<&str>) {
             "sources" => c.open_settings(SettingsTab::Sources),
             "settings" => c.open_settings(SettingsTab::General),
             "appearance" => c.open_settings(SettingsTab::Appearance),
+            "some-sections" => [0, 2, 4].into_iter().for_each(|s| c.toggle_section(s)),
+            "no-sections" | "empty-queue" => (0..5).for_each(|s| c.toggle_section(s)),
+            "hidden-settings" => {
+                [0, 3].into_iter().for_each(|s| c.toggle_section(s));
+                c.open_settings(SettingsTab::Appearance);
+            }
             "queue" => c.expand("Now Playing Queue"),
             "grid" => {
                 c.show_views(ViewMode::Grid);
