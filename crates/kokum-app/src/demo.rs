@@ -98,7 +98,14 @@ impl LibraryProvider for Demo {
 
     fn stream(&self, id: &str) -> Result<StreamSource> {
         let seconds = sample(id)?.2;
-        Ok(StreamSource { location: format!("av://lavfi:anullsrc=d={seconds}"), headers: Vec::new() })
+        Ok(StreamSource {
+            location: format!(
+                // Something for the visualizer; the demo has no sound device.
+                "av://lavfi:anoisesrc=color=pink:amplitude=0.4:d={seconds},tremolo=f=2.1:d=0.8,\
+             equalizer=f=110:t=o:w=1.5:g=14,equalizer=f=900:t=o:w=1:g=9,equalizer=f=4500:t=o:w=1.4:g=10"
+            ),
+            headers: Vec::new(),
+        })
     }
 
     fn artwork(&self, id: &str, size: u32) -> Result<Option<Vec<u8>>> {
@@ -156,6 +163,11 @@ pub fn present(page: Option<&str>) {
             "favorites" => c.navigate(Page::Favorites),
             "sources" => c.navigate(Page::Sources),
             "mini" => c.set_mini(true),
+            "bars" => c.cycle_visualizer(),
+            "mini-bars" => {
+                c.cycle_visualizer();
+                c.set_mini(true);
+            }
             "paused" => c.player().set_paused(true),
             _ => {}
         }

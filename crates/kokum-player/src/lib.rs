@@ -5,6 +5,7 @@
 
 mod engine;
 mod events;
+mod levels;
 mod queue;
 
 use std::sync::mpsc::{Sender, channel};
@@ -12,6 +13,7 @@ use std::thread::JoinHandle;
 
 use kokum_core::{LibraryTrack, StreamSource};
 
+pub use levels::{BANDS, Levels};
 pub use queue::Repeat;
 
 #[derive(Debug, thiserror::Error)]
@@ -32,6 +34,9 @@ pub enum Event {
         duration_ms: u64,
     },
     Paused(bool),
+    /// How loud the music is right now. Sent about 30 times per second while playing, once
+    /// [`Player::measure_levels`] has asked for it.
+    Levels(Levels),
     /// The queue ended.
     Stopped,
     /// A track couldn't be played and was skipped.
@@ -58,6 +63,7 @@ pub(crate) enum Command {
     Shuffle(bool),
     Repeat(Repeat),
     RemoveSource(i64),
+    MeasureLevels(bool),
     /// mpv has events waiting.
     Wake,
     Quit,
@@ -133,6 +139,10 @@ impl Player {
     /// Takes a source's tracks out of the queue.
     pub fn remove_source(&self, source_id: i64) {
         self.send(Command::RemoveSource(source_id));
+    }
+    /// For a visualizer. Switching it while a track plays may be heard as a tiny gap.
+    pub fn measure_levels(&self, on: bool) {
+        self.send(Command::MeasureLevels(on));
     }
     pub fn set_repeat(&self, repeat: Repeat) {
         self.send(Command::Repeat(repeat));

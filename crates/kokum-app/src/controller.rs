@@ -9,19 +9,21 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kokum_core::{
     Error, FieldKind, GroupBy, Library, LibraryTrack, PlaybackReport, Result, Settings, TrackQuery,
 };
-use kokum_player::{Event, Options, Player, Repeat};
-use slint::{ComponentHandle, Image, LogicalSize, ModelRc, SharedString, VecModel};
+use kokum_player::{BANDS, Event, Levels, Options, Player, Repeat};
+use slint::{ComponentHandle, Image, LogicalSize, Model, ModelRc, SharedString, VecModel};
 
+use crate::VisualizerMode;
 use crate::art::{self, Artwork};
 use crate::media::Media;
 use crate::model::{ItemModel, Rows, count, time, track_item};
 use crate::place::{self, Anchor};
 use crate::pointer::Pointer;
+use crate::visual::{self, Visual};
 use crate::{App, FieldItem, Item, MainWindow, Page, ProviderItem, RepeatMode, Section, SourceItem};
 
 /// Tracks a Home section queues when one of them is played; four are shown.
@@ -30,6 +32,8 @@ const SECTION: u32 = 50;
 const PLAYED_MS: u64 = 4 * 60 * 1000;
 /// How often the servers' favorites are fetched.
 const FAVORITES_EVERY: Duration = Duration::from_secs(60);
+/// The preference's name.
+const VISUALIZER: &str = "visualizer";
 const MINI: LogicalSize = LogicalSize::new(359.0, 513.0);
 /// Each takes 8 ms.
 const RESIZE_TRIES: u32 = 90;
@@ -91,6 +95,11 @@ pub struct Controller {
     anchor: Anchor,
     corner: Cell<slint::PhysicalPosition>,
     favorites_timer: slint::Timer,
+    visual: RefCell<Visual>,
+    /// The visualizer's levels in the interface.
+    levels: Rc<VecModel<f32>>,
+    /// Runs only while something moves.
+    visual_timer: slint::Timer,
 }
 
 /// `covers` is the folder that keeps artwork.
@@ -149,12 +158,16 @@ pub fn start(
         anchor,
         corner: Cell::default(),
         favorites_timer: slint::Timer::default(),
+        visual: RefCell::default(),
+        levels: Rc::new(VecModel::from(vec![0.0; BANDS])),
+        visual_timer: slint::Timer::default(),
     });
     ui.global::<App>().set_anchored(anchor != Anchor::Unsupported);
     CONTROLLER.set(Some(controller.clone()));
     controller.connect(ui);
     controller.show_providers();
     controller.player.set_volume(ui.global::<App>().get_volume());
+    controller.start_visualizer(ui);
     controller.navigate(Page::Home);
     controller.library_changed();
     for source in controller.library.db().sources()? {
@@ -213,6 +226,7 @@ impl Controller {
         on!(on_toggle_shuffle, |c| c.toggle_shuffle());
         on!(on_cycle_repeat, |c| c.cycle_repeat());
         on!(on_toggle_favorite, |c| c.toggle_favorite());
+        on!(on_cycle_visualizer, |c| c.cycle_visualizer());
         on!(on_set_field, |c, key, value| c.form.borrow_mut().insert(key.into(), value.into()));
         on!(on_clear_source_form, |c| c.clear_form());
         on!(on_add_source, |c, kind, name| c.add_source(kind.into(), name.into()));
@@ -522,6 +536,65 @@ impl Controller {
         });
     }
 
+    // Visualizer
+
+    fn start_visualizer(self: &Rc<Self>, ui: &MainWindow) {
+        let app = ui.global::<App>();
+        app.set_levels(self.levels.clone().into());
+        let weak = Rc::downgrade(self);
+        app.on_wave(move |_, layer, width, height| {
+            let path = weak.upgrade().map(|c| c.visual.borrow().wave(layer as usize, width, height));
+            path.unwrap_or_default().into()
+        });
+        let saved = self.library.db().preference(VISUALIZER).unwrap_or_else(|e| {
+            log::warn!("{e}");
+            None
+        });
+        self.show_visualizer(match saved.as_deref() {
+            Some("off") => VisualizerMode::Off,
+            Some("bars") => VisualizerMode::Bars,
+            _ => VisualizerMode::Waves,
+        });
+    }
+
+    fn show_visualizer(&self, mode: VisualizerMode) {
+        self.with_app(|app| app.set_visualizer(mode));
+        self.player.measure_levels(mode != VisualizerMode::Off);
+    }
+
+    pub fn cycle_visualizer(&self) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let (mode, name) = match ui.global::<App>().get_visualizer() {
+            VisualizerMode::Waves => (VisualizerMode::Bars, "bars"),
+            VisualizerMode::Bars => (VisualizerMode::Off, "off"),
+            VisualizerMode::Off => (VisualizerMode::Waves, "waves"),
+        };
+        self.show_visualizer(mode);
+        self.query(move |library| library.db().set_preference(VISUALIZER, name), |_, ()| {});
+    }
+
+    fn show_levels(&self, levels: &Levels) {
+        self.visual.borrow_mut().hear(levels, Instant::now());
+        if !self.visual_timer.running() {
+            self.visual_timer.start(slint::TimerMode::Repeated, visual::FRAME, || post(|c| c.draw_levels()));
+        }
+    }
+
+    fn draw_levels(&self) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let moving = self.visual.borrow_mut().step(Instant::now());
+        if !moving {
+            self.visual_timer.stop();
+        } else if ui.window().is_minimized() {
+            return;
+        }
+        for (i, level) in self.visual.borrow().levels().iter().enumerate() {
+            self.levels.set_row_data(i, *level);
+        }
+        let app = ui.global::<App>();
+        app.set_frame(if moving { app.get_frame() % 1_000_000 + 1 } else { 0 });
+    }
+
     fn toggle_favorite(&self) {
         let Some(track) = self.listening.borrow().track.clone() else { return };
         let favorite = !track.favorite;
@@ -617,6 +690,7 @@ impl Controller {
             }
             Event::Started(track) => self.track_started(track),
             Event::Position { ms, duration_ms } => self.position(ms, duration_ms),
+            Event::Levels(levels) => self.show_levels(&levels),
             Event::Paused(paused) => {
                 self.with_app(|app| app.set_playing(!paused && app.get_has_track()));
                 self.update_media(Some(!paused));
@@ -683,20 +757,20 @@ impl Controller {
         }
     }
 
-    fn show_cover(
-        &self,
-        id: i64,
-        cover: Option<(
-            slint::SharedPixelBuffer<slint::Rgba8Pixel>,
-            slint::SharedPixelBuffer<slint::Rgba8Pixel>,
-        )>,
-    ) {
+    fn show_cover(&self, id: i64, cover: Option<art::Cover>) {
         if self.listening.borrow().track.as_ref().map(|t| t.id) != Some(id) {
             return;
         }
         self.with_app(|app| {
             app.set_has_backdrop(cover.is_some());
-            if let Some((cover, backdrop)) = cover {
+            let now = app.get_now();
+            let [top, bottom] = match &cover {
+                Some(cover) => cover.colors.map(|[r, g, b]| slint::Color::from_rgb_u8(r, g, b)),
+                None => [now.top, now.bottom],
+            };
+            app.set_visual_top(top);
+            app.set_visual_bottom(bottom);
+            if let Some(art::Cover { image: cover, backdrop, .. }) = cover {
                 let mut now = app.get_now();
                 now.art = Image::from_rgba8(cover);
                 now.has_art = true;

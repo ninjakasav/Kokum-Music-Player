@@ -501,3 +501,24 @@ fn playlist_covers_come_from_different_albums() {
     assert_eq!(covers(list), ["1", "4", "6"]);
     assert_eq!(covers(short), ["2"]);
 }
+
+#[test]
+fn preferences_are_kept_and_older_libraries_get_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("library.db");
+    let db = Db::open(&path).unwrap();
+    assert_eq!(db.preference("visualizer").unwrap(), None);
+    db.set_preference("visualizer", "waves").unwrap();
+    db.set_preference("visualizer", "bars").unwrap();
+    drop(db);
+    assert_eq!(Db::open(&path).unwrap().preference("visualizer").unwrap().as_deref(), Some("bars"));
+
+    // As version 1 left it.
+    let old = rusqlite::Connection::open(&path).unwrap();
+    old.execute_batch("DROP TABLE preferences; PRAGMA user_version = 1;").unwrap();
+    old.execute("INSERT INTO sources (kind, name, settings) VALUES ('folder', 'Music', '{}')", []).unwrap();
+    drop(old);
+    let db = Db::open(&path).unwrap();
+    assert_eq!(db.preference("visualizer").unwrap(), None);
+    assert_eq!(db.sources().unwrap()[0].name, "Music");
+}

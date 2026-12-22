@@ -49,7 +49,7 @@ fn player() -> (Player, Receiver<Event>) {
 }
 
 /// Collects events until one matches.
-fn until(events: &Receiver<Event>, matches: impl Fn(&Event) -> bool) -> Vec<Event> {
+fn until(events: &Receiver<Event>, mut matches: impl FnMut(&Event) -> bool) -> Vec<Event> {
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut seen = Vec::new();
     while let Ok(event) = events.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
@@ -159,4 +159,59 @@ fn removing_a_source_takes_its_tracks_out_of_the_queue() {
     player.remove_source(1);
     until(&events, |e| *e == Event::Stopped);
     until(&events, |e| upcoming(e) == Some(vec![]));
+}
+
+/// A tone that begins after a second of silence.
+fn late_tone(dir: &Path, channels: u16) -> LibraryTrack {
+    let mut track = track(dir, 90 + i64::from(channels), 100);
+    track.duration_ms = 2500;
+    let samples = (0..44_100 * 5 / 2).flat_map(|i| {
+        let loud = if i < 44_100 { 0.0 } else { 9000.0 };
+        let value = (f64::from(i) / 44_100.0 * 1000.0 * std::f64::consts::TAU).sin() * loud;
+        std::iter::repeat_n(value as i16, channels.into())
+    });
+    let data: Vec<u8> = samples.flat_map(i16::to_le_bytes).collect();
+    let mut wav = std::fs::read(&track.remote_id).unwrap();
+    wav.truncate(40);
+    wav[22..24].copy_from_slice(&channels.to_le_bytes());
+    wav[28..32].copy_from_slice(&(88_200 * u32::from(channels)).to_le_bytes());
+    wav[32..34].copy_from_slice(&(2 * channels).to_le_bytes());
+    wav[4..8].copy_from_slice(&(36 + data.len() as u32).to_le_bytes());
+    wav.extend((data.len() as u32).to_le_bytes());
+    wav.extend(data);
+    std::fs::write(&track.remote_id, wav).unwrap();
+    track
+}
+
+#[cfg(unix)]
+#[test]
+fn levels_match_what_is_heard() {
+    let dir = tempfile::tempdir().unwrap();
+    for channels in [1, 2, 6] {
+        let (player, events) = player();
+        player.measure_levels(true);
+        player.play(vec![late_tone(dir.path(), channels)], 0);
+        let mut position = (Instant::now(), 0);
+        let (mut quiet, mut loud) = (0, None);
+        until(&events, |e| {
+            match e {
+                Event::Position { ms, .. } => position = (Instant::now(), *ms),
+                Event::Levels(levels) => {
+                    let loudest = (0..levels.len()).max_by(|a, b| levels[*a].total_cmp(&levels[*b])).unwrap();
+                    if levels[loudest] < -60.0 {
+                        quiet += 1;
+                    } else if loud.is_none() {
+                        loud = Some((position.1 + position.0.elapsed().as_millis() as u64, loudest));
+                    }
+                }
+                _ => {}
+            }
+            *e == Event::Stopped
+        });
+        let (heard, band) = loud.expect("the tone was measured");
+        assert!((900..1200).contains(&heard), "{channels} channels: at {heard} ms");
+        // 735 to 1051 Hz.
+        assert_eq!(band, 8);
+        assert!(quiet > 15, "{quiet}");
+    }
 }

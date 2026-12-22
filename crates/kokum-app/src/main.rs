@@ -9,6 +9,7 @@ mod model;
 mod place;
 mod pointer;
 mod secrets;
+mod visual;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

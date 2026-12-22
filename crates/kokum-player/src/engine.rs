@@ -1,15 +1,18 @@
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kokum_core::StreamSource;
 use libmpv2::{Format, Mpv};
 
 use crate::events::{self, MpvEvent};
+use crate::levels::Meter;
 use crate::queue::Queue;
 use crate::{Command, Event, Options, Resolver};
 
 /// How often the position is reported while playing.
 const TICK: Duration = Duration::from_millis(250);
+/// How often the levels are.
+const LEVELS_TICK: Duration = Duration::from_millis(33);
 /// "Previous" restarts the track after this long.
 const RESTART_MS: u64 = 3000;
 /// Tracks reported as upcoming.
@@ -29,6 +32,8 @@ pub struct Engine {
     /// Where to go once it is.
     pending_seek: Option<u64>,
     paused: bool,
+    /// Set while levels are wanted.
+    meter: Option<Meter>,
     /// Tracks that failed in a row.
     failures: usize,
     resolve: Box<Resolver>,
@@ -77,6 +82,7 @@ impl Engine {
             loaded: false,
             pending_seek: None,
             paused: false,
+            meter: None,
             failures: 0,
             resolve,
             on_event,
@@ -84,12 +90,20 @@ impl Engine {
     }
 
     pub fn run(mut self, commands: Receiver<Command>) {
+        let mut ticked = Instant::now();
+        let mut reported = ticked;
         loop {
             // Nothing wakes this thread while playback is stopped or paused.
             let command = if self.started && !self.paused {
-                match commands.recv_timeout(TICK) {
+                let tick = if self.meter.is_some() { LEVELS_TICK } else { TICK };
+                match commands.recv_timeout(tick.saturating_sub(ticked.elapsed())) {
                     Err(RecvTimeoutError::Timeout) => {
-                        self.report_position();
+                        ticked = Instant::now();
+                        self.report_levels();
+                        if reported.elapsed() + LEVELS_TICK / 2 >= TICK {
+                            reported = ticked;
+                            self.report_position();
+                        }
                         continue;
                     }
                     other => other.ok(),
@@ -167,6 +181,7 @@ impl Engine {
                 }
                 self.report_queue();
             }
+            Command::MeasureLevels(on) => self.measure_levels(on),
             Command::Wake | Command::Quit => {}
         }
     }
@@ -271,6 +286,9 @@ impl Engine {
             }
             let seconds = format!("{:.3}", ms as f64 / 1000.0);
             self.try_mpv("seek", self.mpv.command("seek", &[&seconds, "absolute"]));
+            if let Some(meter) = &mut self.meter {
+                meter.clear();
+            }
             let duration_ms = self.duration_ms();
             (self.on_event)(Event::Position { ms: ms.min(duration_ms), duration_ms });
         }
@@ -348,6 +366,25 @@ impl Engine {
         if self.mpv.get_property::<f64>("time-pos").is_ok() {
             let (ms, duration_ms) = (self.position_ms(), self.duration_ms());
             (self.on_event)(Event::Position { ms, duration_ms });
+        }
+    }
+
+    fn measure_levels(&mut self, on: bool) {
+        if on == self.meter.is_some() {
+            return;
+        }
+        let meter = if on { Meter::new() } else { None };
+        let filter = meter.as_ref().map(Meter::filter).unwrap_or_default();
+        match self.mpv.set_property("af", filter.as_str()) {
+            Ok(()) => self.meter = meter,
+            Err(e) => log::warn!("mpv can't measure levels: {e}"),
+        }
+    }
+
+    fn report_levels(&mut self) {
+        let Some(meter) = &mut self.meter else { return };
+        if let Some(levels) = self.mpv.get_property("time-pos").ok().and_then(|p| meter.at(p)) {
+            (self.on_event)(Event::Levels(levels));
         }
     }
 

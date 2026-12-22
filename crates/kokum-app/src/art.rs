@@ -366,14 +366,43 @@ pub fn prepare(library: &Library, disk: &Disk, track: &LibraryTrack) {
     }
 }
 
-/// The cover, and the window's backdrop made from it.
-pub fn cover(library: &Library, disk: &Disk, track: &LibraryTrack) -> Option<(Pixels, Pixels)> {
+/// What the player shows of a track's artwork.
+pub struct Cover {
+    pub image: Pixels,
+    /// The window's background.
+    pub backdrop: Pixels,
+    /// The visualizer's, from top to bottom.
+    pub colors: [[u8; 3]; 2],
+}
+
+pub fn cover(library: &Library, disk: &Disk, track: &LibraryTrack) -> Option<Cover> {
     let (Outcome::Found(cover), _) = load(library, disk, track, COVER) else { return None };
     // Blurring a tiny copy and scaling it up looks the same as a large blur, at almost no cost.
     let tiny = imageops::resize(&cover, 24, 24, FilterType::Triangle);
     let soft = imageops::blur(&tiny, 2.5);
     let backdrop = DynamicImage::ImageRgba8(soft).resize_exact(256, 256, FilterType::CatmullRom).into_rgba8();
-    Some((pixels(&cover), pixels(&backdrop)))
+    Some(Cover { image: pixels(&cover), backdrop: pixels(&backdrop), colors: colors(&tiny) })
+}
+
+/// The cover's most vivid color, and another vivid one that differs from it.
+fn colors(tiny: &RgbaImage) -> [[u8; 3]; 2] {
+    let vivid = |c: &[f32; 3]| {
+        let (high, low) = (c[0].max(c[1]).max(c[2]), c[0].min(c[1]).min(c[2]));
+        (high - low) * (0.3 + high)
+    };
+    let all: Vec<[f32; 3]> =
+        tiny.pixels().map(|p| [p[0], p[1], p[2]].map(|v| f32::from(v) / 255.0)).collect();
+    let best = |score: &dyn Fn(&[f32; 3]) -> f32| {
+        all.iter().copied().max_by(|a, b| score(a).total_cmp(&score(b))).unwrap_or([1.0; 3])
+    };
+    let first = best(&vivid);
+    let distance = |c: &[f32; 3]| (0..3).map(|i| (c[i] - first[i]).abs()).sum::<f32>();
+    let second = best(&|c| (0.05 + vivid(c)) * distance(c));
+    // Dark colors would disappear on the dark panel.
+    [first, second].map(|c| {
+        let high = c[0].max(c[1]).max(c[2]).max(0.01);
+        c.map(|v| ((v * (0.92 / high).max(1.0) * 0.88 + 0.12).min(1.0) * 255.0) as u8)
+    })
 }
 
 fn pixels(image: &RgbaImage) -> Pixels {
@@ -528,5 +557,24 @@ mod tests {
         disk.clean(&[2], 0);
         assert!(disk.read(&track(2, "a"), 8).is_none());
         assert!(dir.path().join("notes").exists());
+    }
+
+    #[test]
+    fn colors_come_from_the_cover_and_are_bright() {
+        // Mostly grey, with some dark red and blue.
+        let cover = RgbaImage::from_fn(24, 24, |x, _| {
+            image::Rgba(if x < 4 {
+                [120, 10, 10, 255]
+            } else if x < 8 {
+                [10, 20, 110, 255]
+            } else {
+                [90, 90, 90, 255]
+            })
+        });
+        let [first, second] = colors(&cover);
+        assert!(first[0] > 200 && first[0] > first[2] + 80, "{first:?}");
+        assert!(second[2] > 200 && second[2] > second[0] + 80, "{second:?}");
+        let [grey, _] = colors(&RgbaImage::from_pixel(24, 24, image::Rgba([0, 0, 0, 255])));
+        assert!(grey[0] == grey[1] && grey[1] == grey[2]);
     }
 }

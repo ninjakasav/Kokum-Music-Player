@@ -53,6 +53,8 @@ export enum Page { home, favorites, artists, tracks, albums, genres, playlist, l
 
 export enum RepeatMode { off, all, one }
 
+export enum VisualizerMode { waves, bars, off }
+
 export global App {
     in-out property <Page> page: home;
     // The window has the mini player's size.
@@ -90,6 +92,14 @@ export global App {
     in property <image> backdrop;
     in property <bool> has-backdrop;
 
+    // Visualizer
+    in property <VisualizerMode> visualizer: off;
+    // Rises with every frame; 0 while there is nothing to draw.
+    in property <int> frame;
+    in property <[float]> levels;
+    in property <color> visual-top: #f472b6;
+    in property <color> visual-bottom: #7c6cff;
+
     // Sources
     in property <[SourceItem]> sources;
     in property <[ProviderItem]> providers;
@@ -115,6 +125,9 @@ export global App {
     callback toggle-shuffle();
     callback cycle-repeat();
     callback toggle-favorite();
+    callback cycle-visualizer();
+    // The path of a wave: 0 is at the back, 2 at the front.
+    pure callback wave(frame: int, layer: int, width: float, height: float) -> string;
 
     callback set-field(key: string, value: string);
     callback add-source(kind: string, name: string);

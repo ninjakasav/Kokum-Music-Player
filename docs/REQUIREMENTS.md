@@ -62,6 +62,7 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 | U3 | Tracks, albums, artists, genres, favorites, playlists and search, in virtualised lists. | done |
 | U4 | Library sources page: add, sync, remove, status. Not in the design file; follows its style. | done |
 | U5 | Backdrop from the current cover, blurred once per track rather than live. | done |
+| U6 | Visualizer behind the player: waves, bars or off, in the cover's colors and in time with the sound. Remembered. Costs nothing while paused or off. | done, tried on Linux; not on Windows yet (mpv can't be given the pipe there) |
 
 ## 4. Quality
 

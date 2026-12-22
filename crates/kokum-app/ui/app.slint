@@ -1,6 +1,6 @@
 import { App, Page, Theme } from "state.slint";
 import { Art, ChevronButton, IconButton, Label, MediaRow, NavItem, TextField, PillButton } from "widgets.slint";
-import { NowPlaying, TitleBar } from "player.slint";
+import { NowPlaying, TitleBar, Visualizer } from "player.slint";
 import { EmptyLibrary, HomePage, ListPage, SourcesPage } from "pages.slint";
 
 export { App, Theme }
@@ -236,6 +236,20 @@ export component MainWindow inherits Window {
         Rectangle {
             border-radius: frame.border-radius;
             background: Theme.panel;
+        }
+
+        // One for both players, so that it moves on while one turns into the other.
+        Rectangle {
+            x: frame.width - self.width;
+            width: root.mini-width + (340px - root.mini-width) * root.openness;
+            border-bottom-right-radius: frame.border-radius;
+            border-bottom-left-radius: frame.border-radius * (1 - root.openness);
+            clip: true;
+            Visualizer {
+                y: parent.height - self.height;
+                height: min(parent.height * 0.42, 420px);
+                strength: 0.55 + 0.45 * root.openness;
+            }
         }
 
         // Keeps its size and its place at the right edge, so that the button stays where it is.

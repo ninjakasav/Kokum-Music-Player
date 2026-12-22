@@ -77,8 +77,16 @@ CREATE TRIGGER tracks_update AFTER UPDATE OF title, artist, album, genre ON trac
     INSERT INTO tracks_fts (rowid, title, artist, album, genre)
     VALUES (new.id, new.title, new.artist, new.album, new.genre);
 END;
-PRAGMA user_version = 1;
 "#;
+
+/// Added in version 2.
+const PREFERENCES: &str = "
+CREATE TABLE preferences (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+PRAGMA user_version = 2;
+";
 
 const COLUMNS: &str = "t.id, t.source_id, t.remote_id, t.title, t.artist, t.album, t.genre, t.year, \
                        t.duration_ms, t.artwork_id, t.favorite, t.play_count";
@@ -114,11 +122,24 @@ impl Db {
         conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         match version {
-            0 => conn.execute_batch(&format!("BEGIN; {SCHEMA} COMMIT;"))?,
-            1 => {}
+            0 => conn.execute_batch(&format!("BEGIN; {SCHEMA} {PREFERENCES} COMMIT;"))?,
+            1 => conn.execute_batch(&format!("BEGIN; {PREFERENCES} COMMIT;"))?,
+            2 => {}
             _ => return Err(Error::Settings("The library was made by a newer version of Kokum".into())),
         }
         Ok(Self { conn })
+    }
+
+    // Preferences
+
+    pub fn preference(&self, key: &str) -> Result<Option<String>> {
+        let mut query = self.conn.prepare_cached("SELECT value FROM preferences WHERE key = ?")?;
+        Ok(query.query_row([key], |r| r.get(0)).optional()?)
+    }
+
+    pub fn set_preference(&self, key: &str, value: &str) -> Result<()> {
+        self.conn.execute("INSERT OR REPLACE INTO preferences (key, value) VALUES (?, ?)", [key, value])?;
+        Ok(())
     }
 
     // Sources

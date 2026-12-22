@@ -2890,6 +2890,7 @@ name = "kokum-player"
 version = "0.1.0"
 dependencies = [
  "kokum-core",
+ "libc",
  "libmpv2",
  "libmpv2-sys",
  "log",
