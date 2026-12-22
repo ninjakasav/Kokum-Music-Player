@@ -56,14 +56,15 @@ fn plays(count: u32) -> String {
 /// An item without artwork.
 pub fn track_item(track: &LibraryTrack) -> Item {
     let (top, bottom) = gradient(if track.album.is_empty() { &track.title } else { &track.album });
-    let tags = [track.year.map(|y| y.to_string()), Some(time(track.duration_ms)), Some(track.genre.clone())];
+    let length = if track.is_radio() { "Live".into() } else { time(track.duration_ms) };
+    let tags = [track.year.map(|y| y.to_string()), Some(length.clone()), Some(track.genre.clone())];
     let tags: Vec<SharedString> =
         tags.into_iter().flatten().filter(|t| !t.is_empty()).map(Into::into).collect();
     Item {
         id: track.id as i32,
         title: (&track.title).into(),
         subtitle: (&track.artist).into(),
-        detail: time(track.duration_ms).into(),
+        detail: length.into(),
         tags: ModelRc::new(VecModel::from(tags)),
         top,
         bottom,

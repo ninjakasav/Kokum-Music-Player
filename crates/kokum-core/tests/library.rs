@@ -112,6 +112,7 @@ fn an_unmounted_network_share_keeps_its_tracks() {
 struct Request {
     line: String,
     authorization: String,
+    host: String,
     body: String,
 }
 
@@ -146,6 +147,7 @@ fn serve(
                 reader.read_exact(&mut body).unwrap();
                 let request = Request {
                     line: line.trim_end_matches(" HTTP/1.1\r\n").into(),
+                    host: headers.remove("host").unwrap_or_default(),
                     authorization: headers.remove("authorization").unwrap_or_default(),
                     body: String::from_utf8(body).unwrap(),
                 };
@@ -515,10 +517,88 @@ fn preferences_are_kept_and_older_libraries_get_them() {
 
     // As version 1 left it.
     let old = rusqlite::Connection::open(&path).unwrap();
-    old.execute_batch("DROP TABLE preferences; PRAGMA user_version = 1;").unwrap();
+    old.execute_batch("DROP TABLE preferences; DROP TABLE stations; PRAGMA user_version = 1;").unwrap();
     old.execute("INSERT INTO sources (kind, name, settings) VALUES ('folder', 'Music', '{}')", []).unwrap();
     drop(old);
     let db = Db::open(&path).unwrap();
     assert_eq!(db.preference("visualizer").unwrap(), None);
     assert_eq!(db.sources().unwrap()[0].name, "Music");
+    db.set_preference("visualizer", "bars").unwrap();
+    drop(db);
+
+    // As version 2 left it.
+    let old = rusqlite::Connection::open(&path).unwrap();
+    old.execute_batch("DROP TABLE stations; PRAGMA user_version = 2;").unwrap();
+    drop(old);
+    let db = Db::open(&path).unwrap();
+    assert_eq!(db.preference("visualizer").unwrap().as_deref(), Some("bars"));
+    db.add_station("A", "http://a.test/").unwrap();
+}
+
+#[test]
+fn radio_stations() {
+    let (url, _) = serve(|r| match r.line.split(' ').nth(1).unwrap() {
+        "/live" => (200, "audio/mpeg", "sound".into()),
+        "/named" => (200, "audio/mpeg\r\nicy-name: Coast FM", "sound".into()),
+        "/hls.m3u8" => (200, "application/vnd.apple.mpegurl", "#EXTM3U\n#EXT-X-VERSION:3\n1.ts".into()),
+        "/tune.pls" => (200, "audio/x-scpls", format!("[playlist]\nFile1=http://{}/named\n", r.host)),
+        "/tune" => (200, "audio/x-mpegurl", format!("#EXTM3U\nhttp://{}/live\n", r.host)),
+        "/loop.m3u" => (200, "audio/x-mpegurl", format!("http://{}/loop.m3u\n", r.host)),
+        "/empty.m3u" => (200, "audio/x-mpegurl", "#EXTM3U\n".into()),
+        "/page" => (200, "text/html; charset=utf-8", "<html>".into()),
+        _ => (404, "text/plain", String::new()),
+    });
+    let (library, _) = library();
+    for bad in ["/page", "/loop.m3u", "/empty.m3u", "/gone"] {
+        assert!(library.add_station("X", &format!("{url}{bad}")).is_err(), "{bad}");
+    }
+    assert!(library.db().stations().unwrap().is_empty());
+
+    library.add_station(" My radio ", &format!("{url}/live")).unwrap();
+    library.add_station("", &format!("{url}/tune.pls")).unwrap();
+    let hls = library.add_station("HLS", &format!("{url}/hls.m3u8")).unwrap();
+    // This leads to the first one, which is there already.
+    assert!(library.add_station("Again", &format!("{url}/tune")).is_err());
+
+    let stations = library.db().stations().unwrap();
+    let names: Vec<_> = stations.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["Coast FM", "HLS", "My radio"]);
+    // A playlist file is kept, and followed each time.
+    assert!(stations[0].url.ends_with("/tune.pls"));
+    let locations: Vec<_> =
+        stations.iter().map(|s| library.stream(&s.track()).unwrap().location.replace(&url, "")).collect();
+    assert_eq!(locations, ["/named", "/hls.m3u8", "/live"]);
+
+    library.db().remove_station(hls).unwrap();
+    assert_eq!(library.db().stations().unwrap().len(), 2);
+}
+
+#[test]
+fn recent_albums_come_newest_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let (library, _) = library();
+    write_wav(&dir.path().join("a.wav"), "One", "Ann");
+    let id =
+        library.add_source("local-folder", "", &settings(&[("path", dir.path().to_str().unwrap())])).unwrap();
+    sync(&library, id).unwrap();
+    let mut db = library.db();
+    let track = |n: i64, album: &str, added_at| {
+        ScanItem::Track(Box::new(Track {
+            remote_id: n.to_string(),
+            title: format!("T{n}"),
+            album: album.into(),
+            added_at,
+            ..Track::default()
+        }))
+    };
+    let items = [track(1, "Old", 5), track(2, "New", 1), track(3, "New", 9), track(4, "Older", 2)];
+    let scan = db.begin_scan(id).unwrap();
+    db.store(id, scan, &items).unwrap();
+    db.remove_unseen(id, scan).unwrap();
+    let albums = db.recent_albums(2).unwrap();
+    let names: Vec<_> =
+        albums.iter().map(|a| (a.name.as_str(), a.sample.title.as_str(), a.track_count)).collect();
+    assert_eq!(names, [("New", "T3", 2), ("Old", "T1", 1)]);
+    let all: Vec<_> = db.groups(GroupBy::Album).unwrap().into_iter().map(|a| a.name).collect();
+    assert_eq!(all, ["New", "Old", "Older"]);
 }

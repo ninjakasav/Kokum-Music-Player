@@ -12,20 +12,23 @@ use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant};
 
 use kokum_core::{
-    Error, FieldKind, GroupBy, Library, LibraryTrack, PlaybackReport, Result, Settings, TrackQuery,
+    Error, FieldKind, Group, GroupBy, Library, LibraryTrack, PlaybackReport, Result, Settings, Station,
+    TrackQuery, radio,
 };
 use kokum_player::{BANDS, Event, Levels, Options, Player, Repeat};
 use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, Image, LogicalSize, Model, ModelRc, SharedString, VecModel};
 
-use crate::VisualizerMode;
 use crate::art::{self, Artwork};
 use crate::media::Media;
 use crate::model::{ItemModel, Rows, count, time, track_item};
 use crate::place::{self, Anchor};
 use crate::pointer::Pointer;
 use crate::visual::{self, Visual};
-use crate::{App, FieldItem, Item, MainWindow, Page, ProviderItem, RepeatMode, Section, SourceItem};
+use crate::{
+    App, FieldItem, Item, MainWindow, Page, ProviderItem, RepeatMode, Section, SourceItem, ViewMode,
+    VisualizerMode,
+};
 
 /// Tracks a Home section queues when one of them is played; four are shown.
 const SECTION: u32 = 50;
@@ -33,8 +36,13 @@ const SECTION: u32 = 50;
 const PLAYED_MS: u64 = 4 * 60 * 1000;
 /// How often the servers' favorites are fetched.
 const FAVORITES_EVERY: Duration = Duration::from_secs(60);
-/// The preference's name.
+/// The preferences' names.
 const VISUALIZER: &str = "visualizer";
+const OPEN_LISTS: &str = "open-lists";
+const TRACKS_VIEW: &str = "tracks-view";
+const GROUPS_VIEW: &str = "groups-view";
+/// Albums in the sidebar.
+const RECENT_ALBUMS: u32 = 12;
 const MINI: LogicalSize = LogicalSize::new(359.0, 513.0);
 /// Each takes 8 ms.
 const RESIZE_TRIES: u32 = 90;
@@ -79,6 +87,10 @@ pub struct Controller {
     jobs: Sender<Job>,
     sections: RefCell<Vec<HomeSection>>,
     list: RefCell<Rc<ItemModel>>,
+    /// The Home section that fills the page.
+    expanded: RefCell<Rc<ItemModel>>,
+    recent_albums: RefCell<Rc<ItemModel>>,
+    stations: RefCell<Vec<Station>>,
     queue: RefCell<Vec<LibraryTrack>>,
     listening: RefCell<Listening>,
     form: RefCell<Settings>,
@@ -139,6 +151,9 @@ pub fn start(
         ui: ui.as_weak(),
         player,
         list: RefCell::new(ItemModel::new(Rows::Tracks(Vec::new()), &artwork)),
+        expanded: RefCell::new(ItemModel::new(Rows::Tracks(Vec::new()), &artwork)),
+        recent_albums: RefCell::new(ItemModel::new(Rows::Groups(Vec::new()), &artwork)),
+        stations: RefCell::default(),
         artwork,
         // The demo shouldn't take over the media keys.
         media: RefCell::new(if silent { None } else { Media::new() }),
@@ -169,6 +184,8 @@ pub fn start(
     controller.show_providers();
     controller.player.set_volume(ui.global::<App>().get_volume());
     controller.start_visualizer(ui);
+    controller.restore_layout();
+    controller.refresh_stations();
     controller.navigate(Page::Home);
     controller.library_changed();
     for source in controller.library.db().sources()? {
@@ -218,6 +235,12 @@ impl Controller {
         on!(on_search, |c, text| c.search(&text));
         on!(on_play, |c, section, index| c.play(section, index as usize));
         on!(on_save_queue, |c, name| c.save_queue(&name));
+        on!(on_expand, |c, title| c.expand(&title));
+        on!(on_save_layout, |c| c.save_layout());
+        on!(on_open_recent_album, |c, row| c.open_recent_album(row as usize));
+        on!(on_play_station, |c, row| c.play_station(row as usize));
+        on!(on_add_station, |c, name, url| c.add_station(name.into(), url.into()));
+        on!(on_remove_station, |c, id| c.remove_station(-i64::from(id)));
         on!(on_toggle, |c| c.player.toggle());
         on!(on_next, |c| c.player.next());
         on!(on_previous, |c| c.player.previous());
@@ -373,15 +396,31 @@ impl Controller {
     fn open_group(&self, row: usize) {
         let list = self.list.borrow().clone();
         let Some(group) = list.group(row) else { return };
-        let page = self.ui.upgrade().map(|ui| ui.global::<App>().get_page());
-        let name = group.name.clone();
-        let query = match page {
-            Some(Page::Albums) => TrackQuery::Album { name, artist: group.artist.clone() },
-            Some(Page::Artists) => TrackQuery::Artist(name),
-            _ => TrackQuery::Genre(name),
-        };
-        self.with_app(|app| app.set_page(Page::List));
-        self.show_tracks(&group.name, query);
+        match self.ui.upgrade().map(|ui| ui.global::<App>().get_page()) {
+            Some(Page::Albums) => self.show_album(group),
+            Some(Page::Artists) => self.show_page(&group.name, TrackQuery::Artist(group.name.clone())),
+            _ => self.show_page(&group.name, TrackQuery::Genre(group.name.clone())),
+        }
+    }
+
+    fn open_recent_album(&self, row: usize) {
+        let album = self.recent_albums.borrow().group(row);
+        if let Some(album) = album {
+            self.show_album(album);
+        }
+    }
+
+    fn show_album(&self, album: Group) {
+        self.show_page(&album.name.clone(), TrackQuery::Album { name: album.name, artist: album.artist });
+    }
+
+    /// Tracks that aren't one of the sidebar's pages.
+    fn show_page(&self, title: &str, query: TrackQuery) {
+        self.with_app(|app| {
+            app.set_page(Page::List);
+            app.set_playlist(-1);
+        });
+        self.show_tracks(title, query);
     }
 
     fn see_all(&self, section: usize) {
@@ -389,8 +428,7 @@ impl Controller {
         else {
             return;
         };
-        self.with_app(|app| app.set_page(Page::List));
-        self.show_tracks(title, query);
+        self.show_page(title, query);
     }
 
     fn search(&self, text: &str) {
@@ -406,7 +444,7 @@ impl Controller {
 
     /// `all` also draws new random tracks.
     fn refresh_home(&self, all: bool) {
-        let current = self.listening.borrow().track.as_ref().map(|t| t.id);
+        let current = self.listening.borrow().track.as_ref().filter(|t| !t.is_radio()).map(|t| t.id);
         let mut wanted = vec![
             ("Recently Played", TrackQuery::RecentlyPlayed),
             ("Most Played", TrackQuery::MostPlayed),
@@ -458,7 +496,46 @@ impl Controller {
                 app.set_sections(ModelRc::new(VecModel::from(items)));
             });
             *c.sections.borrow_mut() = sections;
+            c.refresh_expanded();
         });
+    }
+
+    pub fn expand(&self, title: &str) {
+        self.with_app(|app| app.set_expanded(title.into()));
+        self.refresh_expanded();
+    }
+
+    /// Follows the section's changes. As long as it has the same tracks, its scroll position stays.
+    fn refresh_expanded(&self) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let app = ui.global::<App>();
+        let title = app.get_expanded();
+        if title.is_empty() || title == app.get_queue_title() {
+            return;
+        }
+        let Some(tracks) =
+            self.sections.borrow().iter().find(|s| s.title == title.as_str()).map(|s| s.model.tracks())
+        else {
+            return app.set_expanded("".into());
+        };
+        let ids = |tracks: &[LibraryTrack]| tracks.iter().map(|t| t.id).collect::<Vec<_>>();
+        if ids(&self.expanded.borrow().tracks()) == ids(&tracks) {
+            crate::model::tracks_changed(&tracks);
+        } else {
+            *self.expanded.borrow_mut() = ItemModel::new(Rows::Tracks(tracks), &self.artwork);
+        }
+        app.set_expanded_items(self.expanded.borrow().clone().into());
+    }
+
+    fn refresh_recent_albums(&self) {
+        self.query(
+            |library| library.db().recent_albums(RECENT_ALBUMS),
+            |c, albums| {
+                let model = ItemModel::new(Rows::Groups(albums), &c.artwork);
+                c.with_app(|app| app.set_recent_albums(model.clone().into()));
+                *c.recent_albums.borrow_mut() = model;
+            },
+        );
     }
 
     fn refresh_playlists(&self) {
@@ -481,6 +558,7 @@ impl Controller {
     fn library_changed(&self) {
         self.refresh_sources();
         self.refresh_playlists();
+        self.refresh_recent_albums();
         let Some(page) = self.ui.upgrade().map(|ui| ui.global::<App>().get_page()) else { return };
         match page {
             Page::Home => self.refresh_home(false),
@@ -497,6 +575,7 @@ impl Controller {
         let tracks = match section {
             -1 => return self.player.jump(index),
             -2 => self.list.borrow().tracks(),
+            -3 => self.expanded.borrow().tracks(),
             _ => match self.sections.borrow().get(section as usize) {
                 Some(section) => section.model.tracks(),
                 None => return,
@@ -509,7 +588,7 @@ impl Controller {
 
     fn save_queue(&self, name: &str) {
         let name = name.trim().to_owned();
-        let tracks: Vec<i64> = self.queue.borrow().iter().map(|t| t.id).collect();
+        let tracks: Vec<i64> = self.queue.borrow().iter().filter(|t| !t.is_radio()).map(|t| t.id).collect();
         if !name.is_empty() && !tracks.is_empty() {
             self.query(
                 move |library| library.db().create_playlist(&name, &tracks),
@@ -536,6 +615,113 @@ impl Controller {
             app.set_repeat(mode);
             self.player.set_repeat(repeat);
         });
+    }
+
+    // Radio
+
+    fn refresh_stations(&self) {
+        self.query(
+            |library| library.db().stations(),
+            |c, stations| {
+                let item = |s: &Station| Item {
+                    subtitle: radio::host(&s.url).unwrap_or_default().into(),
+                    ..track_item(&s.track())
+                };
+                let items: Vec<_> = stations.iter().map(item).collect();
+                c.with_app(|app| app.set_stations(ModelRc::new(VecModel::from(items))));
+                *c.stations.borrow_mut() = stations;
+            },
+        );
+    }
+
+    /// The others go into the queue, so that "next" changes the station.
+    fn play_station(&self, index: usize) {
+        let tracks: Vec<_> = self.stations.borrow().iter().map(Station::track).collect();
+        if index < tracks.len() {
+            self.player.play(tracks, index);
+        }
+    }
+
+    fn add_station(&self, name: String, url: String) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let app = ui.global::<App>();
+        if app.get_adding_station() {
+            return;
+        }
+        app.set_adding_station(true);
+        app.set_station_error("".into());
+        self.spawn(
+            move |library| library.add_station(&name, &url),
+            |c, result| {
+                c.with_app(|app| {
+                    app.set_adding_station(false);
+                    match &result {
+                        Ok(_) => {
+                            app.set_station_form(false);
+                            app.set_station_name("".into());
+                            app.set_station_url("".into());
+                        }
+                        Err(e) => app.set_station_error(sentence(e).into()),
+                    }
+                });
+                c.refresh_stations();
+            },
+        );
+    }
+
+    fn remove_station(&self, id: i64) {
+        self.query(move |library| library.db().remove_station(id), |c, ()| c.refresh_stations());
+    }
+
+    // Layout
+
+    fn restore_layout(&self) {
+        let db = self.library.db();
+        let saved = |key| {
+            db.preference(key).unwrap_or_else(|e| {
+                log::warn!("{e}");
+                None
+            })
+        };
+        self.with_app(|app| {
+            if let Some(open) = saved(OPEN_LISTS) {
+                let open: Vec<_> = open.split(' ').collect();
+                app.set_playlists_open(open.contains(&"playlists"));
+                app.set_stations_open(open.contains(&"stations"));
+                app.set_albums_open(open.contains(&"albums"));
+            }
+            app.set_tracks_view(view(saved(TRACKS_VIEW).as_deref()));
+            app.set_groups_view(view(saved(GROUPS_VIEW).as_deref()));
+        });
+    }
+
+    pub fn show_views(&self, view: ViewMode) {
+        self.with_app(|app| {
+            app.set_tracks_view(view);
+            app.set_groups_view(view);
+        });
+    }
+
+    fn save_layout(&self) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let app = ui.global::<App>();
+        let lists = [
+            (app.get_playlists_open(), "playlists"),
+            (app.get_stations_open(), "stations"),
+            (app.get_albums_open(), "albums"),
+        ];
+        let open: Vec<_> = lists.into_iter().filter(|(open, _)| *open).map(|(_, name)| name).collect();
+        let open = open.join(" ");
+        let (tracks, groups) = (view_name(app.get_tracks_view()), view_name(app.get_groups_view()));
+        self.query(
+            move |library| {
+                let db = library.db();
+                db.set_preference(OPEN_LISTS, &open)?;
+                db.set_preference(TRACKS_VIEW, tracks)?;
+                db.set_preference(GROUPS_VIEW, groups)
+            },
+            |_, ()| {},
+        );
     }
 
     // Visualizer
@@ -598,7 +784,7 @@ impl Controller {
     }
 
     fn toggle_favorite(&self) {
-        let Some(track) = self.listening.borrow().track.clone() else { return };
+        let Some(track) = self.listening.borrow().track.clone().filter(|t| !t.is_radio()) else { return };
         let favorite = !track.favorite;
         self.show_favorite(track.id, favorite);
         let id = track.id;
@@ -701,6 +887,10 @@ impl Controller {
                 self.with_app(|app| app.set_playing(false));
                 self.update_media(None);
             }
+            Event::StreamTitle(title) => self.stream_title(&title),
+            Event::Failed { track, reason } if track.is_radio() => {
+                self.message(&format!("Couldn\u{2019}t play \u{201c}{}\u{201d}: {reason}", track.title));
+            }
             Event::Failed { track, reason } => {
                 self.message(&format!("Skipped \u{201c}{}\u{201d}: {reason}", track.title));
             }
@@ -711,6 +901,7 @@ impl Controller {
         *self.listening.borrow_mut() = Listening::default();
         self.with_app(|app| {
             app.set_has_track(false);
+            app.set_live(false);
             app.set_has_backdrop(false);
             app.set_now(Item::default());
             app.set_position_ms(0.0);
@@ -718,6 +909,22 @@ impl Controller {
             app.set_position_text(time(0).into());
             app.set_duration_text(time(0).into());
         });
+    }
+
+    /// The station stays in the title, and its song takes the artist's place.
+    fn stream_title(&self, song: &str) {
+        let Some(station) = self.listening.borrow().track.clone().filter(LibraryTrack::is_radio) else {
+            return;
+        };
+        let song = if song.trim().is_empty() { &station.artist } else { song.trim() };
+        self.with_app(|app| {
+            let mut now = app.get_now();
+            now.subtitle = song.into();
+            app.set_now(now);
+        });
+        if let Some(media) = &mut *self.media.borrow_mut() {
+            media.track(&LibraryTrack { artist: song.into(), ..station });
+        }
     }
 
     fn update_media(&self, playing: Option<bool>) {
@@ -736,6 +943,7 @@ impl Controller {
                 item.has_art = true;
             }
             app.set_now(item);
+            app.set_live(track.is_radio());
             app.set_has_track(true);
             app.set_playing(true);
         });
@@ -787,7 +995,7 @@ impl Controller {
             app.set_position_ms(ms as f32);
             app.set_duration_ms(duration_ms as f32);
             app.set_position_text(time(ms).into());
-            app.set_duration_text(time(duration_ms).into());
+            app.set_duration_text(if app.get_live() { "Live".into() } else { time(duration_ms).into() });
         });
         let mut listening = self.listening.borrow_mut();
         // Seeking isn't listening: only small steps forward count.
@@ -806,6 +1014,9 @@ impl Controller {
     }
 
     fn report(&self, track: LibraryTrack, report: PlaybackReport) {
+        if track.is_radio() {
+            return;
+        }
         let id = track.id;
         self.spawn(
             move |library| library.report_playback(&track, report),
@@ -1063,6 +1274,22 @@ impl Controller {
         slint::Timer::single_shot(Duration::from_millis(8), move || {
             post(move |c| c.when_resized(mini, size, tries - 1));
         });
+    }
+}
+
+fn view(name: Option<&str>) -> ViewMode {
+    match name {
+        Some("compact") => ViewMode::Compact,
+        Some("grid") => ViewMode::Grid,
+        _ => ViewMode::List,
+    }
+}
+
+fn view_name(view: ViewMode) -> &'static str {
+    match view {
+        ViewMode::List => "list",
+        ViewMode::Compact => "compact",
+        ViewMode::Grid => "grid",
     }
 }
 

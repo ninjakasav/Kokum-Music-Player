@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::db::{Db, Source};
 use crate::provider::*;
 use crate::secrets::SecretStore;
-use crate::{Error, LibraryTrack, Result};
+use crate::{Error, LibraryTrack, Result, radio};
 
 /// Tracks written per transaction.
 const BATCH: usize = 200;
@@ -167,7 +167,19 @@ impl Library {
         Ok(SyncReport { found, removed, complete })
     }
 
+    /// Saves an internet radio station once something plays at its address. Without a name it gets
+    /// the one it gives itself.
+    pub fn add_station(&self, name: &str, url: &str) -> Result<i64> {
+        let found = radio::find(url)?;
+        let own = found.name.as_deref().or(radio::host(&found.url)).unwrap_or_default();
+        let name = if name.trim().is_empty() { own } else { name.trim() };
+        self.db().add_station(name, &found.url)
+    }
+
     pub fn stream(&self, track: &LibraryTrack) -> Result<StreamSource> {
+        if track.is_radio() {
+            return Ok(StreamSource { location: radio::stream(&track.remote_id)?, headers: Vec::new() });
+        }
         self.provider(track.source_id)?.stream(&track.remote_id)
     }
 

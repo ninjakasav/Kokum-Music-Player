@@ -6,8 +6,8 @@ use std::sync::Arc;
 use image::{ImageFormat, Rgb, RgbImage};
 use kokum_core::*;
 
-use crate::Page;
 use crate::controller::post;
+use crate::{Page, ViewMode};
 
 /// Title, artist, seconds, genre, year and cover colours.
 type Sample = (&'static str, &'static str, u64, &'static str, i32, u32, u32);
@@ -144,6 +144,10 @@ pub fn fill(library: &Library) -> Result<()> {
         }
         db.set_favorite(track.id, i % 3 == 1)?;
     }
+    for name in ["Coast FM", "Night Signal", "Radio Fjord"] {
+        let host = name.to_lowercase().replace(' ', "-");
+        db.add_station(name, &format!("https://{host}.example/live"))?;
+    }
     Ok(())
 }
 
@@ -162,6 +166,21 @@ pub fn present(page: Option<&str>) {
             "playlist" => c.open_playlist(1),
             "favorites" => c.navigate(Page::Favorites),
             "sources" => c.navigate(Page::Sources),
+            "queue" => c.expand("Now Playing Queue"),
+            "grid" => {
+                c.show_views(ViewMode::Grid);
+                c.navigate(Page::Albums);
+            }
+            "compact" => {
+                c.show_views(ViewMode::Compact);
+                c.navigate(Page::Tracks);
+            }
+            "expanded" => {
+                c.show_views(ViewMode::Grid);
+                // Once Home has its sections.
+                let expand = || post(|c| c.expand("Random Tracks"));
+                slint::Timer::single_shot(std::time::Duration::from_millis(500), expand);
+            }
             "mini" => c.set_mini(true),
             "bars" => c.cycle_visualizer(),
             "mini-bars" => {

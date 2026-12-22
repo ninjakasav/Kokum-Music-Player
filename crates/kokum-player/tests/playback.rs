@@ -1,10 +1,12 @@
 //! Plays real files through libmpv, without a sound device.
 
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
-use kokum_core::{LibraryTrack, StreamSource};
+use kokum_core::{LibraryTrack, Station, StreamSource};
 use kokum_player::{Event, Options, Player, Repeat};
 
 fn track(dir: &Path, id: i64, ms: u64) -> LibraryTrack {
@@ -214,4 +216,75 @@ fn levels_match_what_is_heard() {
         assert_eq!(band, 8);
         assert!(quiet > 15, "{quiet}");
     }
+}
+
+/// A Shoutcast-like server that announces a song, then breaks off after `seconds`.
+fn station(seconds: usize) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/live", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            std::thread::spawn(move || {
+                let mut stream = stream.unwrap();
+                let mut request = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                while request.read_line(&mut line).unwrap_or(0) > 2 {
+                    line.clear();
+                }
+                // Silence as raw samples, with a title after every `EVERY` bytes.
+                const EVERY: usize = 8820;
+                let head = format!(
+                    "HTTP/1.0 200 OK\r\nContent-Type: audio/L16;rate=44100;channels=1\r\nicy-metaint: {EVERY}\r\n\r\n"
+                );
+                let _ = stream.write_all(head.as_bytes());
+                for i in 0..seconds * 10 {
+                    let song = if i < 10 { "Maren - Tide" } else { "KODA - Rain" };
+                    let mut title = format!("StreamTitle='{song}';").into_bytes();
+                    title.resize(title.len().next_multiple_of(16), 0);
+                    let mut chunk = vec![0; EVERY];
+                    chunk.push((title.len() / 16) as u8);
+                    chunk.extend(title);
+                    if stream.write_all(&chunk).is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    url
+}
+
+#[test]
+fn radio_stations_announce_songs_and_never_turn_into_another() {
+    let station = |id, url: String| Station { id, name: format!("Station {id}"), url }.track();
+    let (player, events) = player();
+    player.play(vec![station(1, self::station(3)), station(2, self::station(60))], 0);
+    let mut titles = Vec::new();
+    let seen = until(&events, |e| {
+        if let Event::StreamTitle(title) = e {
+            titles.push(title.clone());
+        }
+        *e == Event::Stopped
+    });
+    // It ended by itself, without going on to the second one.
+    assert_eq!(started(&seen), [-1]);
+    assert_eq!(titles.last().map(String::as_str), Some("KODA - Rain"), "{titles:?}");
+    assert!(seen.iter().all(|e| !matches!(e, Event::Position { duration_ms: 1.., .. })));
+
+    // Play tunes in again; next and previous change the station.
+    player.toggle();
+    assert_eq!(started(&until(&events, |e| matches!(e, Event::Started(_)))), [-1]);
+    player.next();
+    assert_eq!(started(&until(&events, |e| matches!(e, Event::Started(_)))), [-2]);
+    until(&events, |e| matches!(e, Event::Position { ms: 1.., .. }));
+    player.seek_by(10_000);
+    player.previous();
+    assert_eq!(started(&until(&events, |e| matches!(e, Event::Started(_)))), [-1]);
+
+    // One that isn't there is reported, not skipped.
+    let gone = Station { id: 3, name: "Gone".into(), url: "unresolvable".into() }.track();
+    player.play(vec![gone, station(4, self::station(60))], 0);
+    let seen = until(&events, |e| *e == Event::Stopped);
+    assert!(seen.iter().any(|e| matches!(e, Event::Failed { track, .. } if track.id == -3)));
+    assert!(!started(&seen).contains(&-4));
 }

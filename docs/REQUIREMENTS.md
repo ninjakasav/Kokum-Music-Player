@@ -52,6 +52,7 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 | P5 | A track that fails is skipped; a queue where everything fails stops. | done |
 | P6 | Media keys and system media controls. | partial: Linux and macOS; Windows needs the window handle |
 | P7 | Output device selection. | todo |
+| P8 | Internet radio: stations are added by address (a stream, HLS, or an M3U/PLS file). They play live, without seeking, show the song they announce, and never count as plays. | done; tried with a local test station |
 
 ## 3. Interface
 
@@ -63,6 +64,9 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 | U4 | Library sources page: add, sync, remove, status. Not in the design file; follows its style. | done |
 | U5 | Backdrop from the current cover, blurred once per track rather than live. | done |
 | U6 | Visualizer behind the player: waves, bars or off, in the cover's colors and in time with the sound. Remembered. Costs nothing while paused or off. | done, tried on Linux; not on Windows yet (mpv can't be given the pipe there) |
+| U7 | Lists show as a list, a compact list or a grid; remembered separately for tracks and for albums, artists and genres. | done |
+| U8 | Every Home section, the queue included, expands to fill the page. | done |
+| U9 | Collapsible sidebar lists: playlists, radio stations and recent albums. Remembered. | done |
 
 ## 4. Quality
 

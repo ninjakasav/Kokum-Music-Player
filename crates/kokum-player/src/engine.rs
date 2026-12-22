@@ -16,7 +16,11 @@ const LEVELS_TICK: Duration = Duration::from_millis(33);
 /// "Previous" restarts the track after this long.
 const RESTART_MS: u64 = 3000;
 /// Tracks reported as upcoming.
-const UPCOMING: usize = 20;
+const UPCOMING: usize = 1000;
+/// Radio stations announce their songs in this property.
+const STREAM_TITLE: &str = "metadata/by-key/icy-title";
+/// Keeps a live stream going through short network failures. `%n%` quotes the next n bytes.
+const LIVE_OPTIONS: &str = "stream-lavf-o=%54%reconnect=1,reconnect_streamed=1,reconnect_delay_max=5";
 
 pub struct Engine {
     mpv: Mpv,
@@ -32,6 +36,8 @@ pub struct Engine {
     /// Where to go once it is.
     pending_seek: Option<u64>,
     paused: bool,
+    /// The last one reported.
+    stream_title: String,
     /// Set while levels are wanted.
     meter: Option<Meter>,
     /// Tracks that failed in a row.
@@ -70,6 +76,7 @@ impl Engine {
             Ok(())
         })?;
         mpv.observe_property("idle-active", Format::Flag, 0)?;
+        mpv.observe_property(STREAM_TITLE, Format::String, 0)?;
         mpv.set_wakeup_callback(move || {
             let _ = wake.send(Command::Wake);
         });
@@ -82,6 +89,7 @@ impl Engine {
             loaded: false,
             pending_seek: None,
             paused: false,
+            stream_title: String::new(),
             meter: None,
             failures: 0,
             resolve,
@@ -143,7 +151,7 @@ impl Engine {
                 None => self.stop(),
             },
             Command::Previous => {
-                if self.position_ms() > RESTART_MS {
+                if self.position_ms() > RESTART_MS && !self.live() {
                     self.seek(0);
                 } else if self.queue.len() > 0 {
                     self.start(self.queue.preceding());
@@ -203,8 +211,9 @@ impl Engine {
         self.preloaded = None;
         self.pending_seek = None;
         while let Some(track) = self.queue.current().cloned() {
-            let result = (self.resolve)(&track)
-                .and_then(|source| self.load(&source, "replace").map_err(|e| e.to_string()));
+            let result = (self.resolve)(&track).and_then(|source| {
+                self.load(&source, "replace", track.is_radio()).map_err(|e| e.to_string())
+            });
             match result {
                 Ok(entry) => {
                     self.entry = Some(entry);
@@ -213,7 +222,12 @@ impl Engine {
                 }
                 Err(reason) => {
                     self.failures += 1;
+                    let live = track.is_radio();
                     (self.on_event)(Event::Failed { track, reason });
+                    if live {
+                        // Another station is no replacement.
+                        break;
+                    }
                     match self.queue.following() {
                         Some(next) if self.failures < self.queue.len() => self.queue.move_to(next),
                         _ => break,
@@ -225,8 +239,10 @@ impl Engine {
     }
 
     /// Returns the id mpv gave the file in its playlist.
-    fn load(&self, source: &StreamSource, mode: &str) -> Result<i64, libmpv2::Error> {
-        if source.headers.is_empty() {
+    fn load(&self, source: &StreamSource, mode: &str, live: bool) -> Result<i64, libmpv2::Error> {
+        if live {
+            self.mpv.command("loadfile", &[&source.location, mode, "-1", LIVE_OPTIONS])?;
+        } else if source.headers.is_empty() {
             self.mpv.command("loadfile", &[&source.location, mode])?;
         } else {
             let headers: Vec<_> = source.headers.iter().map(|(k, v)| format!("{k}: {v}")).collect();
@@ -246,13 +262,17 @@ impl Engine {
         }
         self.preloaded = None;
         self.try_mpv("playlist-clear", self.mpv.command("playlist-clear", &[]));
+        if self.live() {
+            // A station that breaks off must not turn into the next one.
+            return;
+        }
         let mut next = self.queue.after_end();
         // Look past tracks that can't be resolved, at most once around.
         for _ in 0..self.queue.len() {
             let Some(position) = next else { return };
             let Some(track) = self.queue.at(position).cloned() else { return };
             let result = (self.resolve)(&track)
-                .and_then(|source| self.load(&source, "append").map_err(|e| e.to_string()));
+                .and_then(|source| self.load(&source, "append", false).map_err(|e| e.to_string()));
             match result {
                 Ok(entry) => {
                     self.preloaded = Some((entry, position));
@@ -279,7 +299,7 @@ impl Engine {
     }
 
     fn seek(&mut self, ms: u64) {
-        if self.entry.is_some() {
+        if self.entry.is_some() && !self.live() {
             if !self.loaded {
                 self.pending_seek = Some(ms);
                 return;
@@ -314,7 +334,10 @@ impl Engine {
                         self.stop();
                     }
                 }
-                MpvEvent::Property => self.idle_changed(),
+                MpvEvent::Property => {
+                    self.report_stream_title();
+                    self.idle_changed();
+                }
                 // From a file that has been replaced since.
                 MpvEvent::Loaded | MpvEvent::Failed { .. } => {}
             }
@@ -332,6 +355,7 @@ impl Engine {
         }
         self.started = true;
         self.loaded = false;
+        self.stream_title.clear();
         if let Some(track) = self.queue.current().cloned() {
             let duration_ms = track.duration_ms;
             (self.on_event)(Event::Started(track));
@@ -355,6 +379,23 @@ impl Engine {
                 (self.on_event)(Event::Stopped);
             }
         }
+    }
+
+    fn report_stream_title(&mut self) {
+        if !self.started || !self.live() {
+            return;
+        }
+        if let Ok(title) = self.mpv.get_property::<String>(STREAM_TITLE)
+            && title != self.stream_title
+        {
+            self.stream_title.clone_from(&title);
+            (self.on_event)(Event::StreamTitle(title));
+        }
+    }
+
+    /// The current track is a radio station.
+    fn live(&self) -> bool {
+        self.queue.current().is_some_and(|t| t.is_radio())
     }
 
     fn report_queue(&mut self) {
@@ -395,7 +436,7 @@ impl Engine {
     /// The index's value when it has one: for transcoded streams mpv can only guess.
     fn duration_ms(&self) -> u64 {
         match self.queue.current() {
-            Some(track) if track.duration_ms > 0 => track.duration_ms,
+            Some(track) if track.duration_ms > 0 || track.is_radio() => track.duration_ms,
             _ => (self.mpv.get_property::<f64>("duration").unwrap_or(0.0).max(0.0) * 1000.0) as u64,
         }
     }

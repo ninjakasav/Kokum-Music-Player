@@ -2,7 +2,7 @@
 //! [`LibraryProvider`](crate::LibraryProvider) and list its descriptor here.
 
 mod folder;
-mod http;
+pub(crate) mod http;
 mod jellyfin;
 mod names;
 mod subsonic;

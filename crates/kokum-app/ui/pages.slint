@@ -1,6 +1,8 @@
 import { ListView } from "std-widgets.slint";
-import { App, Item, Page, ProviderItem, Theme } from "state.slint";
-import { AlbumCard, ChevronButton, Label, MediaRow, PillButton, TextField } from "widgets.slint";
+import { App, Item, Page, ProviderItem, Theme, ViewMode } from "state.slint";
+import {
+    AlbumCard, ChevronButton, CompactRow, Label, MediaCard, MediaRow, PillButton, TextField, TextLink, ViewSwitch
+} from "widgets.slint";
 
 component Heading inherits Label {
     font-size: 16px;
@@ -12,6 +14,8 @@ component Carousel inherits VerticalLayout {
     spacing: 12px;
     // One card.
     property <length> step: 196px;
+    // The queue may be long, and every card here is drawn. Expanded, it is shown whole.
+    property <int> shown: min(App.queue.length, 20);
     function scroll(by: length) {
         row.content-x = (row.content-x + by).clamp(Math.min(0px, row.width - row.content-width), 0px);
     }
@@ -19,8 +23,13 @@ component Carousel inherits VerticalLayout {
         height: 28px;
         spacing: 8px;
         Heading {
-            text: "Now Playing Queue";
+            text: App.queue-title;
             horizontal-stretch: 1;
+        }
+        if App.queue.length > 0: TextLink {
+            text: "Expand";
+            label: "Expand: " + App.queue-title;
+            clicked => { App.expand(App.queue-title); }
         }
         ChevronButton {
             back: true;
@@ -35,13 +44,13 @@ component Carousel inherits VerticalLayout {
         }
     }
     row := Flickable {
-        content-width: Math.max(self.width, App.queue.length * root.step - 16px);
+        content-width: Math.max(self.width, root.shown * root.step - 16px);
         content-height: self.height;
         animate content-x { duration: 200ms; easing: ease-out; }
-        for item[i] in App.queue: AlbumCard {
+        for i in root.shown: AlbumCard {
             x: i * root.step;
             y: 0;
-            item: item;
+            item: App.queue[i];
             clicked => { App.play(-1, i); }
         }
         if App.queue.length == 0: Label {
@@ -67,20 +76,16 @@ export component HomePage inherits Flickable {
                     text: section.title;
                     horizontal-stretch: 1;
                 }
-                see-all := TouchArea {
-                    width: 44px;
-                    accessible-role: button;
-                    accessible-label: "See all: " + section.title;
-                    accessible-action-default => { self.clicked(); }
+                spacing: 16px;
+                TextLink {
+                    text: "Expand";
+                    label: "Expand: " + section.title;
+                    clicked => { App.expand(section.title); }
+                }
+                TextLink {
+                    text: "See all";
+                    label: "See all: " + section.title;
                     clicked => { App.see-all(s); }
-                    Label {
-                        width: 100%;
-                        text: "See all";
-                        font-size: 12px;
-                        font-weight: 500;
-                        color: see-all.has-hover ? Theme.accent.brighter(20%) : Theme.accent;
-                        horizontal-alignment: right;
-                    }
                 }
             }
             HorizontalLayout {
@@ -126,27 +131,111 @@ export component EmptyLibrary inherits VerticalLayout {
     }
 }
 
+// A list of any length in the chosen view; only what is visible gets drawn.
+component ItemsView inherits Rectangle {
+    in property <[Item]> items;
+    in property <ViewMode> view;
+    // Tracks can be the one that is playing; albums, artists and genres can't.
+    in property <bool> tracks: true;
+    callback picked(int);
+    pure function is-current(id: int) -> bool {
+        root.tracks && App.has-track && id == App.now.id
+    }
+
+    if root.view == ViewMode.list: ListView {
+        for item[i] in root.items: Rectangle {
+            height: 56px;
+            MediaRow {
+                x: 0;
+                y: 0;
+                width: parent.width - 14px;
+                height: 52px;
+                art-size: 40px;
+                item: item;
+                show-plays: true;
+                current: root.is-current(item.id);
+                clicked => { root.picked(i); }
+            }
+        }
+    }
+    if root.view == ViewMode.compact: ListView {
+        for item[i] in root.items: Rectangle {
+            height: 30px;
+            CompactRow {
+                x: 0;
+                width: parent.width - 14px;
+                item: item;
+                current: root.is-current(item.id);
+                clicked => { root.picked(i); }
+            }
+        }
+    }
+    if root.view == ViewMode.grid: grid := ListView {
+        property <length> gap: 16px;
+        property <length> space: root.width - 14px + self.gap;
+        property <int> columns: max(1, floor(self.space / 166px));
+        property <length> card: self.space / self.columns - self.gap;
+        for row in ceil(root.items.length / grid.columns): Rectangle {
+            height: grid.card + 60px;
+            for column in grid.columns: Rectangle {
+                property <int> index: row * grid.columns + column;
+                x: column * (grid.card + grid.gap);
+                y: 0;
+                width: grid.card;
+                height: grid.card + 44px;
+                if self.index < root.items.length: MediaCard {
+                    item: root.items[parent.index];
+                    current: root.is-current(self.item.id);
+                    clicked => { root.picked(parent.index); }
+                }
+            }
+        }
+    }
+}
+
+// One Home section, in all of the page.
+export component ExpandedSection inherits VerticalLayout {
+    property <bool> queue: App.expanded == App.queue-title;
+    spacing: 12px;
+    HorizontalLayout {
+        height: 28px;
+        spacing: 16px;
+        Heading {
+            text: App.expanded;
+            horizontal-stretch: 1;
+        }
+        TextLink {
+            text: "Collapse";
+            label: "Collapse: " + App.expanded;
+            clicked => { App.expand(""); }
+        }
+        ViewSwitch {
+            view: App.tracks-view;
+            chosen(view) => {
+                App.tracks-view = view;
+                App.save-layout();
+            }
+        }
+    }
+    ItemsView {
+        vertical-stretch: 1;
+        items: root.queue ? App.queue : App.expanded-items;
+        view: App.tracks-view;
+        picked(i) => { App.play(root.queue ? -1 : -3, i); }
+    }
+}
+
 export component ListPage inherits Rectangle {
     if App.list.length == 0: Label {
         text: App.page == Page.search ? "Nothing found." : "Nothing here yet.";
         color: Theme.text-faint;
     }
-    ListView {
-        for item[i] in App.list: Rectangle {
-            height: 56px;
-            MediaRow {
-                x: 0;
-                width: parent.width - 14px;
-                height: 52px;
-                y: 0;
-                art-size: 40px;
-                item: item;
-                show-plays: true;
-                current: !App.list-is-groups && App.has-track && item.id == App.now.id;
-                clicked => {
-                    if App.list-is-groups { App.open-group(i); } else { App.play(-2, i); }
-                }
-            }
+    ItemsView {
+        items: App.list;
+        tracks: !App.list-is-groups;
+        view: App.list-is-groups ? App.groups-view : App.tracks-view;
+        picked(i) => {
+            if App.list-is-groups { App.open-group(i); } else { App.play(-2, i); }
         }
     }
 }

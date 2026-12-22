@@ -150,7 +150,7 @@ export component NowPlaying inherits VerticalLayout {
             Slider {
                 width: root.bar-width;
                 label: "Position";
-                enabled: App.has-track;
+                enabled: App.has-track && !App.live;
                 value: App.duration-ms > 0 ? App.position-ms / App.duration-ms : 0;
                 moved(value) => { App.seek(value * App.duration-ms); }
             }
@@ -186,6 +186,7 @@ export component NowPlaying inherits VerticalLayout {
                 caption-size: 11px;
                 caption: "10";
                 label: "Back 10 seconds";
+                enabled: App.has-track && !App.live;
                 clicked => { App.seek-by(-10000); }
             }
         }
@@ -234,6 +235,7 @@ export component NowPlaying inherits VerticalLayout {
                 caption-size: 11px;
                 caption: "10";
                 label: "Forward 10 seconds";
+                enabled: App.has-track && !App.live;
                 clicked => { App.seek-by(10000); }
             }
         }
@@ -257,7 +259,7 @@ export component NowPlaying inherits VerticalLayout {
             width: 32px;
             icon-size: 16px;
             icon: @image-url("icons/heart-small.svg");
-            enabled: App.has-track;
+            enabled: App.has-track && !App.live;
             fill: App.now.favorite ? Theme.accent-soft : Theme.surface-3;
             tint: App.now.favorite ? Theme.accent : Theme.text;
             label: App.now.favorite ? "Remove from favorites" : "Add to favorites";

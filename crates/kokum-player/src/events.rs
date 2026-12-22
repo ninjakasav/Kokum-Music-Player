@@ -15,7 +15,7 @@ pub enum MpvEvent {
         entry: i64,
         reason: String,
     },
-    /// An observed property changed; only `idle-active` is observed.
+    /// An observed property changed.
     Property,
 }
 

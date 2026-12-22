@@ -1,4 +1,4 @@
-import { App, Item, Theme } from "state.slint";
+import { App, Item, Theme, ViewMode } from "state.slint";
 
 export component Label inherits Text {
     color: Theme.text;
@@ -387,6 +387,165 @@ export component AlbumCard inherits Rectangle {
                 }
             }
         }
+    }
+    area := TouchArea { }
+}
+
+// A link in a heading.
+export component TextLink inherits TouchArea {
+    in property <string> text;
+    in property <string> label: root.text;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { self.clicked(); }
+    HorizontalLayout {
+        Label {
+            text: root.text;
+            font-size: 12px;
+            font-weight: 500;
+            color: root.has-hover ? Theme.accent.brighter(20%) : Theme.accent;
+            overflow: clip;
+        }
+    }
+}
+
+// Switches between the views of a list.
+export component ViewSwitch inherits VerticalLayout {
+    in property <ViewMode> view;
+    callback chosen(ViewMode);
+    alignment: center;
+    HorizontalLayout {
+        spacing: 4px;
+        for option in [
+            { view: ViewMode.list, icon: @image-url("icons/view-list.svg"), label: "List" },
+            { view: ViewMode.compact, icon: @image-url("icons/view-compact.svg"), label: "Compact list" },
+            { view: ViewMode.grid, icon: @image-url("icons/view-grid.svg"), label: "Grid" },
+        ]: IconButton {
+            icon: option.icon;
+            label: option.label;
+            fill: root.view == option.view ? Theme.accent-soft : transparent;
+            tint: root.view == option.view ? Theme.accent : Theme.text-dim;
+            clicked => { root.chosen(option.view); }
+        }
+    }
+}
+
+// One line of text, without artwork.
+export component CompactRow inherits Rectangle {
+    in property <Item> item;
+    in property <bool> current;
+    callback clicked <=> area.clicked;
+    border-radius: 6px;
+    background: area.has-hover ? Theme.surface-3 : transparent;
+    accessible-role: button;
+    accessible-label: root.item.title + ", " + root.item.subtitle;
+    accessible-action-default => { area.clicked(); }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 12px;
+        Label {
+            preferred-width: 0;
+            horizontal-stretch: 3;
+            text: root.item.title;
+            color: root.current ? Theme.accent : Theme.text;
+        }
+        Label {
+            preferred-width: 0;
+            horizontal-stretch: 2;
+            text: root.item.subtitle;
+            font-size: 12px;
+            color: Theme.text-faint;
+        }
+        VerticalLayout {
+            width: 12px;
+            alignment: center;
+            if root.item.favorite: Image {
+                source: @image-url("icons/heart-small.svg");
+                height: 12px;
+                image-fit: contain;
+                colorize: Theme.accent;
+                accessible-role: image;
+                accessible-label: "Favorite";
+            }
+        }
+        Label {
+            width: 56px;
+            text: root.item.plays;
+            font-size: 11px;
+            color: Theme.text-faint;
+            horizontal-alignment: right;
+        }
+        Label {
+            width: 64px;
+            text: root.item.detail;
+            font-size: 11px;
+            color: Theme.text-faint;
+            horizontal-alignment: right;
+        }
+    }
+    area := TouchArea { }
+}
+
+// A cover as wide as the card, with two lines below it.
+export component MediaCard inherits Rectangle {
+    in property <Item> item;
+    in property <bool> current;
+    callback clicked <=> area.clicked;
+    accessible-role: button;
+    accessible-label: root.item.title + ", " + root.item.subtitle;
+    accessible-action-default => { area.clicked(); }
+    Art {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.width;
+        radius: 12px;
+        item: root.item;
+    }
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.width;
+        border-radius: 12px;
+        border-width: root.current ? 2px : 0px;
+        border-color: Theme.accent;
+        background: area.has-hover ? #ffffff1a : transparent;
+    }
+    HorizontalLayout {
+        x: 0;
+        y: root.width + 6px;
+        width: root.width;
+        height: 20px;
+        spacing: 6px;
+        Label {
+            horizontal-stretch: 1;
+            text: root.item.title;
+            font-weight: 500;
+            color: root.current ? Theme.accent : Theme.text;
+        }
+        if root.item.favorite: VerticalLayout {
+            alignment: center;
+            Image {
+                source: @image-url("icons/heart-small.svg");
+                width: 12px;
+                height: 12px;
+                image-fit: contain;
+                colorize: Theme.accent;
+                accessible-role: image;
+                accessible-label: "Favorite";
+            }
+        }
+    }
+    Label {
+        x: 0;
+        y: root.width + 26px;
+        width: root.width;
+        height: 16px;
+        text: root.item.subtitle;
+        font-size: 11px;
+        color: Theme.text-faint;
     }
     area := TouchArea { }
 }

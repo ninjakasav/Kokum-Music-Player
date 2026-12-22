@@ -34,6 +34,8 @@ pub enum Event {
         duration_ms: u64,
     },
     Paused(bool),
+    /// What a radio station says it is playing.
+    StreamTitle(String),
     /// How loud the music is right now. Sent about 30 times per second while playing, once
     /// [`Player::measure_levels`] has asked for it.
     Levels(Levels),

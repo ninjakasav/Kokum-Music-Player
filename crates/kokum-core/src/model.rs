@@ -56,6 +56,15 @@ pub struct Playlist {
     pub track_count: u32,
 }
 
+/// An internet radio station.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Station {
+    pub id: i64,
+    pub name: String,
+    /// The stream, or a playlist file that leads to it.
+    pub url: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GroupBy {
     Album,

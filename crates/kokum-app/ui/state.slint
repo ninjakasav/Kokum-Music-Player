@@ -53,6 +53,8 @@ export enum Page { home, favorites, artists, tracks, albums, genres, playlist, l
 
 export enum RepeatMode { off, all, one }
 
+export enum ViewMode { list, compact, grid }
+
 export enum VisualizerMode { waves, bars, off }
 
 export global App {
@@ -77,11 +79,36 @@ export global App {
     // For the Tracks and Favorites pages, which are otherwise sorted by title.
     in-out property <bool> sort-by-plays;
     in property <bool> library-empty;
+    // One for lists of tracks, one for albums, artists and genres.
+    in-out property <ViewMode> tracks-view: ViewMode.list;
+    in-out property <ViewMode> groups-view: ViewMode.list;
+
+    // The title of the Home section that fills the page, if any.
+    in property <string> expanded;
+    out property <string> queue-title: "Now Playing Queue";
+    // The items of an expanded section; the queue has its own.
+    in property <[Item]> expanded-items;
+
+    // Lists in the sidebar
+    in-out property <bool> playlists-open: true;
+    in-out property <bool> stations-open: true;
+    in-out property <bool> albums-open;
+    // Their ids are those of the tracks that play them.
+    in property <[Item]> stations;
+    in property <[Item]> recent-albums;
+    in-out property <string> station-name;
+    in-out property <string> station-url;
+    in-out property <string> station-error;
+    // The form for a new station is open.
+    in-out property <bool> station-form;
+    in property <bool> adding-station;
 
     // Player
     in property <Item> now;
     in property <bool> has-track;
     in property <bool> playing;
+    // A radio station: no end, and no way to seek.
+    in property <bool> live;
     in property <float> position-ms;
     in property <float> duration-ms;
     in property <string> position-text: "0:00";
@@ -112,9 +139,18 @@ export global App {
     callback see-all(int);
     callback open-group(int);
     callback search(string);
-    // Plays an item of the queue (section -1), of a Home section, or of the list (section -2).
+    // Plays an item of the queue (section -1), of a Home section, of the list (section -2),
+    // or of the expanded section (section -3).
     callback play(section: int, index: int);
     callback save-queue(name: string);
+    // Expands a Home section; an empty title brings the others back.
+    callback expand(title: string);
+    // Remembers the views and which sidebar lists are open.
+    callback save-layout();
+    callback open-recent-album(int);
+    callback play-station(int);
+    callback add-station(name: string, url: string);
+    callback remove-station(id: int);
 
     callback toggle();
     callback next();

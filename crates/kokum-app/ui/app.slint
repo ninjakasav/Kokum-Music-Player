@@ -1,7 +1,9 @@
-import { App, Page, Theme } from "state.slint";
-import { Art, ChevronButton, IconButton, Label, MediaRow, NavItem, TextField, PillButton } from "widgets.slint";
+import { App, Item, Page, Theme, ViewMode } from "state.slint";
+import {
+    Art, ChevronButton, IconButton, Label, MediaRow, NavItem, PillButton, TextField, ViewSwitch
+} from "widgets.slint";
 import { NowPlaying, TitleBar, Visualizer } from "player.slint";
-import { EmptyLibrary, HomePage, ListPage, SourcesPage } from "pages.slint";
+import { EmptyLibrary, ExpandedSection, HomePage, ListPage, SourcesPage } from "pages.slint";
 
 export { App, Theme }
 
@@ -13,6 +15,105 @@ component Line inherits Rectangle {
 component Separator inherits Rectangle {
     width: 1px;
     background: Theme.line;
+}
+
+// The heading of a list in the sidebar; clicking it shows or hides the list.
+component ListHeading inherits Rectangle {
+    in property <string> text;
+    in property <bool> open;
+    in property <string> add-label;
+    in property <bool> can-add: true;
+    callback toggled <=> area.clicked;
+    callback add();
+    height: 32px;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-expandable: true;
+    accessible-expanded: root.open;
+    accessible-action-default => { area.clicked(); }
+    area := TouchArea { }
+    HorizontalLayout {
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Image {
+                source: root.open ? @image-url("icons/chevron-down.svg") : @image-url("icons/chevron-right.svg");
+                width: 10px;
+                height: 10px;
+                colorize: area.has-hover ? Theme.text : Theme.text-dim;
+            }
+        }
+        Label {
+            text: root.text;
+            font-size: 11px;
+            font-weight: 500;
+            color: area.has-hover ? Theme.text : Theme.text-dim;
+            horizontal-stretch: 1;
+        }
+        if root.add-label != "": IconButton {
+            width: 32px;
+            icon: @image-url("icons/plus.svg");
+            label: root.add-label;
+            enabled: root.can-add;
+            clicked => { root.add(); }
+        }
+    }
+}
+
+component Hint inherits Text {
+    color: Theme.text-faint;
+    font-size: 12px;
+    wrap: word-wrap;
+}
+
+component StationRow inherits Rectangle {
+    in property <Item> item;
+    // Asks once more, so that a stray click removes nothing.
+    property <bool> armed;
+    property <bool> hovered: hover.has-hover;
+    changed hovered => {
+        if !root.hovered { root.armed = false; }
+    }
+    callback clicked <=> row.clicked;
+    height: 44px;
+    // Around the others, so that it knows about the pointer above them, too.
+    hover := TouchArea {
+        row := MediaRow {
+            art-size: 32px;
+            item: root.item;
+            current: App.has-track && App.now.id == root.item.id;
+            fill: self.current ? Theme.surface-2 : transparent;
+            show-detail: false;
+        }
+        if root.hovered: Rectangle {
+            x: root.width - self.width - 6px;
+            width: root.armed ? 70px : 24px;
+            height: 24px;
+            border-radius: 12px;
+            background: root.armed ? #5c2b33 : #34343f;
+            if root.armed: Label {
+                text: "Remove?";
+                font-size: 11px;
+                color: Theme.danger;
+            }
+            if !root.armed: Image {
+                source: @image-url("icons/close.svg");
+                width: 10px;
+                height: 10px;
+                image-fit: contain;
+                colorize: Theme.text;
+            }
+            TouchArea {
+                accessible-role: button;
+                accessible-label: "Remove " + root.item.title;
+                accessible-action-default => { self.clicked(); }
+                clicked => {
+                    if root.armed { App.remove-station(root.item.id); }
+                    root.armed = !root.armed;
+                }
+            }
+        }
+    }
 }
 
 component LeftSidebar inherits Rectangle {
@@ -39,44 +140,115 @@ component LeftSidebar inherits Rectangle {
             }
         }
         Line { background: Theme.line; }
-        Rectangle { height: 0px; }
-        HorizontalLayout {
-            height: 32px;
-            Label {
-                text: "PLAYLISTS";
-                font-size: 11px;
-                font-weight: 500;
-                color: Theme.text-dim;
-                horizontal-stretch: 1;
-            }
-            IconButton {
-                width: 32px;
-                icon: @image-url("icons/plus.svg");
-                label: "Save the queue as a playlist";
-                enabled: App.queue.length > 0;
-                clicked => { root.naming = !root.naming; }
-            }
-        }
-        if root.naming: TextField {
-            placeholder: "Save queue as…";
-            init => { self.focus(); }
-            accepted(name) => {
-                App.save-queue(name);
-                root.naming = false;
-            }
-        }
-        list := Flickable {
+        lists := Flickable {
             vertical-stretch: 1;
-            content-height: App.playlists.length * 48px;
-            for item[i] in App.playlists: MediaRow {
-                x: 0;
-                y: i * 48px;
-                width: list.width;
-                height: 44px;
-                art-size: 32px;
-                item: item;
-                fill: App.page == Page.playlist && App.playlist == item.id ? Theme.surface-2 : transparent;
-                clicked => { App.open-playlist(item.id); }
+            content-height: content.preferred-height;
+            content := VerticalLayout {
+                width: lists.width;
+                alignment: start;
+                spacing: 4px;
+                ListHeading {
+                    text: "PLAYLISTS";
+                    open: App.playlists-open;
+                    add-label: "Save the queue as a playlist";
+                    can-add: App.queue.length > 0 && !App.live;
+                    toggled => {
+                        App.playlists-open = !App.playlists-open;
+                        App.save-layout();
+                    }
+                    add => {
+                        App.playlists-open = true;
+                        root.naming = !root.naming;
+                    }
+                }
+                if App.playlists-open && root.naming: TextField {
+                    placeholder: "Save queue as…";
+                    init => { self.focus(); }
+                    accepted(name) => {
+                        App.save-queue(name);
+                        root.naming = false;
+                    }
+                }
+                if App.playlists-open: VerticalLayout {
+                    spacing: 4px;
+                    for item in App.playlists: MediaRow {
+                        height: 44px;
+                        art-size: 32px;
+                        item: item;
+                        fill: App.page == Page.playlist && App.playlist == item.id ? Theme.surface-2 : transparent;
+                        clicked => { App.open-playlist(item.id); }
+                    }
+                    if App.playlists.length == 0: Hint { text: "Save the queue to make one."; }
+                }
+                ListHeading {
+                    text: "RADIO STATIONS";
+                    open: App.stations-open;
+                    add-label: "Add a radio station";
+                    toggled => {
+                        App.stations-open = !App.stations-open;
+                        App.save-layout();
+                    }
+                    add => {
+                        App.stations-open = true;
+                        App.station-error = "";
+                        App.station-form = !App.station-form;
+                    }
+                }
+                if App.stations-open && App.station-form: VerticalLayout {
+                    spacing: 6px;
+                    padding-bottom: 6px;
+                    TextField {
+                        placeholder: "Stream address (https://…)";
+                        text <=> App.station-url;
+                        init => { self.focus(); }
+                        accepted => { App.add-station(App.station-name, App.station-url); }
+                    }
+                    TextField {
+                        placeholder: "Name (optional)";
+                        text <=> App.station-name;
+                        accepted => { App.add-station(App.station-name, App.station-url); }
+                    }
+                    if App.station-error != "": Hint {
+                        text: App.station-error;
+                        color: Theme.danger;
+                    }
+                    PillButton {
+                        text: App.adding-station ? "Connecting…" : "Add station";
+                        primary: true;
+                        enabled: !App.adding-station && App.station-url != "";
+                        clicked => { App.add-station(App.station-name, App.station-url); }
+                    }
+                }
+                if App.stations-open: VerticalLayout {
+                    spacing: 4px;
+                    for item[i] in App.stations: StationRow {
+                        item: item;
+                        clicked => { App.play-station(i); }
+                    }
+                    if App.stations.length == 0 && !App.station-form: Hint {
+                        text: "Add a stream address to listen to internet radio.";
+                    }
+                }
+                ListHeading {
+                    text: "RECENT ALBUMS";
+                    open: App.albums-open;
+                    toggled => {
+                        App.albums-open = !App.albums-open;
+                        App.save-layout();
+                    }
+                }
+                if App.albums-open: VerticalLayout {
+                    spacing: 4px;
+                    for item[i] in App.recent-albums: MediaRow {
+                        height: 44px;
+                        art-size: 32px;
+                        item: item;
+                        fill: transparent;
+                        show-detail: false;
+                        clicked => { App.open-recent-album(i); }
+                    }
+                    if App.recent-albums.length == 0: Hint { text: "Nothing here yet."; }
+                }
             }
         }
         NavItem {
@@ -119,6 +291,13 @@ component Center inherits Rectangle {
                     }
                 }
             }
+            if App.page != Page.home && App.page != Page.sources: ViewSwitch {
+                view: App.list-is-groups ? App.groups-view : App.tracks-view;
+                chosen(view) => {
+                    if App.list-is-groups { App.groups-view = view; } else { App.tracks-view = view; }
+                    App.save-layout();
+                }
+            }
             TextField {
                 width: 240px;
                 placeholder: "Search";
@@ -139,7 +318,8 @@ component Center inherits Rectangle {
                 font-size: 12px;
             }
         }
-        if App.page == Page.home && !App.library-empty: HomePage { vertical-stretch: 1; }
+        if App.page == Page.home && !App.library-empty && App.expanded == "": HomePage { vertical-stretch: 1; }
+        if App.page == Page.home && !App.library-empty && App.expanded != "": ExpandedSection { vertical-stretch: 1; }
         if App.page == Page.home && App.library-empty: EmptyLibrary { vertical-stretch: 1; }
         if App.page == Page.sources: SourcesPage { vertical-stretch: 1; }
         if App.page != Page.home && App.page != Page.sources: ListPage { vertical-stretch: 1; }

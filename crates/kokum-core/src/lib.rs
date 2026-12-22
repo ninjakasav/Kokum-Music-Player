@@ -6,6 +6,7 @@ pub mod library;
 pub mod model;
 pub mod provider;
 pub mod providers;
+pub mod radio;
 pub mod secrets;
 
 pub use error::{Error, Result};

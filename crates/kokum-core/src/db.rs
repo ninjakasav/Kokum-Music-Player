@@ -5,7 +5,7 @@ use std::path::Path;
 use rusqlite::{Connection, OptionalExtension, Params, Row, params};
 
 use crate::provider::{KnownTracks, ScanItem, Settings};
-use crate::{Error, Group, GroupBy, LibraryTrack, Playlist, RemotePlaylist, Result, TrackQuery};
+use crate::{Error, Group, GroupBy, LibraryTrack, Playlist, RemotePlaylist, Result, Station, TrackQuery};
 
 const SCHEMA: &str = r#"
 CREATE TABLE sources (
@@ -88,6 +88,16 @@ CREATE TABLE preferences (
 PRAGMA user_version = 2;
 ";
 
+/// Added in version 3.
+const STATIONS: &str = "
+CREATE TABLE stations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    url TEXT NOT NULL UNIQUE
+);
+PRAGMA user_version = 3;
+";
+
 const COLUMNS: &str = "t.id, t.source_id, t.remote_id, t.title, t.artist, t.album, t.genre, t.year, \
                        t.duration_ms, t.artwork_id, t.favorite, t.play_count";
 
@@ -122,9 +132,10 @@ impl Db {
         conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         match version {
-            0 => conn.execute_batch(&format!("BEGIN; {SCHEMA} {PREFERENCES} COMMIT;"))?,
-            1 => conn.execute_batch(&format!("BEGIN; {PREFERENCES} COMMIT;"))?,
-            2 => {}
+            0 => conn.execute_batch(&format!("BEGIN; {SCHEMA} {PREFERENCES} {STATIONS} COMMIT;"))?,
+            1 => conn.execute_batch(&format!("BEGIN; {PREFERENCES} {STATIONS} COMMIT;"))?,
+            2 => conn.execute_batch(&format!("BEGIN; {STATIONS} COMMIT;"))?,
+            3 => {}
             _ => return Err(Error::Settings("The library was made by a newer version of Kokum".into())),
         }
         Ok(Self { conn })
@@ -375,15 +386,30 @@ impl Db {
     }
 
     pub fn groups(&self, by: GroupBy) -> Result<Vec<Group>> {
+        self.list_groups(by, None)
+    }
+
+    /// The albums with the newest tracks, newest first.
+    pub fn recent_albums(&self, limit: u32) -> Result<Vec<Group>> {
+        self.list_groups(GroupBy::Album, Some(limit))
+    }
+
+    /// Sorted by name, or the `newest` ones.
+    fn list_groups(&self, by: GroupBy, newest: Option<u32>) -> Result<Vec<Group>> {
         let (name, artist) = match by {
             GroupBy::Album => ("t.album", "t.album_artist"),
             GroupBy::Artist => ("t.artist", "''"),
             GroupBy::Genre => ("t.genre", "''"),
         };
-        // SQLite takes the bare columns from the row that holds min(t.id).
+        let by_name = format!("{name} COLLATE NOCASE, {artist}");
+        let (picked, order, limit): (_, _, i64) = match newest {
+            None => ("min(t.id)", by_name, -1),
+            Some(limit) => ("max(t.added_at)", format!("picked DESC, {by_name}"), limit.into()),
+        };
+        // SQLite takes the bare columns from the row that holds the one minimum or maximum.
         let sql = format!(
-            "SELECT {COLUMNS}, {name}, {artist}, count(*), min(t.id) FROM tracks t
-             WHERE {name} <> '' GROUP BY {name}, {artist} ORDER BY {name} COLLATE NOCASE, {artist}"
+            "SELECT {COLUMNS}, {name}, {artist}, count(*), {picked} AS picked FROM tracks t
+             WHERE {name} <> '' GROUP BY {name}, {artist} ORDER BY {order} LIMIT {limit}"
         );
         let mut statement = self.conn.prepare_cached(&sql)?;
         let rows = statement.query_map([], |r| {
@@ -418,6 +444,29 @@ impl Db {
             }
         }
         Ok(covers)
+    }
+
+    pub fn stations(&self) -> Result<Vec<Station>> {
+        let mut statement = self
+            .conn
+            .prepare_cached("SELECT id, name, url FROM stations ORDER BY name COLLATE NOCASE, id")?;
+        let rows =
+            statement.query_map([], |r| Ok(Station { id: r.get(0)?, name: r.get(1)?, url: r.get(2)? }))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn add_station(&self, name: &str, url: &str) -> Result<i64> {
+        let added =
+            self.conn.execute("INSERT OR IGNORE INTO stations (name, url) VALUES (?, ?)", [name, url])?;
+        if added == 0 {
+            return Err(Error::Settings("This station is already in the list".into()));
+        }
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn remove_station(&self, id: i64) -> Result<()> {
+        self.conn.execute("DELETE FROM stations WHERE id = ?", [id])?;
+        Ok(())
     }
 
     pub fn create_playlist(&mut self, name: &str, tracks: &[i64]) -> Result<i64> {
