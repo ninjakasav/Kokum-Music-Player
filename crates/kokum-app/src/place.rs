@@ -40,6 +40,23 @@ pub fn move_to(window: &Window, corner: PhysicalPosition, size: LogicalSize) {
     window.set_position(PhysicalPosition::new(corner.x - width, corner.y));
 }
 
+/// Takes the window off the screen, the taskbar and the window switcher, or brings it back in front.
+/// Unlike hiding it, which destroys a Wayland window, this keeps its place. Tells `done` whether it
+/// worked, on another thread.
+#[cfg(target_os = "linux")]
+pub fn show_with_kwin(shown: bool, done: impl FnOnce(bool) + Send + 'static) {
+    std::thread::spawn(move || {
+        let result = kwin::run(&kwin::visibility(std::process::id(), shown));
+        if let Err(e) = &result {
+            log::warn!("KWin didn't show or hide the window: {e:#}");
+        }
+        done(result.is_ok());
+    });
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn show_with_kwin(_: bool, _: impl FnOnce(bool) + Send + 'static) {}
+
 /// Only touches this process's window. Returns at once; the new size arrives a little later.
 #[cfg(target_os = "linux")]
 pub fn with_kwin(size: LogicalSize, maximized: bool) {
@@ -76,6 +93,19 @@ mod kwin {
     if ({maximized}) w.setMaximize(true, true);
 }}
 "
+        )
+    }
+
+    pub fn visibility(pid: u32, shown: bool) -> String {
+        format!(
+            "for (const w of workspace.windowList()) {{
+    if (w.pid !== {pid} || !w.normalWindow) continue;
+    w.skipTaskbar = w.skipSwitcher = w.skipPager = {hidden};
+    w.minimized = {hidden};
+    if ({shown}) workspace.activeWindow = w;
+}}
+",
+            hidden = !shown
         )
     }
 

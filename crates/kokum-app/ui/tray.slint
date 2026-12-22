@@ -1,0 +1,58 @@
+// The icon in the system tray. It has no access to the window's globals, so everything is passed in.
+export component Tray inherits SystemTrayIcon {
+    in property <string> song;
+    in property <bool> has-track;
+    in property <bool> playing;
+    in property <bool> window-shown;
+    callback icon-clicked();
+    callback toggle();
+    callback next();
+    callback previous();
+    callback show-window();
+    callback hide-window();
+    callback settings();
+    callback quit();
+
+    clicked => { root.icon-clicked(); }
+    icon: @image-url("../../../packaging/kokum.svg");
+    title: "Kokum";
+    tooltip: root.has-track ? root.song : "Kokum";
+
+    Menu {
+        MenuItem {
+            title: root.has-track ? root.song : "Nothing playing";
+            enabled: false;
+        }
+        MenuItem {
+            title: root.playing ? "Pause" : "Play";
+            enabled: root.has-track;
+            activated => { root.toggle(); }
+        }
+        MenuItem {
+            title: "Next";
+            enabled: root.has-track;
+            activated => { root.next(); }
+        }
+        MenuItem {
+            title: "Previous";
+            enabled: root.has-track;
+            activated => { root.previous(); }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: root.window-shown ? "Hide Kokum" : "Show Kokum";
+            activated => {
+                if root.window-shown { root.hide-window(); } else { root.show-window(); }
+            }
+        }
+        MenuItem {
+            title: "Settings";
+            activated => { root.settings(); }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: "Quit";
+            activated => { root.quit(); }
+        }
+    }
+}

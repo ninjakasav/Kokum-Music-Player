@@ -61,12 +61,16 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 | U1 | Full window (1440x900) and mini player (359x513) per the design, frameless. | done |
 | U2 | Home: queue, recently played, most played, recently added, similar, random. | done |
 | U3 | Tracks, albums, artists, genres, favorites, playlists and search, in virtualised lists. | done |
-| U4 | Library sources page: add, sync, remove, status. Not in the design file; follows its style. | done |
+| U4 | Settings page with tabs: general, appearance, and library sources (add, sync, remove, status). Not in the design file; follows its style. | done |
 | U5 | Backdrop from the current cover, blurred once per track rather than live. | done |
 | U6 | Visualizer behind the player: waves, bars or off, in the cover's colors and in time with the sound. Remembered. Costs nothing while paused or off. | done, tried on Linux; not on Windows yet (mpv can't be given the pipe there) |
 | U7 | Lists show as a list, a compact list or a grid; remembered separately for tracks and for albums, artists and genres. | done |
 | U8 | Every Home section, the queue included, expands to fill the page. | done |
 | U9 | Collapsible sidebar lists: playlists, radio stations and recent albums. Remembered. | done |
+| U10 | Accent color: presets or any hex value. Text and icons in it are lightened or darkened as needed to stay readable. | done |
+| U11 | Closing the window quits, minimizes, or keeps Kokum in the tray; it starts in a window, minimized, or in the tray. Without a tray it minimizes instead. | done, tried on KDE |
+| U12 | Tray icon: a click shows or hides the window; the menu has the song, play/pause, next, previous, settings and quit. | done, tried on KDE; GNOME needs an extension; not tried on Windows and macOS |
+| U13 | Starting Kokum again shows the running one. | done on Linux; not on Windows |
 
 ## 4. Quality
 

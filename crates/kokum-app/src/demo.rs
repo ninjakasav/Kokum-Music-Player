@@ -7,7 +7,7 @@ use image::{ImageFormat, Rgb, RgbImage};
 use kokum_core::*;
 
 use crate::controller::post;
-use crate::{Page, ViewMode};
+use crate::{Page, SettingsTab, ViewMode};
 
 /// Title, artist, seconds, genre, year and cover colours.
 type Sample = (&'static str, &'static str, u64, &'static str, i32, u32, u32);
@@ -165,7 +165,9 @@ pub fn present(page: Option<&str>) {
             "tracks" => c.navigate(Page::Tracks),
             "playlist" => c.open_playlist(1),
             "favorites" => c.navigate(Page::Favorites),
-            "sources" => c.navigate(Page::Sources),
+            "sources" => c.open_settings(SettingsTab::Sources),
+            "settings" => c.open_settings(SettingsTab::General),
+            "appearance" => c.open_settings(SettingsTab::Appearance),
             "queue" => c.expand("Now Playing Queue"),
             "grid" => {
                 c.show_views(ViewMode::Grid);

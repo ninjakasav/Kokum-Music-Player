@@ -49,7 +49,21 @@ export struct ProviderItem {
     fields: [FieldItem],
 }
 
-export enum Page { home, favorites, artists, tracks, albums, genres, playlist, list, search, sources }
+export enum Page { home, favorites, artists, tracks, albums, genres, playlist, list, search, settings }
+
+export enum SettingsTab { general, appearance, sources }
+
+// What closing the window does.
+export enum CloseAction { quit, minimize, tray }
+
+// How the window appears at the start.
+export enum StartAction { window, minimized, tray }
+
+export struct Accent {
+    name: string,
+    code: string,
+    shade: color,
+}
 
 export enum RepeatMode { off, all, one }
 
@@ -127,6 +141,18 @@ export global App {
     in property <color> visual-top: #f472b6;
     in property <color> visual-bottom: #7c6cff;
 
+    // Settings
+    in-out property <SettingsTab> settings-tab: general;
+    in-out property <CloseAction> close-action: quit;
+    in-out property <StartAction> start-action: window;
+    in-out property <bool> show-tray: true;
+    in property <bool> tray-available: true;
+    in property <[Accent]> accents;
+    // Such as "#7c6cff".
+    in property <string> accent-code;
+    in-out property <string> accent-text;
+    in property <string> accent-error;
+
     // Sources
     in property <[SourceItem]> sources;
     in property <[ProviderItem]> providers;
@@ -162,8 +188,13 @@ export global App {
     callback cycle-repeat();
     callback toggle-favorite();
     callback cycle-visualizer();
+    callback set-visualizer(VisualizerMode);
     // The path of a wave: 0 is at the back, 2 at the front.
     pure callback wave(frame: int, layer: int, width: float, height: float) -> string;
+
+    callback open-settings(SettingsTab);
+    callback save-window-options();
+    callback set-accent(code: string);
 
     callback set-field(key: string, value: string);
     callback add-source(kind: string, name: string);
@@ -182,8 +213,12 @@ export global App {
 
 // The design file has no variables; these are its colours.
 export global Theme {
-    out property <color> accent: #7c6cff;
-    out property <color> accent-soft: #7c6cff26;
+    // For text and icons.
+    in property <color> accent: #7c6cff;
+    // For filled buttons, and what is on them.
+    in property <color> accent-fill: #7c6cff;
+    in property <color> on-accent: white;
+    out property <color> accent-soft: self.accent.with-alpha(0.15);
     out property <color> panel: #12141cbf;
     out property <color> border: #ffffff1f;
     out property <color> text: #ffffffe6;

@@ -193,7 +193,7 @@ export component NowPlaying inherits VerticalLayout {
         play := Rectangle {
             width: 64px;
             border-radius: 32px;
-            background: play-area.has-hover ? Theme.accent.brighter(10%) : Theme.accent;
+            background: play-area.has-hover ? Theme.accent-fill.brighter(10%) : Theme.accent-fill;
             opacity: App.has-track ? 1 : 0.5;
             accessible-role: button;
             accessible-label: App.playing ? "Pause" : "Play";
@@ -204,7 +204,7 @@ export component NowPlaying inherits VerticalLayout {
                 width: 5px;
                 height: 20px;
                 border-radius: 2.5px;
-                background: white;
+                background: Theme.on-accent;
             }
             if App.playing: Rectangle {
                 x: 34px;
@@ -212,14 +212,14 @@ export component NowPlaying inherits VerticalLayout {
                 width: 5px;
                 height: 20px;
                 border-radius: 2.5px;
-                background: white;
+                background: Theme.on-accent;
             }
             if !App.playing: Image {
                 source: @image-url("icons/play.svg");
                 width: 27px;
                 height: 27px;
                 image-fit: contain;
-                colorize: white;
+                colorize: Theme.on-accent;
             }
             play-area := TouchArea {
                 enabled: App.has-track;

@@ -16,8 +16,11 @@ use kokum_core::{
     TrackQuery, radio,
 };
 use kokum_player::{BANDS, Event, Levels, Options, Player, Repeat};
-use slint::winit_030::WinitWindowAccessor;
-use slint::{ComponentHandle, Image, LogicalSize, Model, ModelRc, SharedString, VecModel};
+use slint::winit_030::winit::event::WindowEvent;
+use slint::winit_030::{EventResult, WinitWindowAccessor};
+use slint::{
+    CloseRequestResponse, ComponentHandle, Image, LogicalSize, Model, ModelRc, SharedString, VecModel,
+};
 
 use crate::art::{self, Artwork};
 use crate::media::Media;
@@ -26,9 +29,10 @@ use crate::place::{self, Anchor};
 use crate::pointer::Pointer;
 use crate::visual::{self, Visual};
 use crate::{
-    App, FieldItem, Item, MainWindow, Page, ProviderItem, RepeatMode, Section, SourceItem, ViewMode,
-    VisualizerMode,
+    Accent, App, CloseAction, FieldItem, Item, MainWindow, Page, ProviderItem, RepeatMode, Section,
+    SettingsTab, SourceItem, StartAction, Theme, Tray, ViewMode, VisualizerMode,
 };
+use crate::{accent, tray};
 
 /// Tracks a Home section queues when one of them is played; four are shown.
 const SECTION: u32 = 50;
@@ -41,9 +45,17 @@ const VISUALIZER: &str = "visualizer";
 const OPEN_LISTS: &str = "open-lists";
 const TRACKS_VIEW: &str = "tracks-view";
 const GROUPS_VIEW: &str = "groups-view";
+const CLOSE_ACTION: &str = "close-action";
+const START_ACTION: &str = "start-action";
+const SHOW_TRAY: &str = "show-tray";
+const ACCENT: &str = "accent";
 /// Albums in the sidebar.
 const RECENT_ALBUMS: u32 = 12;
 const MINI: LogicalSize = LogicalSize::new(359.0, 513.0);
+/// Clicking the tray icon may take the focus from the window just before.
+const CLICK: Duration = Duration::from_millis(400);
+/// From a new window's first picture until the system can minimize it or put it in front.
+const NEW_WINDOW: Duration = Duration::from_millis(50);
 /// Each takes 8 ms.
 const RESIZE_TRIES: u32 = 90;
 
@@ -105,6 +117,17 @@ pub struct Controller {
     /// What was asked for last, perhaps while resizing.
     wants_mini: Cell<bool>,
     pointer: Rc<Pointer>,
+    tray: RefCell<Option<Tray>>,
+    /// Neither minimized nor in the tray, as far as Kokum knows.
+    on_screen: Cell<bool>,
+    /// In the tray.
+    hidden: Cell<bool>,
+    /// Minimize it as soon as it is there.
+    start_minimized: Cell<bool>,
+    /// Bring it to the front as soon as it is there.
+    raise_new: Cell<bool>,
+    /// When the window lost the focus; `None` while it has it.
+    unfocused: Cell<Option<Instant>>,
     anchor: Anchor,
     corner: Cell<slint::PhysicalPosition>,
     favorites_timer: slint::Timer,
@@ -170,7 +193,13 @@ pub fn start(
         was_maximized: Cell::default(),
         resizing: Cell::default(),
         wants_mini: Cell::default(),
-        pointer: Pointer::follow(ui.window()),
+        pointer: Rc::default(),
+        tray: RefCell::default(),
+        on_screen: Cell::default(),
+        hidden: Cell::default(),
+        start_minimized: Cell::default(),
+        raise_new: Cell::default(),
+        unfocused: Cell::new(Some(Instant::now())),
         anchor,
         corner: Cell::default(),
         favorites_timer: slint::Timer::default(),
@@ -185,6 +214,7 @@ pub fn start(
     controller.player.set_volume(ui.global::<App>().get_volume());
     controller.start_visualizer(ui);
     controller.restore_layout();
+    controller.restore_settings();
     controller.refresh_stations();
     controller.navigate(Page::Home);
     controller.library_changed();
@@ -197,9 +227,18 @@ pub fn start(
     Ok(())
 }
 
+/// Shows the window as the settings say; call it right before the event loop.
+pub fn open_window() -> anyhow::Result<()> {
+    CONTROLLER.with_borrow(Clone::clone).map_or(Ok(()), |c| c.open_window())
+}
+
 /// Ends playback; call it after the event loop.
 pub fn stop() {
-    drop(CONTROLLER.take());
+    if let Some(controller) = CONTROLLER.take() {
+        controller.tray.take();
+        // Ending them properly takes up to a second, in which a new Kokum would find this one.
+        std::mem::forget(controller.media.take());
+    }
 }
 
 impl Controller {
@@ -251,6 +290,10 @@ impl Controller {
         on!(on_cycle_repeat, |c| c.cycle_repeat());
         on!(on_toggle_favorite, |c| c.toggle_favorite());
         on!(on_cycle_visualizer, |c| c.cycle_visualizer());
+        on!(on_set_visualizer, |c, mode| c.set_visualizer(mode));
+        on!(on_open_settings, |c, tab| c.open_settings(tab));
+        on!(on_save_window_options, |c| c.save_window_options());
+        on!(on_set_accent, |c, code| c.set_accent(&code));
         on!(on_set_field, |c, key, value| c.form.borrow_mut().insert(key.into(), value.into()));
         on!(on_clear_source_form, |c| c.clear_form());
         on!(on_add_source, |c, kind, name| c.add_source(kind.into(), name.into()));
@@ -259,7 +302,33 @@ impl Controller {
         on!(on_set_mini, |c, mini| c.set_mini(mini));
         on!(on_collapsed, |c| c.collapsed());
         on!(on_minimize, |c| c.minimize());
-        app.on_close(|| drop(slint::quit_event_loop()));
+        on!(on_close, |c| c.close());
+        let weak = Rc::downgrade(self);
+        // From the taskbar or the keyboard.
+        ui.window().on_close_requested(move || {
+            if let Some(c) = weak.upgrade() {
+                c.close();
+            }
+            CloseRequestResponse::KeepWindowShown
+        });
+        let weak = Rc::downgrade(self);
+        ui.window().on_winit_window_event(move |window, event| match weak.upgrade() {
+            Some(c) => {
+                if let WindowEvent::Focused(focused) = event {
+                    c.focus_changed(*focused);
+                }
+                if matches!(event, WindowEvent::RedrawRequested) {
+                    if c.raise_new.take() {
+                        slint::Timer::single_shot(NEW_WINDOW, || post(|c| c.raise()));
+                    }
+                    if c.start_minimized.take() {
+                        slint::Timer::single_shot(NEW_WINDOW, || post(|c| c.minimize()));
+                    }
+                }
+                c.pointer.event(window, event)
+            }
+            None => EventResult::Propagate,
+        });
     }
 
     /// Runs a query, then shows its result.
@@ -315,8 +384,9 @@ impl Controller {
                 self.title("Home");
                 self.refresh_home(true);
             }
-            Page::Sources => {
-                self.title("Library sources");
+            Page::Settings => {
+                self.title("Settings");
+                self.with_app(|app| app.set_tray_available(tray::available()));
                 self.refresh_sources();
             }
             Page::Favorites => {
@@ -676,13 +746,7 @@ impl Controller {
     // Layout
 
     fn restore_layout(&self) {
-        let db = self.library.db();
-        let saved = |key| {
-            db.preference(key).unwrap_or_else(|e| {
-                log::warn!("{e}");
-                None
-            })
-        };
+        let saved = |key| self.saved(key);
         self.with_app(|app| {
             if let Some(open) = saved(OPEN_LISTS) {
                 let open: Vec<_> = open.split(' ').collect();
@@ -713,15 +777,168 @@ impl Controller {
         let open: Vec<_> = lists.into_iter().filter(|(open, _)| *open).map(|(_, name)| name).collect();
         let open = open.join(" ");
         let (tracks, groups) = (view_name(app.get_tracks_view()), view_name(app.get_groups_view()));
+        self.save(vec![(OPEN_LISTS, open), (TRACKS_VIEW, tracks.into()), (GROUPS_VIEW, groups.into())]);
+    }
+
+    // Settings
+
+    fn saved(&self, key: &str) -> Option<String> {
+        self.library.db().preference(key).unwrap_or_else(|e| {
+            log::warn!("{e}");
+            None
+        })
+    }
+
+    fn save(&self, values: Vec<(&'static str, String)>) {
         self.query(
             move |library| {
                 let db = library.db();
-                db.set_preference(OPEN_LISTS, &open)?;
-                db.set_preference(TRACKS_VIEW, tracks)?;
-                db.set_preference(GROUPS_VIEW, groups)
+                values.iter().try_for_each(|(key, value)| db.set_preference(key, value))
             },
             |_, ()| {},
         );
+    }
+
+    pub fn open_settings(&self, tab: SettingsTab) {
+        self.with_app(|app| app.set_settings_tab(tab));
+        self.navigate(Page::Settings);
+    }
+
+    fn restore_settings(self: &Rc<Self>) {
+        self.with_app(|app| {
+            app.set_close_action(match self.saved(CLOSE_ACTION).as_deref() {
+                Some("minimize") => CloseAction::Minimize,
+                Some("tray") => CloseAction::Tray,
+                _ => CloseAction::Quit,
+            });
+            app.set_start_action(match self.saved(START_ACTION).as_deref() {
+                Some("minimized") => StartAction::Minimized,
+                Some("tray") => StartAction::Tray,
+                _ => StartAction::Window,
+            });
+            app.set_show_tray(self.saved(SHOW_TRAY).as_deref() != Some("no"));
+            let presets = accent::PRESETS.iter().filter_map(|(name, code)| {
+                let shade = accent::color(accent::parse(code)?);
+                Some(Accent { name: (*name).into(), code: (*code).into(), shade })
+            });
+            app.set_accents(ModelRc::new(VecModel::from_iter(presets)));
+        });
+        let saved = self.saved(ACCENT).and_then(|code| accent::parse(&code));
+        if let Some(color) = saved.or(accent::parse(accent::PRESETS[0].1)) {
+            self.show_accent(color);
+        }
+    }
+
+    fn save_window_options(self: &Rc<Self>) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let app = ui.global::<App>();
+        let close = match app.get_close_action() {
+            CloseAction::Quit => "quit",
+            CloseAction::Minimize => "minimize",
+            CloseAction::Tray => "tray",
+        };
+        let start = match app.get_start_action() {
+            StartAction::Window => "window",
+            StartAction::Minimized => "minimized",
+            StartAction::Tray => "tray",
+        };
+        let tray = if app.get_show_tray() { "yes" } else { "no" };
+        self.save(vec![(CLOSE_ACTION, close.into()), (START_ACTION, start.into()), (SHOW_TRAY, tray.into())]);
+        self.refresh_tray();
+    }
+
+    fn set_accent(&self, code: &str) {
+        match accent::parse(code) {
+            Some(color) => {
+                self.show_accent(color);
+                self.save(vec![(ACCENT, accent::code(color))]);
+            }
+            None => self.with_app(|app| app.set_accent_error("A color looks like #7c6cff".into())),
+        }
+    }
+
+    fn show_accent(&self, color: accent::Rgb) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let (app, theme) = (ui.global::<App>(), ui.global::<Theme>());
+        theme.set_accent(accent::color(accent::readable(color)));
+        theme.set_accent_fill(accent::color(color));
+        theme.set_on_accent(accent::color(accent::on(color)));
+        let code = SharedString::from(accent::code(color));
+        app.set_accent_code(code.clone());
+        app.set_accent_text(code);
+        app.set_accent_error("".into());
+    }
+
+    // Tray
+
+    /// Adds or removes the icon, as the settings say.
+    fn refresh_tray(self: &Rc<Self>) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let app = ui.global::<App>();
+        let wanted = app.get_show_tray()
+            || app.get_close_action() == CloseAction::Tray
+            || app.get_start_action() == StartAction::Tray;
+        // The demo leaves the desktop alone.
+        if !wanted || self.media.borrow().is_none() && cfg!(target_os = "linux") {
+            self.tray.take();
+            return;
+        }
+        let missing = self.tray.borrow().is_none();
+        if missing && tray::available() {
+            match self.new_tray() {
+                Ok(tray) => *self.tray.borrow_mut() = Some(tray),
+                Err(e) => log::warn!("no tray icon: {e}"),
+            }
+            self.update_tray();
+        }
+    }
+
+    fn new_tray(self: &Rc<Self>) -> std::result::Result<Tray, slint::PlatformError> {
+        let tray = Tray::new()?;
+        macro_rules! on {
+            ($callback:ident, |$c:ident| $body:expr) => {{
+                let weak = Rc::downgrade(self);
+                tray.$callback(move || {
+                    if let Some($c) = weak.upgrade() {
+                        $body;
+                    }
+                });
+            }};
+        }
+        on!(on_icon_clicked, |c| c.tray_clicked());
+        on!(on_toggle, |c| c.player.toggle());
+        on!(on_next, |c| c.player.next());
+        on!(on_previous, |c| c.player.previous());
+        on!(on_show_window, |c| c.show_window());
+        on!(on_hide_window, |c| c.hide_window());
+        on!(on_settings, |c| {
+            c.navigate(Page::Settings);
+            c.show_window();
+        });
+        tray.on_quit(|| drop(slint::quit_event_loop()));
+        tray.show()?;
+        Ok(tray)
+    }
+
+    fn update_tray(&self) {
+        let (tray, Some(ui)) = (self.tray.borrow(), self.ui.upgrade()) else { return };
+        let Some(tray) = &*tray else { return };
+        let app = ui.global::<App>();
+        let now = app.get_now();
+        tray.set_song(if now.subtitle.is_empty() {
+            now.title
+        } else {
+            format!("{} \u{2013} {}", now.title, now.subtitle).into()
+        });
+        tray.set_has_track(app.get_has_track());
+        tray.set_playing(app.get_playing());
+        tray.set_window_shown(self.on_screen.get());
+    }
+
+    fn tray_clicked(self: &Rc<Self>) {
+        // Behind other windows it should come to the front first.
+        let in_front = self.unfocused.get().is_none_or(|since| since.elapsed() < CLICK);
+        if self.on_screen.get() && in_front { self.hide_window() } else { self.show_window() }
     }
 
     // Visualizer
@@ -734,10 +951,7 @@ impl Controller {
             let path = weak.upgrade().map(|c| c.visual.borrow().wave(layer as usize, width, height));
             path.unwrap_or_default().into()
         });
-        let saved = self.library.db().preference(VISUALIZER).unwrap_or_else(|e| {
-            log::warn!("{e}");
-            None
-        });
+        let saved = self.saved(VISUALIZER);
         self.show_visualizer(match saved.as_deref() {
             Some("off") => VisualizerMode::Off,
             Some("bars") => VisualizerMode::Bars,
@@ -752,13 +966,21 @@ impl Controller {
 
     pub fn cycle_visualizer(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
-        let (mode, name) = match ui.global::<App>().get_visualizer() {
-            VisualizerMode::Waves => (VisualizerMode::Bars, "bars"),
-            VisualizerMode::Bars => (VisualizerMode::Off, "off"),
-            VisualizerMode::Off => (VisualizerMode::Waves, "waves"),
-        };
+        self.set_visualizer(match ui.global::<App>().get_visualizer() {
+            VisualizerMode::Waves => VisualizerMode::Bars,
+            VisualizerMode::Bars => VisualizerMode::Off,
+            VisualizerMode::Off => VisualizerMode::Waves,
+        });
+    }
+
+    fn set_visualizer(&self, mode: VisualizerMode) {
         self.show_visualizer(mode);
-        self.query(move |library| library.db().set_preference(VISUALIZER, name), |_, ()| {});
+        let name = match mode {
+            VisualizerMode::Waves => "waves",
+            VisualizerMode::Bars => "bars",
+            VisualizerMode::Off => "off",
+        };
+        self.save(vec![(VISUALIZER, name.into())]);
     }
 
     fn show_levels(&self, levels: &Levels) {
@@ -773,7 +995,8 @@ impl Controller {
         let moving = self.visual.borrow_mut().step(Instant::now());
         if !moving {
             self.visual_timer.stop();
-        } else if ui.window().with_winit_window(|w| w.is_minimized()) == Some(Some(true)) {
+        } else if self.hidden.get() || ui.window().with_winit_window(|w| w.is_minimized()) == Some(Some(true))
+        {
             return;
         }
         for (i, level) in self.visual.borrow().levels().iter().enumerate() {
@@ -863,6 +1086,7 @@ impl Controller {
     }
 
     fn player_event(self: &Rc<Self>, event: Event) {
+        let changes_tray = !matches!(event, Event::Position { .. } | Event::Levels(_) | Event::Failed { .. });
         match event {
             Event::Queue { upcoming } => {
                 if upcoming.is_empty() {
@@ -894,6 +1118,9 @@ impl Controller {
             Event::Failed { track, reason } => {
                 self.message(&format!("Skipped \u{201c}{}\u{201d}: {reason}", track.title));
             }
+        }
+        if changes_tray {
+            self.update_tray();
         }
     }
 
@@ -1205,11 +1432,127 @@ impl Controller {
         }
     }
 
+    fn open_window(self: &Rc<Self>) -> anyhow::Result<()> {
+        let Some(ui) = self.ui.upgrade() else { return Ok(()) };
+        self.refresh_tray();
+        let mut start = ui.global::<App>().get_start_action();
+        if start == StartAction::Tray {
+            if self.can_hide() {
+                self.hidden.set(true);
+                return Ok(());
+            }
+            start = StartAction::Minimized;
+        }
+        self.start_minimized.set(start == StartAction::Minimized);
+        self.on_screen.set(true);
+        ui.show()?;
+        self.update_tray();
+        Ok(())
+    }
+
+    fn focus_changed(&self, focused: bool) {
+        self.unfocused.set((!focused).then(Instant::now));
+        if focused && !self.hidden.get() {
+            self.on_screen.set(true);
+            self.update_tray();
+        }
+    }
+
+    fn close(self: &Rc<Self>) {
+        let action = self.ui.upgrade().map(|ui| ui.global::<App>().get_close_action());
+        match action {
+            Some(CloseAction::Tray) => self.hide_window(),
+            Some(CloseAction::Minimize) => self.minimize(),
+            Some(CloseAction::Quit) | None => drop(slint::quit_event_loop()),
+        }
+    }
+
+    /// The tray could have appeared or gone since the start.
+    fn can_hide(self: &Rc<Self>) -> bool {
+        if !tray::available() {
+            self.tray.take();
+            return false;
+        }
+        self.refresh_tray();
+        self.tray.borrow().is_some()
+    }
+
+    fn hide_window(self: &Rc<Self>) {
+        if !self.can_hide() {
+            self.message("There is no system tray right now, so the window was minimized.");
+            return self.minimize();
+        }
+        self.hidden.set(true);
+        self.on_screen.set(false);
+        self.update_tray();
+        if self.anchor == Anchor::Kwin {
+            place::show_with_kwin(false, |worked| {
+                post(move |c| {
+                    if !worked && c.hidden.get() {
+                        c.hide_with_slint();
+                    }
+                });
+            });
+        } else {
+            self.hide_with_slint();
+        }
+    }
+
+    fn hide_with_slint(&self) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        // On Wayland a new window takes its place later; without this it would get the first size.
+        let window = ui.window();
+        if !window.is_maximized() {
+            window.set_size(window.size());
+        }
+        if let Err(e) = ui.hide() {
+            log::warn!("the window wasn't hidden: {e}");
+        }
+    }
+
+    /// Brings the window to the front, wherever it was.
+    pub fn show_window(self: &Rc<Self>) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let minimized = !self.on_screen.get() && !self.hidden.get();
+        self.start_minimized.set(false);
+        self.hidden.set(false);
+        self.on_screen.set(true);
+        self.update_tray();
+        // Other Wayland desktops don't let an app undo that, but a new window isn't minimized.
+        if minimized && self.anchor == Anchor::Unsupported {
+            self.hide_with_slint();
+        }
+        self.raise_new.set(ui.window().with_winit_window(|_| ()).is_none());
+        if let Err(e) = ui.show() {
+            log::warn!("the window wasn't shown: {e}");
+        }
+        self.raise();
+    }
+
+    fn raise(&self) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        if self.hidden.get() {
+            return;
+        }
+        if self.anchor == Anchor::Kwin {
+            place::show_with_kwin(true, |_| {});
+        } else {
+            ui.window().with_winit_window(|w| {
+                if self.anchor == Anchor::Position {
+                    w.set_minimized(false);
+                }
+                w.focus_window();
+            });
+        }
+    }
+
     /// Not through Slint, which would remember it: on Wayland nobody tells an app that its window
     /// is back, so it would count as minimized forever and couldn't be minimized again.
     pub fn minimize(&self) {
         if let Some(ui) = self.ui.upgrade() {
             ui.window().with_winit_window(|w| w.set_minimized(true));
+            self.on_screen.set(false);
+            self.update_tray();
         }
     }
 

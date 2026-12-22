@@ -3,9 +3,11 @@ import {
     Art, ChevronButton, IconButton, Label, MediaRow, NavItem, PillButton, TextField, ViewSwitch
 } from "widgets.slint";
 import { NowPlaying, TitleBar, Visualizer } from "player.slint";
-import { EmptyLibrary, ExpandedSection, HomePage, ListPage, SourcesPage } from "pages.slint";
+import { EmptyLibrary, ExpandedSection, HomePage, ListPage } from "pages.slint";
+import { SettingsPage } from "settings.slint";
+import { Tray } from "tray.slint";
 
-export { App, Theme }
+export { App, Theme, Tray }
 
 component Line inherits Rectangle {
     height: 1px;
@@ -252,10 +254,10 @@ component LeftSidebar inherits Rectangle {
             }
         }
         NavItem {
-            text: "Library sources";
-            icon: @image-url("icons/library.svg");
-            active: App.page == Page.sources;
-            clicked => { App.navigate(Page.sources); }
+            text: "Settings";
+            icon: @image-url("icons/settings.svg");
+            active: App.page == Page.settings;
+            clicked => { App.navigate(Page.settings); }
         }
     }
 }
@@ -291,7 +293,7 @@ component Center inherits Rectangle {
                     }
                 }
             }
-            if App.page != Page.home && App.page != Page.sources: ViewSwitch {
+            if App.page != Page.home && App.page != Page.settings: ViewSwitch {
                 view: App.list-is-groups ? App.groups-view : App.tracks-view;
                 chosen(view) => {
                     if App.list-is-groups { App.groups-view = view; } else { App.tracks-view = view; }
@@ -321,8 +323,8 @@ component Center inherits Rectangle {
         if App.page == Page.home && !App.library-empty && App.expanded == "": HomePage { vertical-stretch: 1; }
         if App.page == Page.home && !App.library-empty && App.expanded != "": ExpandedSection { vertical-stretch: 1; }
         if App.page == Page.home && App.library-empty: EmptyLibrary { vertical-stretch: 1; }
-        if App.page == Page.sources: SourcesPage { vertical-stretch: 1; }
-        if App.page != Page.home && App.page != Page.sources: ListPage { vertical-stretch: 1; }
+        if App.page == Page.settings: SettingsPage { vertical-stretch: 1; }
+        if App.page != Page.home && App.page != Page.settings: ListPage { vertical-stretch: 1; }
     }
 }
 

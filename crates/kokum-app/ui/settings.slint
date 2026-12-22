@@ -1,0 +1,213 @@
+import { App, CloseAction, SettingsTab, StartAction, Theme, VisualizerMode } from "state.slint";
+import { Label, PillButton, TextField } from "widgets.slint";
+import { SourcesPage } from "pages.slint";
+
+// A setting's name and explanation, with its choices below.
+component Setting inherits VerticalLayout {
+    in property <string> title;
+    in property <string> note;
+    spacing: 8px;
+    alignment: start;
+    VerticalLayout {
+        spacing: 3px;
+        Label {
+            text: root.title;
+            font-size: 14px;
+            font-weight: 500;
+        }
+        if root.note != "": Text {
+            text: root.note;
+            color: Theme.text-faint;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+    }
+    @children
+}
+
+component Choices inherits HorizontalLayout {
+    in property <[string]> names;
+    in property <int> chosen;
+    in property <bool> enabled: true;
+    callback picked(int);
+    alignment: start;
+    spacing: 8px;
+    for name[i] in root.names: PillButton {
+        text: name;
+        active: i == root.chosen;
+        enabled: root.enabled;
+        clicked => { root.picked(i); }
+    }
+}
+
+component GeneralTab inherits VerticalLayout {
+    alignment: start;
+    spacing: 28px;
+    Setting {
+        title: "When I close the window";
+        Choices {
+            names: ["Quit", "Minimize", "Keep running in the tray"];
+            chosen: App.close-action == CloseAction.quit ? 0 : App.close-action == CloseAction.minimize ? 1 : 2;
+            picked(i) => {
+                App.close-action = i == 0 ? CloseAction.quit : i == 1 ? CloseAction.minimize : CloseAction.tray;
+                App.save-window-options();
+            }
+        }
+    }
+    Setting {
+        title: "When Kokum starts";
+        Choices {
+            names: ["Open the window", "Start minimized", "Start in the tray"];
+            chosen: App.start-action == StartAction.window ? 0 : App.start-action == StartAction.minimized ? 1 : 2;
+            picked(i) => {
+                App.start-action = i == 0 ? StartAction.window : i == 1 ? StartAction.minimized : StartAction.tray;
+                App.save-window-options();
+            }
+        }
+    }
+    Setting {
+        property <bool> needed: App.close-action == CloseAction.tray || App.start-action == StartAction.tray;
+        title: "Tray icon";
+        note: !App.tray-available ? "This desktop has no system tray, so Kokum minimizes instead. On GNOME, an extension such as AppIndicator adds one."
+            : self.needed ? "Always shown while one of the choices above uses the tray."
+            : "Click it to show or hide the window; its menu controls the music.";
+        Choices {
+            names: ["Show", "Hide"];
+            chosen: App.show-tray || parent.needed ? 0 : 1;
+            enabled: !parent.needed;
+            picked(i) => {
+                App.show-tray = i == 0;
+                App.save-window-options();
+            }
+        }
+    }
+}
+
+component Swatch inherits Rectangle {
+    in property <color> shade;
+    in property <string> name;
+    in property <bool> chosen;
+    callback clicked <=> area.clicked;
+    width: 36px;
+    height: 36px;
+    border-radius: 18px;
+    border-width: root.chosen ? 2px : area.has-hover ? 1px : 0px;
+    border-color: Theme.text;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-checked: root.chosen;
+    accessible-action-default => { area.clicked(); }
+    Rectangle {
+        width: 26px;
+        height: 26px;
+        border-radius: 13px;
+        background: root.shade;
+    }
+    area := TouchArea { }
+}
+
+component AppearanceTab inherits VerticalLayout {
+    alignment: start;
+    spacing: 28px;
+    Setting {
+        title: "Accent color";
+        note: "For buttons, links and whatever is selected or playing.";
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            for preset in App.accents: Swatch {
+                shade: preset.shade;
+                name: preset.name;
+                chosen: preset.code == App.accent-code;
+                clicked => { App.set-accent(preset.code); }
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            TextField {
+                width: 140px;
+                placeholder: "#7c6cff";
+                text <=> App.accent-text;
+                accepted(text) => { App.set-accent(text); }
+            }
+            VerticalLayout {
+                alignment: center;
+                PillButton {
+                    text: "Use this color";
+                    clicked => { App.set-accent(App.accent-text); }
+                }
+            }
+        }
+        if App.accent-error != "": Label {
+            text: App.accent-error;
+            color: Theme.danger;
+            font-size: 12px;
+        }
+    }
+    Setting {
+        title: "Visualizer";
+        note: "Moves with the music behind the player.";
+        Choices {
+            names: ["Waves", "Bars", "Off"];
+            chosen: App.visualizer == VisualizerMode.waves ? 0 : App.visualizer == VisualizerMode.bars ? 1 : 2;
+            picked(i) => {
+                App.set-visualizer(i == 0 ? VisualizerMode.waves : i == 1 ? VisualizerMode.bars : VisualizerMode.off);
+            }
+        }
+    }
+}
+
+component Tab inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked <=> area.clicked;
+    height: 40px;
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-item-selected: root.active;
+    accessible-action-default => { area.clicked(); }
+    HorizontalLayout {
+        padding-left: 4px;
+        padding-right: 4px;
+        Label {
+            text: root.text;
+            font-weight: 500;
+            overflow: clip;
+            color: root.active ? Theme.accent : area.has-hover ? Theme.text : Theme.text-dim;
+        }
+    }
+    Rectangle {
+        y: parent.height - self.height;
+        height: 2px;
+        border-radius: 1px;
+        background: root.active ? Theme.accent : transparent;
+    }
+    area := TouchArea { }
+}
+
+export component SettingsPage inherits VerticalLayout {
+    spacing: 20px;
+    VerticalLayout {
+        HorizontalLayout {
+            alignment: start;
+            spacing: 20px;
+            for entry in [
+                { text: "General", tab: SettingsTab.general },
+                { text: "Appearance", tab: SettingsTab.appearance },
+                { text: "Library sources", tab: SettingsTab.sources },
+            ]: Tab {
+                text: entry.text;
+                active: App.settings-tab == entry.tab;
+                clicked => { App.open-settings(entry.tab); }
+            }
+        }
+        Rectangle {
+            height: 1px;
+            background: Theme.line;
+        }
+    }
+    if App.settings-tab == SettingsTab.general: GeneralTab { vertical-stretch: 1; }
+    if App.settings-tab == SettingsTab.appearance: AppearanceTab { vertical-stretch: 1; }
+    if App.settings-tab == SettingsTab.sources: SourcesPage { vertical-stretch: 1; }
+}

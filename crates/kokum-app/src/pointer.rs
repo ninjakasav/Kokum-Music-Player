@@ -2,11 +2,10 @@
 //! doesn't tell its new position in the window, and Slint would send the next click to the old one.
 
 use std::cell::Cell;
-use std::rc::Rc;
 
 use slint::platform::{PointerEventButton, WindowEvent};
+use slint::winit_030::EventResult;
 use slint::winit_030::winit::event::{ElementState, MouseButton, WindowEvent as Event};
-use slint::winit_030::{EventResult, WinitWindowAccessor};
 use slint::{PhysicalSize, Window};
 
 #[derive(Default)]
@@ -20,13 +19,6 @@ pub struct Pointer {
 }
 
 impl Pointer {
-    pub fn follow(window: &Window) -> Rc<Self> {
-        let pointer = Rc::new(Self::default());
-        let this = pointer.clone();
-        window.on_winit_window_event(move |window, event| this.event(window, event));
-        pointer
-    }
-
     /// The window is about to change its size, with its top right corner in place.
     pub fn resizing(&self, window: &Window) {
         self.before.set(Some(window.size().width));
@@ -42,7 +34,8 @@ impl Pointer {
         }
     }
 
-    fn event(&self, window: &Window, event: &Event) -> EventResult {
+    /// Must get all of the window's events.
+    pub fn event(&self, window: &Window, event: &Event) -> EventResult {
         match event {
             Event::CursorMoved { position, .. } => {
                 self.position.set(Some((position.x, position.y)));

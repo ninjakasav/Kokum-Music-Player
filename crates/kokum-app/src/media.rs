@@ -1,5 +1,6 @@
 //! Media keys and the system's media controls: MPRIS on Linux, Now Playing on macOS.
 
+use std::rc::Rc;
 use std::time::Duration;
 
 use kokum_core::LibraryTrack;
@@ -8,7 +9,7 @@ use souvlaki::{
     SeekDirection,
 };
 
-use crate::controller::post;
+use crate::controller::{Controller, post};
 
 pub struct Media(MediaControls);
 
@@ -17,7 +18,7 @@ impl Media {
     pub fn new() -> Option<Self> {
         let config = PlatformConfig { dbus_name: "kokum", display_name: "Kokum", hwnd: None };
         let result = MediaControls::new(config).and_then(|mut controls| {
-            controls.attach(|event| post(move |c| handle(c.player(), event)))?;
+            controls.attach(|event| post(move |c| handle(c, event)))?;
             Ok(controls)
         });
         result.inspect_err(|e| log::warn!("no media controls: {e:?}")).ok().map(Self)
@@ -50,7 +51,8 @@ impl Media {
     }
 }
 
-fn handle(player: &kokum_player::Player, event: Event) {
+fn handle(controller: &Rc<Controller>, event: Event) {
+    let player = controller.player();
     let signed = |direction, ms: i64| if direction == SeekDirection::Forward { ms } else { -ms };
     match event {
         Event::Play => player.set_paused(false),
@@ -61,6 +63,7 @@ fn handle(player: &kokum_player::Player, event: Event) {
         Event::Seek(direction) => player.seek_by(signed(direction, 10_000)),
         Event::SeekBy(direction, by) => player.seek_by(signed(direction, by.as_millis() as i64)),
         Event::SetPosition(MediaPosition(at)) => player.seek(at.as_millis() as u64),
+        Event::Raise => controller.show_window(),
         Event::Quit => drop(slint::quit_event_loop()),
         _ => {}
     }

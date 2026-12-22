@@ -1,5 +1,5 @@
 import { ListView } from "std-widgets.slint";
-import { App, Item, Page, ProviderItem, Theme, ViewMode } from "state.slint";
+import { App, Item, Page, ProviderItem, SettingsTab, Theme, ViewMode } from "state.slint";
 import {
     AlbumCard, ChevronButton, CompactRow, Label, MediaCard, MediaRow, PillButton, TextField, TextLink, ViewSwitch
 } from "widgets.slint";
@@ -126,7 +126,7 @@ export component EmptyLibrary inherits VerticalLayout {
         PillButton {
             text: "Add a source";
             primary: true;
-            clicked => { App.navigate(Page.sources); }
+            clicked => { App.open-settings(SettingsTab.sources); }
         }
     }
 }

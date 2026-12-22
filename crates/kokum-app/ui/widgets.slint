@@ -181,7 +181,8 @@ export component TextField inherits Rectangle {
                 vertical-alignment: center;
                 single-line: true;
                 input-type: root.secret ? InputType.password : InputType.text;
-                selection-background-color: Theme.accent;
+                selection-background-color: Theme.accent-fill;
+                selection-foreground-color: Theme.on-accent;
                 accessible-label: root.placeholder;
                 edited => { root.edited(self.text); }
                 accepted => { root.accepted(self.text); }
@@ -206,7 +207,7 @@ export component PillButton inherits Rectangle {
 
     height: 32px;
     border-radius: 16px;
-    background: root.primary ? Theme.accent : root.active ? Theme.accent-soft
+    background: root.primary ? Theme.accent-fill : root.active ? Theme.accent-soft
         : area.has-hover ? Theme.surface-5 : Theme.surface-3;
     opacity: root.enabled ? 1 : 0.5;
     accessible-role: button;
@@ -221,7 +222,7 @@ export component PillButton inherits Rectangle {
             font-weight: 500;
             horizontal-alignment: center;
             overflow: clip;
-            color: root.active && !root.primary ? Theme.accent : Theme.text;
+            color: root.primary ? Theme.on-accent : root.active ? Theme.accent : Theme.text;
         }
     }
     area := TouchArea { enabled: root.enabled; }

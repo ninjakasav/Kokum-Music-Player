@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod accent;
 mod art;
 mod controller;
 mod demo;
@@ -9,6 +10,7 @@ mod model;
 mod place;
 mod pointer;
 mod secrets;
+mod tray;
 mod visual;
 
 use std::path::{Path, PathBuf};
@@ -63,6 +65,9 @@ fn parse_args() -> anyhow::Result<Args> {
 fn main() -> anyhow::Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     let args = parse_args()?;
+    if !args.demo && tray::show_running() {
+        return Ok(());
+    }
 
     let mut registry = ProviderRegistry::with_builtin();
     let mut covers = None;
@@ -99,7 +104,9 @@ fn main() -> anyhow::Result<()> {
             let _ = slint::quit_event_loop();
         });
     }
-    let result = ui.run();
+    controller::open_window()?;
+    // Not until the last window closes: it may only be hidden in the tray.
+    let result = slint::run_event_loop_until_quit();
     controller::stop();
     Ok(result?)
 }
