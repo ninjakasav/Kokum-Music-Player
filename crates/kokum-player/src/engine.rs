@@ -56,8 +56,10 @@ impl Engine {
         let mut mpv = Mpv::with_initializer(|init| {
             // The user's mpv.conf and scripts are for the mpv player, not for Kokum.
             init.set_option("config", "no")?;
-            init.set_option("load-scripts", "no")?;
-            init.set_option("ytdl", "no")?;
+            // An mpv that was built without scripts doesn't know these.
+            for option in ["load-scripts", "ytdl"] {
+                let _ = init.set_option(option, "no");
+            }
             init.set_option("terminal", "no")?;
             init.set_option("idle", "yes")?;
             init.set_option("vid", "no")?;

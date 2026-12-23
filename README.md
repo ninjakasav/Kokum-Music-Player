@@ -72,14 +72,47 @@ Kokum is a native program written in Rust, with [Slint](https://slint.dev) for t
 Get the files from the [Releases](https://github.com/ninjakasav/Kokum-Music-Player/releases) page, or
 [build them yourself](#build-from-source).
 
-> [!IMPORTANT]
-> The ready-made files are for 64-bit Intel and AMD computers with **glibc 2.43 or newer**, which only
-> recent distributions have. `ldd --version` shows yours. If it is older, build from source.
+They are for 64-bit Intel and AMD computers. Pick the one for your system:
+
+| System | File | Tested on |
+|---|---|---|
+| Debian, Ubuntu and relatives | `.deb` | Debian 13, Ubuntu 26.04 |
+| Fedora, openSUSE | `.rpm` | The current Fedora, openSUSE Tumbleweed |
+| Arch Linux | `.pkg.tar.zst` | Arch Linux |
+| Anything else | `.tar.gz` | |
+
+> [!NOTE]
+> All but the Arch package need glibc 2.39 and **mpv 0.38**, or newer. Debian 12 and Ubuntu 24.04
+> are too old for them.
+
+### Debian and Ubuntu
+
+```sh
+sudo apt install ./kokum_0.1.2-1_amd64.deb
+```
+
+To remove it: `sudo apt remove kokum`
+
+### Fedora
+
+```sh
+sudo dnf install ./kokum-0.1.2-1.x86_64.rpm
+```
+
+To remove it: `sudo dnf remove kokum`
+
+### openSUSE
+
+```sh
+sudo zypper install --allow-unsigned-rpm ./kokum-0.1.2-1.x86_64.rpm
+```
+
+To remove it: `sudo zypper remove kokum`
 
 ### Arch Linux
 
 ```sh
-sudo pacman -U kokum-0.1.1-1-x86_64.pkg.tar.zst
+sudo pacman -U kokum-0.1.2-1-x86_64.pkg.tar.zst
 ```
 
 To remove it: `sudo pacman -R kokum`
@@ -89,8 +122,8 @@ To remove it: `sudo pacman -R kokum`
 Install mpv's library (libmpv, from mpv 0.38 or newer) with your package manager, then:
 
 ```sh
-tar -xzf kokum-0.1.1-linux-x86_64.tar.gz
-cd kokum-0.1.1-linux-x86_64
+tar -xzf kokum-0.1.2-linux-x86_64.tar.gz
+cd kokum-0.1.2-linux-x86_64
 ./install.sh
 ```
 
@@ -107,7 +140,7 @@ This installs Kokum for you only, in `~/.local`. For everyone, use
 
 You need:
 
-- Rust 1.92 or newer ([rustup.rs](https://rustup.rs)) and a C compiler
+- Rust 1.95 or newer ([rustup.rs](https://rustup.rs)) and a C compiler
 - pkg-config
 - libmpv from mpv 0.38 or newer, D-Bus and fontconfig, each with its headers
 
@@ -120,8 +153,8 @@ cd Kokum-Music-Player
 scripts/build.sh
 ```
 
-The results are in `dist/`: the archive with its installer and, where `makepkg` exists, the Arch package.
-Install them as above.
+The results are in `dist/`: the archive with its installer, and the packages that your system has the
+tools for (`makepkg`, `dpkg-dev` or `rpmbuild`). Install them as above.
 
 ## First steps
 
@@ -209,6 +242,15 @@ isn't affected.
 
 After changing a dependency, run `scripts/notices.py`. It updates `THIRD-PARTY-LICENSES.txt`, and says so
 if a library comes without a license text.
+
+GitHub checks every push, and builds all packages when something about packaging changes.
+
+### Making a release
+
+1. Raise `version` in `Cargo.toml`, and in the file names in this README. Run `cargo update --workspace`.
+2. Commit, then push a tag with the same version: `git tag -a v0.2.0 -m "Kokum 0.2.0"` and
+   `git push origin main v0.2.0`.
+3. GitHub builds the packages and makes a **draft** release. Write its notes and publish it.
 
 ### Adding a provider
 

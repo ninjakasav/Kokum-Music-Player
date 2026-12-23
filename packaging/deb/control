@@ -1,0 +1,15 @@
+Package: kokum
+Version: @VERSION@-1
+Architecture: @ARCH@
+Maintainer: ninjakasav <112346236+ninjakasav@users.noreply.github.com>
+Installed-Size: @SIZE@
+Depends: @LIBRARIES@, libegl1, libwayland-client0, libwayland-egl1, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0
+Recommends: gnome-keyring | kwalletmanager, xdg-desktop-portal
+Suggests: fonts-inter
+Section: sound
+Priority: optional
+Homepage: https://github.com/ninjakasav/Kokum-Music-Player
+Description: Music player for local folders, Navidrome, Subsonic and Jellyfin
+ Kokum is a light, fast desktop music player. It shows local folders, network
+ folders and music servers as one library, plays without gaps, and has internet
+ radio, a mini player and a visualizer.

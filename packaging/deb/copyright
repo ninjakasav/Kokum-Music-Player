@@ -1,0 +1,12 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Kokum
+Source: https://github.com/ninjakasav/Kokum-Music-Player
+
+Files: *
+Copyright: 2026 ninjakasav
+License: GPL-3
+ On Debian systems, the full text of the GNU General Public License version 3
+ is in /usr/share/common-licenses/GPL-3.
+Comment:
+ The libraries that Kokum contains, and their licenses, are in
+ /usr/share/licenses/kokum/THIRD-PARTY-LICENSES.txt.

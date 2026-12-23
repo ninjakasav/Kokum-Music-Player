@@ -1,0 +1,126 @@
+# Builds all packages: for a release, by hand, and when something about packaging changes.
+name: Packages
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: &packaging
+      - .github/workflows/packages.yml
+      - packaging/**
+      - scripts/**
+      - Cargo.lock
+  pull_request:
+    paths: *packaging
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Archive, .deb and .rpm
+    runs-on: ubuntu-latest
+    # The program needs at least the glibc it was built with, so an older system is better. This is
+    # the oldest Debian whose mpv is new enough.
+    container: debian:13
+    timeout-minutes: 45
+    steps:
+      - name: Install tools and libraries
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential ca-certificates cmake curl dpkg-dev git libdbus-1-dev libfontconfig-dev \
+            libmpv-dev pkg-config rpm
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build
+        shell: bash
+        run: |
+          git config --global --add safe.directory "$PWD"
+          scripts/build.sh archive deb rpm
+      - name: Try the installer
+        shell: bash
+        run: |
+          mkdir /tmp/try
+          tar -xzf dist/kokum-*.tar.gz -C /tmp/try
+          PREFIX=/tmp/kokum /tmp/try/*/install.sh
+          /tmp/kokum/bin/kokum --help
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux
+          path: |
+            dist/kokum-*.tar.gz
+            dist/kokum_*.deb
+            dist/kokum-*.rpm
+          if-no-files-found: error
+
+  arch:
+    name: Arch package
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    timeout-minutes: 45
+    steps:
+      - name: Install tools and libraries
+        run: pacman -Syu --noconfirm --needed cmake dbus fontconfig git libglvnd libxkbcommon mpv rust wayland
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build
+        run: |
+          # makepkg refuses to run as root.
+          useradd --create-home builder
+          chown -R builder .
+          runuser -u builder -- scripts/build.sh arch
+      - name: Install it and try the program
+        run: |
+          pacman -U --noconfirm dist/kokum-*.pkg.tar.zst
+          kokum --help
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arch
+          path: dist/kokum-*.pkg.tar.zst
+          if-no-files-found: error
+
+  try:
+    name: Try on ${{ matrix.system }}
+    needs: linux
+    runs-on: ubuntu-latest
+    container: ${{ matrix.system }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: debian:13
+            install: apt-get update && apt-get install -y ./kokum_*.deb
+            screen: apt-get install -y libgl1-mesa-dri xauth xvfb
+          - system: ubuntu:26.04
+            install: apt-get update && apt-get install -y ./kokum_*.deb
+            screen: apt-get install -y libgl1-mesa-dri xauth xvfb
+          - system: fedora:latest
+            install: dnf install -y ./kokum-*.rpm
+            screen: dnf install -y mesa-dri-drivers xorg-x11-server-Xvfb
+          - system: opensuse/tumbleweed
+            install: zypper --non-interactive install --allow-unsigned-rpm ./kokum-*.rpm
+            screen: zypper --non-interactive install Mesa-dri Mesa-libEGL1 xauth xorg-x11-server-Xvfb xvfb-run
+    steps:
+      - name: Tools that the next step needs
+        if: startsWith(matrix.system, 'opensuse')
+        run: zypper --non-interactive install gzip tar
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux
+      - name: Install the package
+        run: ${{ matrix.install }}
+      # Before anything else is installed that could bring a missing library along.
+      - run: kokum --help
+      # openSUSE's has too few colors for OpenGL unless told otherwise.
+      - name: Show the demo on a virtual screen
+        run: |
+          ${{ matrix.screen }}
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 60 xvfb-run -a -s '-screen 0 1600x1000x24' kokum --screenshot demo.png
+          test -s demo.png
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screen-${{ strategy.job-index }}
+          path: demo.png

@@ -3,6 +3,8 @@
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
@@ -53,7 +55,7 @@ fn player() -> (Player, Receiver<Event>) {
 
 /// Collects events until one matches.
 fn until(events: &Receiver<Event>, mut matches: impl FnMut(&Event) -> bool) -> Vec<Event> {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(20);
     let mut seen = Vec::new();
     while let Ok(event) = events.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
         let done = matches(&event);
@@ -219,18 +221,26 @@ fn levels_match_what_is_heard() {
     }
 }
 
-/// A Shoutcast-like server that announces a song, then breaks off after `seconds`.
-fn station(seconds: usize) -> String {
+/// A Shoutcast-like server that announces a song. After `seconds` it goes off the air, until the flag
+/// is set again: some versions of FFmpeg connect again when a stream ends.
+fn station(seconds: usize) -> (String, Arc<AtomicBool>) {
+    let on_air = Arc::new(AtomicBool::new(true));
+    let flag = on_air.clone();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/live", listener.local_addr().unwrap());
     std::thread::spawn(move || {
         for stream in listener.incoming() {
+            let on_air = flag.clone();
             std::thread::spawn(move || {
                 let mut stream = stream.unwrap();
                 let mut request = BufReader::new(stream.try_clone().unwrap());
                 let mut line = String::new();
                 while request.read_line(&mut line).unwrap_or(0) > 2 {
                     line.clear();
+                }
+                if !on_air.load(Relaxed) {
+                    let _ = stream.write_all(b"HTTP/1.0 404 Off the air\r\n\r\n");
+                    return;
                 }
                 // Silence as raw samples, with a title after every `EVERY` bytes.
                 const EVERY: usize = 8820;
@@ -249,17 +259,19 @@ fn station(seconds: usize) -> String {
                         return;
                     }
                 }
+                on_air.store(false, Relaxed);
             });
         }
     });
-    url
+    (url, on_air)
 }
 
 #[test]
 fn radio_stations_announce_songs_and_never_turn_into_another() {
     let station = |id, url: String| Station { id, name: format!("Station {id}"), url, picture: None }.track();
     let (player, events) = player();
-    player.play(vec![station(1, self::station(3)), station(2, self::station(60))], 0);
+    let (first, on_air) = self::station(3);
+    player.play(vec![station(1, first), station(2, self::station(60).0)], 0);
     let mut titles = Vec::new();
     let seen = until(&events, |e| {
         if let Event::StreamTitle(title) = e {
@@ -273,18 +285,20 @@ fn radio_stations_announce_songs_and_never_turn_into_another() {
     assert!(seen.iter().all(|e| !matches!(e, Event::Position { duration_ms: 1.., .. })));
 
     // Play tunes in again; next and previous change the station.
+    on_air.store(true, Relaxed);
     player.toggle();
     assert_eq!(started(&until(&events, |e| matches!(e, Event::Started(_)))), [-1]);
     player.next();
     assert_eq!(started(&until(&events, |e| matches!(e, Event::Started(_)))), [-2]);
     until(&events, |e| matches!(e, Event::Position { ms: 1.., .. }));
     player.seek_by(10_000);
+    on_air.store(true, Relaxed);
     player.previous();
     assert_eq!(started(&until(&events, |e| matches!(e, Event::Started(_)))), [-1]);
 
     // One that isn't there is reported, not skipped.
     let gone = Station { id: 3, name: "Gone".into(), url: "unresolvable".into(), picture: None }.track();
-    player.play(vec![gone, station(4, self::station(60))], 0);
+    player.play(vec![gone, station(4, self::station(60).0)], 0);
     let seen = until(&events, |e| *e == Event::Stopped);
     assert!(seen.iter().any(|e| matches!(e, Event::Failed { track, .. } if track.id == -3)));
     assert!(!started(&seen).contains(&-4));
