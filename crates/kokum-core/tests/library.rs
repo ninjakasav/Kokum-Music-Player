@@ -668,6 +668,16 @@ fn artists_are_single_and_spellings_merge() {
     let albums = db.artist_albums(&key(&db, "Sonu Nigam")).unwrap();
     assert_eq!((albums.len(), albums[0].name.as_str(), albums[0].track_count), (1, "Film", 2));
     assert_eq!(names(db.artist_albums(&key(&db, "Other One")).unwrap()), ["Film"]);
+    // Each track knows its artists in the credit's order, and its album.
+    let first = db.tracks(&TrackQuery::Search("T2".into()), None).unwrap().remove(0);
+    assert_eq!(first.artists, ["A.R. Rahman", "Shreya Ghosal"]);
+    assert_eq!(
+        db.tracks(&TrackQuery::Search("T0".into()), None).unwrap()[0].artists,
+        ["A.R. Rahman", "Sonu Nigam"]
+    );
+    let solo = TrackQuery::Album { name: "Solo".into(), artist: "A.R. Rahman".into() };
+    assert_eq!(db.album_of(first.id).unwrap(), Some(solo));
+    assert_eq!(db.album_of(-1).unwrap(), None);
     let similar =
         db.tracks(&TrackQuery::Similar(db.tracks(&TrackQuery::All, None).unwrap()[0].id), None).unwrap();
     assert_eq!(similar.len(), 2);
@@ -717,4 +727,22 @@ fn artists_are_single_and_spellings_merge() {
     db.remove_source(id).unwrap();
     db.update_artists().unwrap();
     assert!(artists(&db).is_empty());
+}
+
+#[test]
+fn credits_keep_their_order() {
+    let mut db = Db::in_memory().unwrap();
+    let id = db.add_source("folder", "Music", &Settings::new()).unwrap();
+    let track = |n: &str, artist: &str| {
+        let track = Track { remote_id: n.into(), title: n.into(), artist: artist.into(), ..Track::default() };
+        ScanItem::Track(Box::new(track))
+    };
+    let scan = db.begin_scan(id).unwrap();
+    db.store(id, scan, &[track("1", "Arijit Singh"), track("2", "Pritam • Arijit Singh")]).unwrap();
+    // Not known before the library was looked through.
+    assert!(db.tracks(&TrackQuery::All, None).unwrap()[1].artists.is_empty());
+    db.update_artists().unwrap();
+    let second = db.tracks(&TrackQuery::All, None).unwrap().remove(1);
+    assert_eq!(second.artists, ["Pritam", "Arijit Singh"]);
+    assert_eq!(db.album_of(second.id).unwrap(), None);
 }

@@ -265,6 +265,94 @@ export component NavItem inherits Rectangle {
     area := TouchArea { }
 }
 
+// A name within a line of text. Where the line ends, it is cut off.
+component NameLink inherits HorizontalLayout {
+    in property <string> before;
+    in property <string> text;
+    in property <string> label;
+    in property <length> size;
+    // Where the line ends, from this element's left.
+    in property <length> end;
+    callback clicked <=> area.clicked;
+    if root.before != "": Label {
+        text: root.before;
+        font-size: root.size;
+        color: Theme.text-faint;
+        overflow: clip;
+    }
+    area := TouchArea {
+        min-width: name.preferred-width;
+        mouse-cursor: pointer;
+        accessible-role: button;
+        accessible-label: root.label;
+        accessible-action-default => { self.clicked(); }
+        name := Label {
+            x: 0;
+            width: max(0px, min(parent.width, root.end - area.x));
+            height: 100%;
+            text: root.text;
+            font-size: root.size;
+            color: area.has-hover ? Theme.accent : Theme.text-faint;
+        }
+        if area.has-hover: Rectangle {
+            x: 0;
+            y: (parent.height + name.preferred-height) / 2 - 1px;
+            width: name.width;
+            height: 1px;
+            background: Theme.accent;
+        }
+    }
+}
+
+// A track's artists and album in one line; each name opens its page.
+export component TrackLinks inherits Rectangle {
+    in property <Item> item;
+    in property <bool> show-artists: true;
+    in property <bool> show-album;
+    in property <bool> centered;
+    in property <length> size: 11px;
+    in property <string> suffix;
+    // Radio stations have a text instead.
+    property <bool> plain: root.show-artists && root.item.artists.length == 0 && root.item.subtitle != "";
+    min-width: 0;
+    preferred-width: 0;
+    horizontal-stretch: 1;
+    preferred-height: row.preferred-height;
+    clip: true;
+    row := HorizontalLayout {
+        x: root.centered ? max(0px, (root.width - self.preferred-width) / 2) : 0px;
+        width: self.preferred-width;
+        if root.plain: Label {
+            max-width: root.width;
+            text: root.item.subtitle;
+            font-size: root.size;
+            color: Theme.text-faint;
+        }
+        for name[i] in root.show-artists ? root.item.artists : []: NameLink {
+            before: i > 0 ? ", " : "";
+            text: name;
+            label: "Artist: " + name;
+            size: root.size;
+            end: root.width - row.x - self.x;
+            clicked => { App.open-artist(name); }
+        }
+        if root.show-album && root.item.album != "": NameLink {
+            before: root.show-artists && (root.plain || root.item.artists.length > 0) ? "  ·  " : "";
+            text: root.item.album;
+            label: "Album: " + root.item.album;
+            size: root.size;
+            end: root.width - row.x - self.x;
+            clicked => { App.open-album-of(root.item.id); }
+        }
+        if root.suffix != "": Label {
+            text: root.suffix;
+            font-size: root.size;
+            color: Theme.text-faint;
+            overflow: clip;
+        }
+    }
+}
+
 // Artwork, two lines of text and an optional detail: playlists, track cards and list rows.
 export component MediaRow inherits Rectangle {
     in property <Item> item;
@@ -274,6 +362,8 @@ export component MediaRow inherits Rectangle {
     in property <bool> current;
     in property <bool> show-plays;
     in property <bool> show-detail: true;
+    // For tracks: the artists and the album open their pages.
+    in property <bool> links;
     callback clicked <=> area.clicked;
 
     border-radius: 10px;
@@ -281,59 +371,65 @@ export component MediaRow inherits Rectangle {
     accessible-role: button;
     accessible-label: root.item.title + ", " + root.item.subtitle;
     accessible-action-default => { area.clicked(); }
-    HorizontalLayout {
-        padding-left: root.inset;
-        padding-right: root.inset;
-        spacing: 10px;
-        VerticalLayout {
-            alignment: center;
-            Art {
-                item: root.item;
-                width: root.art-size;
-                height: root.art-size;
-                radius: 8px;
+    // Around the content, so that links come first.
+    area := TouchArea {
+        HorizontalLayout {
+            padding-left: root.inset;
+            padding-right: root.inset;
+            spacing: 10px;
+            VerticalLayout {
+                alignment: center;
+                Art {
+                    item: root.item;
+                    width: root.art-size;
+                    height: root.art-size;
+                    radius: 8px;
+                }
             }
-        }
-        VerticalLayout {
-            horizontal-stretch: 1;
-            alignment: center;
-            spacing: 2px;
-            Label {
-                text: root.item.title;
-                color: root.current ? Theme.accent : Theme.text;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Label {
+                    text: root.item.title;
+                    color: root.current ? Theme.accent : Theme.text;
+                }
+                if root.links: TrackLinks {
+                    item: root.item;
+                    show-album: true;
+                }
+                if !root.links: Label {
+                    text: root.item.subtitle;
+                    font-size: 11px;
+                    color: Theme.text-faint;
+                }
             }
-            Label {
-                text: root.item.subtitle;
+            if root.item.favorite: VerticalLayout {
+                alignment: center;
+                Image {
+                    source: @image-url("icons/heart-small.svg");
+                    width: 12px;
+                    height: 12px;
+                    image-fit: contain;
+                    colorize: Theme.accent;
+                    accessible-role: image;
+                    accessible-label: "Favorite";
+                }
+            }
+            if root.show-plays && root.item.plays != "": Label {
+                text: root.item.plays;
                 font-size: 11px;
                 color: Theme.text-faint;
+                overflow: clip;
             }
-        }
-        if root.item.favorite: VerticalLayout {
-            alignment: center;
-            Image {
-                source: @image-url("icons/heart-small.svg");
-                width: 12px;
-                height: 12px;
-                image-fit: contain;
-                colorize: Theme.accent;
-                accessible-role: image;
-                accessible-label: "Favorite";
+            if root.show-detail && root.item.detail != "": Label {
+                text: root.item.detail;
+                font-size: 11px;
+                color: Theme.text-faint;
+                overflow: clip;
             }
-        }
-        if root.show-plays && root.item.plays != "": Label {
-            text: root.item.plays;
-            font-size: 11px;
-            color: Theme.text-faint;
-            overflow: clip;
-        }
-        if root.show-detail && root.item.detail != "": Label {
-            text: root.item.detail;
-            font-size: 11px;
-            color: Theme.text-faint;
-            overflow: clip;
         }
     }
-    area := TouchArea { }
 }
 
 export component AlbumCard inherits Rectangle {
@@ -436,118 +532,153 @@ export component ViewSwitch inherits VerticalLayout {
 export component CompactRow inherits Rectangle {
     in property <Item> item;
     in property <bool> current;
+    in property <bool> links;
     callback clicked <=> area.clicked;
     border-radius: 6px;
     background: area.has-hover ? Theme.surface-3 : transparent;
     accessible-role: button;
     accessible-label: root.item.title + ", " + root.item.subtitle;
     accessible-action-default => { area.clicked(); }
-    HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 12px;
-        Label {
-            preferred-width: 0;
-            horizontal-stretch: 3;
-            text: root.item.title;
-            color: root.current ? Theme.accent : Theme.text;
-        }
-        Label {
-            preferred-width: 0;
-            horizontal-stretch: 2;
-            text: root.item.subtitle;
-            font-size: 12px;
-            color: Theme.text-faint;
-        }
-        VerticalLayout {
-            width: 12px;
-            alignment: center;
-            if root.item.favorite: Image {
-                source: @image-url("icons/heart-small.svg");
-                height: 12px;
-                image-fit: contain;
-                colorize: Theme.accent;
-                accessible-role: image;
-                accessible-label: "Favorite";
+    // Around the content, so that links come first.
+    area := TouchArea {
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 10px;
+            spacing: 12px;
+            Label {
+                preferred-width: 0;
+                horizontal-stretch: 3;
+                text: root.item.title;
+                color: root.current ? Theme.accent : Theme.text;
+            }
+            if root.links: TrackLinks {
+                horizontal-stretch: 2;
+                item: root.item;
+                size: 12px;
+            }
+            if root.links: TrackLinks {
+                horizontal-stretch: 2;
+                item: root.item;
+                show-artists: false;
+                show-album: true;
+                size: 12px;
+            }
+            if !root.links: Label {
+                preferred-width: 0;
+                horizontal-stretch: 2;
+                text: root.item.subtitle;
+                font-size: 12px;
+                color: Theme.text-faint;
+            }
+            VerticalLayout {
+                width: 12px;
+                alignment: center;
+                if root.item.favorite: Image {
+                    source: @image-url("icons/heart-small.svg");
+                    height: 12px;
+                    image-fit: contain;
+                    colorize: Theme.accent;
+                    accessible-role: image;
+                    accessible-label: "Favorite";
+                }
+            }
+            Label {
+                width: 56px;
+                text: root.item.plays;
+                font-size: 11px;
+                color: Theme.text-faint;
+                horizontal-alignment: right;
+            }
+            Label {
+                width: 64px;
+                text: root.item.detail;
+                font-size: 11px;
+                color: Theme.text-faint;
+                horizontal-alignment: right;
             }
         }
-        Label {
-            width: 56px;
-            text: root.item.plays;
-            font-size: 11px;
-            color: Theme.text-faint;
-            horizontal-alignment: right;
-        }
-        Label {
-            width: 64px;
-            text: root.item.detail;
-            font-size: 11px;
-            color: Theme.text-faint;
-            horizontal-alignment: right;
-        }
     }
-    area := TouchArea { }
 }
 
 // A cover as wide as the card, with two lines below it.
 export component MediaCard inherits Rectangle {
     in property <Item> item;
     in property <bool> current;
+    // For tracks: a line for the artists and one for the album, which open their pages.
+    in property <bool> links;
     callback clicked <=> area.clicked;
     accessible-role: button;
     accessible-label: root.item.title + ", " + root.item.subtitle;
     accessible-action-default => { area.clicked(); }
-    Art {
-        x: 0;
-        y: 0;
-        width: root.width;
-        height: root.width;
-        radius: 12px;
-        item: root.item;
-    }
-    Rectangle {
-        x: 0;
-        y: 0;
-        width: root.width;
-        height: root.width;
-        border-radius: 12px;
-        border-width: root.current ? 2px : 0px;
-        border-color: Theme.accent;
-        background: area.has-hover ? #ffffff1a : transparent;
-    }
-    HorizontalLayout {
-        x: 0;
-        y: root.width + 6px;
-        width: root.width;
-        height: 20px;
-        spacing: 6px;
-        Label {
-            horizontal-stretch: 1;
-            text: root.item.title;
-            font-weight: 500;
-            color: root.current ? Theme.accent : Theme.text;
+    // Around the content, so that links come first.
+    area := TouchArea {
+        Art {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.width;
+            radius: 12px;
+            item: root.item;
         }
-        if root.item.favorite: VerticalLayout {
-            alignment: center;
-            Image {
-                source: @image-url("icons/heart-small.svg");
-                width: 12px;
-                height: 12px;
-                image-fit: contain;
-                colorize: Theme.accent;
-                accessible-role: image;
-                accessible-label: "Favorite";
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.width;
+            border-radius: 12px;
+            border-width: root.current ? 2px : 0px;
+            border-color: Theme.accent;
+            background: area.has-hover ? #ffffff1a : transparent;
+        }
+        HorizontalLayout {
+            x: 0;
+            y: root.width + 6px;
+            width: root.width;
+            height: 20px;
+            spacing: 6px;
+            Label {
+                horizontal-stretch: 1;
+                text: root.item.title;
+                font-weight: 500;
+                color: root.current ? Theme.accent : Theme.text;
+            }
+            if root.item.favorite: VerticalLayout {
+                alignment: center;
+                Image {
+                    source: @image-url("icons/heart-small.svg");
+                    width: 12px;
+                    height: 12px;
+                    image-fit: contain;
+                    colorize: Theme.accent;
+                    accessible-role: image;
+                    accessible-label: "Favorite";
+                }
             }
         }
+        if root.links: TrackLinks {
+            x: 0;
+            y: root.width + 26px;
+            width: root.width;
+            height: 16px;
+            item: root.item;
+        }
+        if root.links: TrackLinks {
+            x: 0;
+            y: root.width + 42px;
+            width: root.width;
+            height: 16px;
+            item: root.item;
+            show-artists: false;
+            show-album: true;
+        }
+        if !root.links: Label {
+            x: 0;
+            y: root.width + 26px;
+            width: root.width;
+            height: 16px;
+            text: root.item.subtitle;
+            font-size: 11px;
+            color: Theme.text-faint;
+        }
     }
-    Label {
-        x: 0;
-        y: root.width + 26px;
-        width: root.width;
-        height: 16px;
-        text: root.item.subtitle;
-        font-size: 11px;
-        color: Theme.text-faint;
-    }
-    area := TouchArea { }
 }

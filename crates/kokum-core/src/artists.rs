@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use icu_normalizer::DecomposingNormalizerBorrowed;
 
 /// Rises when the rules change, so that libraries are brought up to date.
-pub const RULES: u32 = 1;
+pub const RULES: u32 = 2;
 
 /// Separates the artists that a server or a file lists one by one.
 pub const LISTED: char = '\n';

@@ -5,6 +5,9 @@ export struct Item {
     id: int,
     title: string,
     subtitle: string,
+    // Only for tracks: what the subtitle's names and the album link to.
+    artists: [string],
+    album: string,
     detail: string,
     tags: [string],
     art: image,
@@ -197,6 +200,9 @@ export global App {
     callback open-group(int);
     callback search(string);
     callback show-artist(ArtistTab);
+    // The album that a track is on.
+    callback open-album-of(track: int);
+    callback open-artist(name: string);
     // Looks for artists to merge the shown one with; without a text, for similar names.
     callback find-artists(text: string);
     // Merges the shown artist into one of the matches.

@@ -76,6 +76,7 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 | U14 | An artist's page has the tracks that credit the artist, and the albums they are credited or appear on. | done |
 | U15 | Search looks through the current page: artists, albums, genres, favorites, a playlist, or one artist's tracks or albums. Elsewhere it searches all tracks. Spelling differences as in L15 don't matter for names. | done |
 | U16 | Each Home section can be hidden. With all of them hidden, the queue fills the page. Remembered. | done |
+| U17 | In lists of tracks, each artist and the album are links to their pages. So are the cover (album) and the artists in Now Playing; from the mini player they open the full window. | done |
 
 ## 4. Quality
 

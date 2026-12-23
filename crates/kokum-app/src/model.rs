@@ -69,6 +69,8 @@ pub fn track_item(track: &LibraryTrack) -> Item {
         id: track.id as i32,
         title: (&track.title).into(),
         subtitle: (&track.artist).into(),
+        artists: ModelRc::new(VecModel::from_iter(track.artists.iter().map(SharedString::from))),
+        album: (&track.album).into(),
         detail: length.into(),
         tags: ModelRc::new(VecModel::from(tags)),
         top,

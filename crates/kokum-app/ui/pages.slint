@@ -153,6 +153,7 @@ component ItemsView inherits Rectangle {
                 art-size: 40px;
                 item: item;
                 show-plays: true;
+                links: root.tracks;
                 current: root.is-current(item.id);
                 clicked => { root.picked(i); }
             }
@@ -164,6 +165,7 @@ component ItemsView inherits Rectangle {
             CompactRow {
                 x: 0;
                 width: parent.width - 14px;
+                links: root.tracks;
                 item: item;
                 current: root.is-current(item.id);
                 clicked => { root.picked(i); }
@@ -175,16 +177,18 @@ component ItemsView inherits Rectangle {
         property <length> space: root.width - 14px + self.gap;
         property <int> columns: max(1, floor(self.space / 166px));
         property <length> card: self.space / self.columns - self.gap;
+        property <length> text: root.tracks ? 60px : 44px;
         for row in ceil(root.items.length / grid.columns): Rectangle {
-            height: grid.card + 60px;
+            height: grid.card + grid.text + 16px;
             for column in grid.columns: Rectangle {
                 property <int> index: row * grid.columns + column;
                 x: column * (grid.card + grid.gap);
                 y: 0;
                 width: grid.card;
-                height: grid.card + 44px;
+                height: grid.card + grid.text;
                 if self.index < root.items.length: MediaCard {
                     item: root.items[parent.index];
+                    links: root.tracks;
                     current: root.is-current(self.item.id);
                     clicked => { root.picked(parent.index); }
                 }

@@ -306,6 +306,8 @@ impl Controller {
         on!(on_see_all, |c, section| c.see_all(section as usize));
         on!(on_open_group, |c, row| c.open_group(row as usize));
         on!(on_show_artist, |c, tab| c.show_artist(tab));
+        on!(on_open_album_of, |c, id| c.open_album_of(id.into()));
+        on!(on_open_artist, |c, name| c.open_artist_named(name.into()));
         on!(on_find_artists, |c, text| c.find_artists(text.into()));
         on!(on_merge_artist, |c, row| c.merge_artist(row as usize));
         on!(on_separate_artist, |c, name| c.separate_artist(name.into()));
@@ -652,6 +654,31 @@ impl Controller {
 
     fn show_album(&self, album: Group) {
         self.show_page(&album.name.clone(), TrackQuery::Album { name: album.name, artist: album.artist });
+    }
+
+    /// The album that a track is on.
+    pub fn open_album_of(&self, track: i64) {
+        self.query(
+            move |library| library.db().album_of(track),
+            |c, album| {
+                if let Some(TrackQuery::Album { name, artist }) = album {
+                    c.leave_mini();
+                    c.show_page(&name.clone(), TrackQuery::Album { name, artist });
+                }
+            },
+        );
+    }
+
+    pub fn open_artist_named(&self, name: String) {
+        self.query(
+            move |library| library.db().artist_named(&name),
+            |c, artist| {
+                if let Some(artist) = artist {
+                    c.leave_mini();
+                    c.open_artist(artist);
+                }
+            },
+        );
     }
 
     /// Tracks that aren't one of the sidebar's pages.
@@ -1638,6 +1665,13 @@ impl Controller {
     }
 
     // Window
+
+    /// Pages are only in the full window.
+    fn leave_mini(&self) {
+        if self.ui.upgrade().is_some_and(|ui| ui.global::<App>().get_compact()) {
+            self.set_mini(false);
+        }
+    }
 
     /// Starts the animation; the window has the larger size throughout.
     pub fn set_mini(&self, mini: bool) {

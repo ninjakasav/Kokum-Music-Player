@@ -127,7 +127,7 @@ CREATE TABLE artist_names (
 CREATE TABLE track_artists (
     artist_id INTEGER NOT NULL,
     track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
-    -- 0 when only the album names the artist.
+    -- The place in the track's credit, from 1; 0 when only the album names the artist.
     credited INTEGER NOT NULL,
     PRIMARY KEY (artist_id, track_id)
 ) WITHOUT ROWID;
@@ -146,7 +146,9 @@ pub const MERGE_ARTISTS: &str = "merge-artists";
 const ARTISTS_STATE: &str = "artists-state";
 
 const COLUMNS: &str = "t.id, t.source_id, t.remote_id, t.title, t.artist, t.album, t.genre, t.year, \
-                       t.duration_ms, t.artwork_id, t.favorite, t.play_count";
+                       t.duration_ms, t.artwork_id, t.favorite, t.play_count, \
+                       (SELECT group_concat(a.name, char(10) ORDER BY c.credited) FROM track_artists c \
+                        JOIN artists a ON a.id = c.artist_id WHERE c.track_id = t.id AND c.credited)";
 
 /// A configured source, without its secrets.
 #[derive(Debug, Clone, PartialEq)]
@@ -189,7 +191,9 @@ impl Db {
             _ => return Err(Error::Settings("The library was made by a newer version of Kokum".into())),
         }
         let mut db = Self { conn };
-        if version < 4 {
+        // Made by other rules, or not at all.
+        let state = db.preference(ARTISTS_STATE)?.unwrap_or_default();
+        if !state.starts_with(&format!("{}-", artists::RULES)) {
             db.update_artists()?;
         }
         Ok(db)
@@ -379,6 +383,15 @@ impl Db {
             .ok_or(Error::NotFound("track"))
     }
 
+    /// The query for the album that a track is on, if it is on one.
+    pub fn album_of(&self, id: i64) -> Result<Option<TrackQuery>> {
+        let mut statement = self
+            .conn
+            .prepare_cached("SELECT album, album_artist FROM tracks WHERE id = ? AND album <> ''")?;
+        let album = |r: &Row| Ok(TrackQuery::Album { name: r.get(0)?, artist: r.get(1)? });
+        Ok(statement.query_row([id], album).optional()?)
+    }
+
     pub fn tracks(&self, query: &TrackQuery, limit: Option<u32>) -> Result<Vec<LibraryTrack>> {
         const BY_ALBUM: &str =
             "t.album_artist COLLATE NOCASE, t.year, t.album COLLATE NOCASE, t.disc_no, t.track_no, t.title";
@@ -488,9 +501,9 @@ impl Db {
         let rows = statement.query_map(params, |r| {
             Ok(Group {
                 sample: track(r)?,
-                name: r.get(12)?,
-                artist: r.get(13)?,
-                track_count: r.get(14)?,
+                name: r.get(13)?,
+                artist: r.get(14)?,
+                track_count: r.get(15)?,
                 album_count: 0,
                 key: String::new(),
             })
@@ -510,11 +523,11 @@ impl Db {
         let rows = statement.query_map(params, |r| {
             Ok(Group {
                 sample: track(r)?,
-                name: r.get(12)?,
+                name: r.get(13)?,
                 artist: String::new(),
-                track_count: r.get(13)?,
-                album_count: r.get(14)?,
-                key: r.get(15)?,
+                track_count: r.get(14)?,
+                album_count: r.get(15)?,
+                key: r.get(16)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -628,8 +641,8 @@ impl Db {
             }
         }
         let mut state = DefaultHasher::new();
-        (artists::RULES, split, merge, &rules, &credits.values, &albums.values, &tracks).hash(&mut state);
-        let state = state.finish().to_string();
+        (split, merge, &rules, &credits.values, &albums.values, &tracks).hash(&mut state);
+        let state = format!("{}-{}", artists::RULES, state.finish());
         if self.preference(ARTISTS_STATE)?.as_deref() == Some(&state) {
             return Ok(());
         }
@@ -671,8 +684,9 @@ impl Db {
             )?;
             for &(track, album, own, by_album) in &tracks {
                 for (credit, is_own) in [(own, true), (by_album, false)] {
-                    for &artist in &credited[credit] {
-                        if link.execute(params![artist as i64, track, is_own])? == 0 {
+                    for (place, &artist) in credited[credit].iter().enumerate() {
+                        let place = if is_own { place as i64 + 1 } else { 0 };
+                        if link.execute(params![artist as i64, track, place])? == 0 {
                             continue;
                         }
                         let stats = &mut stats[artist];
@@ -848,5 +862,9 @@ fn track(r: &Row) -> rusqlite::Result<LibraryTrack> {
         artwork_id: r.get(9)?,
         favorite: r.get(10)?,
         play_count: r.get(11)?,
+        artists: r
+            .get::<_, Option<String>>(12)?
+            .map(|names| names.split(artists::LISTED).map(Into::into).collect())
+            .unwrap_or_default(),
     })
 }

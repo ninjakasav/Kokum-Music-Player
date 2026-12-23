@@ -1,5 +1,5 @@
 import { App, RepeatMode, Theme, VisualizerMode } from "state.slint";
-import { Art, IconButton, Label, Slider } from "widgets.slint";
+import { Art, IconButton, Label, Slider, TrackLinks } from "widgets.slint";
 
 component TitleBarButton inherits IconButton {
     width: 28px;
@@ -122,6 +122,17 @@ export component NowPlaying inherits VerticalLayout {
                 item: App.now;
                 radius: 16px;
             }
+            if App.has-track && App.now.album != "": TouchArea {
+                mouse-cursor: pointer;
+                accessible-role: button;
+                accessible-label: "Album: " + App.now.album;
+                accessible-action-default => { self.clicked(); }
+                clicked => { App.open-album-of(App.now.id); }
+                Rectangle {
+                    border-radius: 16px;
+                    background: parent.has-hover ? #ffffff1a : transparent;
+                }
+            }
         }
     }
     VerticalLayout {
@@ -134,10 +145,11 @@ export component NowPlaying inherits VerticalLayout {
             font-weight: 600;
             horizontal-alignment: center;
         }
-        Label {
-            text: App.now.subtitle + (App.now.plays != "" ? "  ·  " + App.now.plays : "");
-            color: Theme.text-faint;
-            horizontal-alignment: center;
+        TrackLinks {
+            item: App.now;
+            centered: true;
+            size: 13px;
+            suffix: App.now.plays != "" ? "  ·  " + App.now.plays : "";
         }
     }
     HorizontalLayout {

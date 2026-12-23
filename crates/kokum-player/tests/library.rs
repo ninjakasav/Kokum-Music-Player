@@ -102,6 +102,7 @@ fn remote_track() -> LibraryTrack {
         remote_id: "1".into(),
         title: "T".into(),
         artist: String::new(),
+        artists: Vec::new(),
         album: String::new(),
         genre: String::new(),
         year: None,

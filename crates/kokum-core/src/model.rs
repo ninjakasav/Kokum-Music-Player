@@ -36,6 +36,8 @@ pub struct LibraryTrack {
     pub remote_id: String,
     pub title: String,
     pub artist: String,
+    /// The credited artists one by one, by the names they have in the library.
+    pub artists: Vec<String>,
     pub album: String,
     pub genre: String,
     pub year: Option<i32>,
