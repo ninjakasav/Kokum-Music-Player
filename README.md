@@ -1,35 +1,205 @@
-# Kokum
+<p align="center">
+  <img src="packaging/kokum.svg" width="96" alt="">
+</p>
 
-A lightweight desktop music player with a pluggable library: local folders, network folders,
-Navidrome, Subsonic and Jellyfin, all in one index. Rust, [Slint](https://slint.dev) and libmpv.
+<h1 align="center">Kokum</h1>
 
-- [Requirements and status](docs/REQUIREMENTS.md)
-- Design: `Music Player.figcraft` ("Aurora Player")
+<p align="center">
+  A light, fast desktop music player for your own music:<br>
+  local folders, network folders, Navidrome, Subsonic and Jellyfin, all in one library.
+</p>
 
-## Run
+![Kokum's Home page, with the queue, recent and most played tracks, and the player](docs/screenshot.png)
 
-Needs Rust 1.92, libmpv 0.38 or newer with its headers, and on Linux the D-Bus and fontconfig headers.
+Kokum is a native program written in Rust, with [Slint](https://slint.dev) for the interface and
+[mpv](https://mpv.io)'s library for playback. There is no web view inside. It runs on Linux; see
+[Platforms](#platforms) for Windows and macOS.
+
+**Contents:** [Features](#features) · [Install](#install) · [First steps](#first-steps) ·
+[Keyboard](#keyboard) · [Your data](#your-data) · [Platforms](#platforms) ·
+[Known limits](#known-limits) · [Development](#development) · [License](#license)
+
+## Features
+
+### One library from many places
+
+| Source | What you need |
+|---|---|
+| Local folder | A folder with music files. A rescan reads only the files that changed. |
+| Network folder | An SMB, NFS or WebDAV share that your system has mounted |
+| Navidrome | The server's address, your user name and password |
+| Subsonic | The same, for any Subsonic-compatible server |
+| Jellyfin | The same |
+
+- Add as many sources as you like, also several of one kind. You browse and search them together.
+- Browsing and search keep working while a server is offline, and a failed sync never removes tracks.
+- Favorites go both ways between Kokum and your server, and your plays are reported to it.
+- Navidrome and Subsonic can send a lower bitrate for slow connections.
+
+### Playback
+
+- FLAC, ALAC, MP3, AAC, Opus, Vorbis, WAV and more, without gaps between tracks
+- Queue, shuffle, repeat, 10-second jumps, media keys and your desktop's media controls
+- Internet radio: add a station by its address (a stream, HLS, or an M3U or PLS file) and see the song
+  it announces
+
+### Tidy artists
+
+- A track by several artists appears under each of them, not under one long combined name.
+- Different spellings of a name, such as "Ajay Atul" and "Ajay - Atul", become one artist.
+- You can merge or separate names by hand, or turn both rules off. Your files and servers are never
+  changed by this.
+
+### An interface that gets out of the way
+
+- A mini player, and a visualizer with waves or bars that moves with the music
+- Tracks, albums, artists and genres as a list, a compact list or a grid
+- Playlists and stations with your own artwork, from a right click
+- Home sections you can expand or hide, any accent color, and a tray icon
+
+![Albums as a grid](docs/albums.png)
+
+<p align="center">
+  <img src="docs/mini.png" width="300" alt="The mini player with the waves visualizer">
+  &nbsp;&nbsp;
+  <img src="docs/mini-bars.png" width="300" alt="The mini player with the bars visualizer">
+</p>
+
+<sub>The pictures show Kokum's built-in sample data.</sub>
+
+## Install
+
+Get the files from the [Releases](https://github.com/ninjakasav/Kokum-Music-Player/releases) page, or
+[build them yourself](#build-from-source).
+
+> [!IMPORTANT]
+> The ready-made files are for 64-bit Intel and AMD computers with **glibc 2.43 or newer**, which only
+> recent distributions have. `ldd --version` shows yours. If it is older, build from source.
+
+### Arch Linux
 
 ```sh
-cargo run --release             # the player
+sudo pacman -U kokum-0.1.0-1-x86_64.pkg.tar.zst
+```
+
+To remove it: `sudo pacman -R kokum`
+
+### Other distributions
+
+Install mpv's library (libmpv, from mpv 0.38 or newer) with your package manager, then:
+
+```sh
+tar -xzf kokum-0.1.0-linux-x86_64.tar.gz
+cd kokum-0.1.0-linux-x86_64
+./install.sh
+```
+
+This installs Kokum for you only, in `~/.local`. For everyone, use
+`sudo PREFIX=/usr/local ./install.sh`. To remove it, run the same command with `--uninstall` at the end.
+
+### Optional
+
+- A keychain such as GNOME Keyring or KWallet, to remember the passwords of your servers
+- The [Inter](https://rsms.me/inter/) typeface, which Kokum was designed with. Without it, Kokum uses
+  your system's font.
+
+### Build from source
+
+You need:
+
+- Rust 1.92 or newer ([rustup.rs](https://rustup.rs)) and a C compiler
+- pkg-config
+- libmpv from mpv 0.38 or newer, D-Bus and fontconfig, each with its headers
+
+On Arch Linux, that is `sudo pacman -S --needed rust base-devel mpv dbus fontconfig`. Other
+distributions often have the headers in separate packages that end in `-dev` or `-devel`.
+
+```sh
+git clone https://github.com/ninjakasav/Kokum-Music-Player.git
+cd Kokum-Music-Player
+scripts/build.sh
+```
+
+The results are in `dist/`: the archive with its installer and, where `makepkg` exists, the Arch package.
+Install them as above.
+
+## First steps
+
+To look around first, start `kokum --demo`. It has sample data, makes no sound and saves nothing.
+
+1. Open **Settings > Library sources**.
+2. Choose a kind of source, fill in the form and add it. Kokum checks the connection first.
+3. Wait for the first sync. After that, Kokum syncs when it starts and when you press **Sync**.
+
+Some things that are easy to miss:
+
+- **Right-click** a playlist or radio station to rename, edit or remove it, or to choose its artwork.
+- **Click** the cover in the player to open its album, or an artist's name to open the artist.
+- **Search** looks through the page you are on: artists on Artists, albums on Albums, and so on.
+- The **arrow** at the top of the player switches to the mini player and back.
+- The **wave button** below the play controls changes the visualizer or turns it off.
+
+> [!WARNING]
+> Renaming or removing a playlist that comes from Navidrome or Subsonic also changes it **on the
+> server**. Removing deletes it there for good. Kokum tells you before it does.
+
+## Keyboard
+
+| Key | Action |
+|---|---|
+| Space | Play or pause |
+| Left, Right | 10 seconds back or forward |
+| Ctrl + Left, Ctrl + Right | Previous or next track |
+
+## Your data
+
+- Kokum has no account, no ads and no telemetry. It connects only to the servers and radio stations you
+  add.
+- Passwords are kept in your system's keychain, never in Kokum's files.
+- Kokum never changes your music files.
+
+| What | Where, on Linux |
+|---|---|
+| Library, playlists, stations and settings | `~/.local/share/kokum` |
+| Saved covers, up to 300 MB | `~/.cache/kokum` |
+
+Uninstalling keeps both folders; delete them if you don't need them. An older version of Kokum may not
+open a library that a newer one has used, so keep a copy of `~/.local/share/kokum` if you might go back.
+
+## Platforms
+
+| System | State |
+|---|---|
+| Linux | Works. Developed and used on Arch Linux with KDE Plasma on Wayland. |
+| GNOME | Not tested. The tray icon needs an extension there. |
+| Windows, macOS | Never built or tested. The code is meant to support them, but there are no packages yet. On Windows, media keys and the visualizer are missing. |
+
+Kokum has been used with a real Navidrome library of over 14,000 tracks. On real servers, Subsonic was
+only tried for signing in and part of a sync, and Jellyfin only for signing in; the rest is covered by
+automated tests. Reports about either are welcome in the
+[issues](https://github.com/ninjakasav/Kokum-Music-Player/issues).
+
+## Known limits
+
+- Folders aren't watched: press **Sync** to see new files, or restart Kokum.
+- To change a source's address or password, remove the source and add it again.
+- You can't choose the output device in Kokum; it uses your system's default.
+- ReplayGain is on when tracks have it, but it is little tested and has no setting.
+- Renaming or removing a Jellyfin playlist only changes it in Kokum.
+
+The full list of features and their state is in [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
+
+## Development
+
+```sh
+cargo run --release             # the player, with your real library
 cargo run -- --demo             # sample data, nothing is saved, no sound
-cargo test --workspace          # the format test also needs ffmpeg
+cargo test --workspace          # one test also needs ffmpeg
+scripts/build.sh --check        # formatting, linter, tests, then the packages
 ```
 
-The interface uses the Inter typeface when it is installed, else the system's default.
-
-## Build packages
-
-```sh
-scripts/build.sh                # into dist/: an archive with an installer, and an Arch package
-scripts/build.sh --check        # the same, after the linter and all tests
-```
-
-Install the Arch package with `sudo pacman -U dist/kokum-*.pkg.tar.zst`, or unpack the archive and run
-`./install.sh` (for you only; `./install.sh --uninstall` removes it). A build runs on distributions
-whose glibc is at least as new as the one it was built with. Windows and macOS have no script yet.
-
-## Layout
+Quit a running Kokum before `cargo run`; otherwise it only shows the one that runs already. The demo
+isn't affected.
 
 | Crate | What it does |
 |---|---|
@@ -37,7 +207,7 @@ whose glibc is at least as new as the one it was built with. Windows and macOS h
 | `kokum-player` | Queue and gapless playback on libmpv |
 | `kokum-app` | The Slint interface (`ui/`), the controller, artwork, keychain and media keys |
 
-## Adding a provider
+### Adding a provider
 
 1. Implement `LibraryProvider` (`crates/kokum-core/src/provider.rs`). `check`, `scan`, `stream` and
    `artwork` are required; favorites, playlists and playback reports are optional capabilities.
