@@ -38,6 +38,14 @@ export struct SourceItem {
     status: string,
     failed: bool,
     syncing: bool,
+    // What doesn't work with it.
+    note: string,
+    // How its playlists sync: 0 not at all, 1 from the server, 2 both ways; and the most it can do.
+    playlist-mode: int,
+    playlist-most: int,
+    playlist-status: string,
+    playlist-failed: bool,
+    playlist-syncing: bool,
 }
 
 export struct FieldItem {
@@ -51,6 +59,7 @@ export struct ProviderItem {
     kind: string,
     name: string,
     description: string,
+    note: string,
     fields: [FieldItem],
 }
 
@@ -95,10 +104,10 @@ export enum Entry { playlist, station }
 
 export enum EntryAction { edit, choose-art, remove-art, remove }
 
-// Where changes to a playlist go: nowhere else, to its server, or not to the server it is on.
-export enum PlaylistHome { kokum, server, copy }
+// From a track's menu.
+export enum TrackAction { favorite, play-next, play-last, remove-from-playlist }
 
-export enum Dialog { none, new-station, edit-station, rename-playlist, remove-station, remove-playlist }
+export enum Dialog { none, new-station, edit-station, new-playlist, rename-playlist, remove-station, remove-playlist }
 
 export global App {
     in-out property <Page> page: home;
@@ -162,7 +171,12 @@ export global App {
     in-out property <string> dialog-error;
     in property <image> dialog-art;
     in property <bool> dialog-has-art;
-    in property <PlaylistHome> dialog-home;
+    // What the change means for servers, or what a new playlist begins with.
+    in property <string> dialog-note;
+    in property <bool> dialog-on-server;
+    // A new playlist can begin with these.
+    in property <int> dialog-queue;
+    in-out property <bool> dialog-use-queue;
     in property <bool> dialog-busy;
 
     // Player
@@ -229,7 +243,10 @@ export global App {
     // Plays an item of the queue (section -1), of a Home section, of the list (section -2),
     // or of the expanded section (section -3).
     callback play(section: int, index: int);
-    callback save-queue(name: string);
+    callback track-action(TrackAction, track: int);
+    callback add-to-playlist(track: int, playlist: int);
+    // With this track, or 0.
+    callback new-playlist(track: int);
     // Expands a Home section; an empty title brings the others back.
     callback expand(title: string);
     // Remembers the views and which sidebar lists are open.
@@ -269,6 +286,8 @@ export global App {
     callback add-source(kind: string, name: string);
     callback clear-source-form();
     callback sync-source(int);
+    callback sync-playlists(source: int);
+    callback set-playlist-sync(source: int, mode: int);
     callback remove-source(int);
 
     callback set-mini(bool);

@@ -36,6 +36,21 @@ impl Queue {
         }
     }
 
+    /// Puts tracks after the current one, or at the end.
+    pub fn add(&mut self, tracks: Vec<LibraryTrack>, next: bool) {
+        let count = tracks.len();
+        let current = self.order.get(self.position).copied();
+        let (index, position) = match current {
+            Some(current) if next => (current + 1, self.position + 1),
+            _ => (self.tracks.len(), self.order.len()),
+        };
+        for i in self.order.iter_mut().filter(|i| **i >= index) {
+            *i += count;
+        }
+        self.order.splice(position..position, index..index + count);
+        self.tracks.splice(index..index, tracks);
+    }
+
     /// Takes out a source's tracks. Returns whether the current track was one of them; the position
     /// is then that of the track that came after it.
     pub fn remove_source(&mut self, source_id: i64) -> bool {
@@ -115,5 +130,46 @@ impl Queue {
 
     pub fn upcoming(&self, limit: usize) -> Vec<LibraryTrack> {
         self.order.iter().skip(self.position).take(limit).map(|&i| self.tracks[i].clone()).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn track(id: i64) -> LibraryTrack {
+        LibraryTrack { id, ..LibraryTrack::default() }
+    }
+
+    fn order(queue: &Queue) -> Vec<i64> {
+        (0..queue.len()).map(|p| queue.at(p).unwrap().id).collect()
+    }
+
+    #[test]
+    fn tracks_are_added_next_or_last() {
+        let mut queue = Queue::default();
+        queue.add(vec![track(1)], true);
+        assert_eq!((order(&queue), queue.current().unwrap().id), (vec![1], 1));
+        queue.set((1..=4).map(track).collect(), 1);
+        queue.add(vec![track(8)], true);
+        queue.add(vec![track(9)], false);
+        assert_eq!(order(&queue), [1, 2, 8, 3, 4, 9]);
+        assert_eq!(queue.current().unwrap().id, 2);
+
+        // Shuffled, they still come next and last, and keep their places without shuffling.
+        queue.set_shuffle(true);
+        queue.move_to(3);
+        let current = queue.current().unwrap().id;
+        queue.add(vec![track(10)], true);
+        queue.add(vec![track(11)], false);
+        let shuffled = order(&queue);
+        assert_eq!((shuffled[3], shuffled[4], shuffled[7]), (current, 10, 11));
+        let mut all = shuffled.clone();
+        all.sort_unstable();
+        assert_eq!(all, [1, 2, 3, 4, 8, 9, 10, 11]);
+        queue.set_shuffle(false);
+        let plain = order(&queue);
+        assert_eq!(plain[queue.position()..][..2], [current, 10]);
+        assert_eq!(plain.last(), Some(&11));
     }
 }

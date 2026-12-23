@@ -7,7 +7,7 @@ use ureq::Agent;
 
 use super::http::{self, PAGE};
 use crate::provider::*;
-use crate::{Error, RemotePlaylist, Result, Track};
+use crate::{Error, PlaylistSync, RemotePlaylist, Result, Track};
 
 const FIELDS: &[Field] = &[
     Field {
@@ -31,6 +31,9 @@ const FIELDS: &[Field] = &[
 /// Album requests at a time: quick over a slow connection, and light on a small server.
 const PARALLEL: usize = 6;
 
+/// Tracks added to a playlist, or removed, per request: their ids are part of the address.
+const PER_CHANGE: usize = 50;
+
 /// How the whole library is listed.
 #[derive(Clone, Copy, PartialEq)]
 enum Listing {
@@ -45,6 +48,10 @@ pub fn navidrome() -> ProviderDescriptor {
         kind: "navidrome",
         name: "Navidrome",
         description: "A Navidrome server",
+        note: "The server only gets the tracks of a playlist that are its own. Kokum doesn't change \
+               playlists that belong to other users, and Navidrome refuses new tracks in smart playlists. \
+               Artwork that you choose for a playlist stays in Kokum.",
+        playlists: PlaylistSync::Both,
         fields: FIELDS,
         build: Arc::new(|s| SubsonicProvider::build(s, Listing::Search)),
     }
@@ -55,6 +62,10 @@ pub fn subsonic() -> ProviderDescriptor {
         kind: "subsonic",
         name: "Subsonic",
         description: "Any Subsonic-compatible server",
+        note: "The server only gets the tracks of a playlist that are its own. Kokum doesn't change \
+               playlists that belong to other users. Artwork that you choose for a playlist stays in Kokum. \
+               Not every server can do everything: some don't save changed playlists, favorites or plays.",
+        playlists: PlaylistSync::Both,
         fields: FIELDS,
         build: Arc::new(|s| SubsonicProvider::build(s, Listing::Albums)),
     }
@@ -112,7 +123,7 @@ impl SubsonicProvider {
         parse(&http::bytes(response)?)
     }
 
-    fn playlist_list(&self) -> Result<Vec<Ref>> {
+    fn playlist_list(&self) -> Result<Vec<PlaylistRef>> {
         #[derive(Deserialize)]
         struct Reply {
             #[serde(default)]
@@ -121,9 +132,27 @@ impl SubsonicProvider {
         #[derive(Deserialize, Default)]
         struct List {
             #[serde(default)]
-            playlist: Vec<Ref>,
+            playlist: Vec<PlaylistRef>,
         }
         Ok(self.call::<Reply>("getPlaylists", &[])?.playlists.playlist)
+    }
+
+    /// Its tracks, and whether that is all of them: servers leave out what they can't play.
+    fn playlist_tracks(&self, remote_id: &str) -> Result<(Vec<String>, bool)> {
+        #[derive(Deserialize)]
+        struct One {
+            playlist: Entries,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Entries {
+            #[serde(default)]
+            entry: Vec<Ref>,
+            song_count: Option<usize>,
+        }
+        let list = self.call::<One>("getPlaylist", &[("id", remote_id)])?.playlist;
+        let complete = list.song_count.is_none_or(|count| count == list.entry.len());
+        Ok((list.entry.into_iter().map(|e| e.id).collect(), complete))
     }
 
     fn change_playlist(&self, method: &str, params: &[(&str, &str)]) -> Result<()> {
@@ -253,13 +282,22 @@ impl From<Song> for Track {
 struct Ref {
     #[serde(deserialize_with = "id")]
     id: String,
+}
+
+#[derive(Deserialize)]
+struct PlaylistRef {
+    #[serde(deserialize_with = "id")]
+    id: String,
     #[serde(default)]
     name: String,
+    owner: Option<String>,
+    /// From OpenSubsonic: such as a smart playlist.
+    readonly: Option<bool>,
 }
 
 impl LibraryProvider for SubsonicProvider {
     fn capabilities(&self) -> Capabilities {
-        Capabilities { favorites: true, playlists: true, edit_playlists: true, playback_reports: true }
+        Capabilities { favorites: true, playback_reports: true }
     }
 
     fn check(&self) -> Result<()> {
@@ -388,23 +426,63 @@ impl LibraryProvider for SubsonicProvider {
     }
 
     fn playlists(&self) -> Result<Vec<RemotePlaylist>> {
-        #[derive(Deserialize)]
-        struct One {
-            playlist: Entries,
-        }
-        #[derive(Deserialize)]
-        struct Entries {
-            #[serde(default)]
-            entry: Vec<Ref>,
-        }
         self.playlist_list()?
             .into_iter()
             .map(|p| {
-                let one: One = self.call("getPlaylist", &[("id", &p.id)])?;
-                let track_ids = one.playlist.entry.into_iter().map(|e| e.id).collect();
-                Ok(RemotePlaylist { remote_id: p.id, name: p.name, track_ids })
+                let foreign = p.owner.is_some_and(|o| !o.eq_ignore_ascii_case(&self.username));
+                let (track_ids, _) = self.playlist_tracks(&p.id)?;
+                Ok(RemotePlaylist {
+                    remote_id: p.id,
+                    name: p.name,
+                    track_ids,
+                    read_only: foreign || p.readonly.unwrap_or(false),
+                })
             })
             .collect()
+    }
+
+    fn create_playlist(&self, name: &str) -> Result<String> {
+        #[derive(Deserialize)]
+        struct Reply {
+            playlist: Option<Ref>,
+        }
+        let before: Vec<_> = self.playlist_list()?.into_iter().map(|p| p.id).collect();
+        if let Some(created) = self.call::<Reply>("createPlaylist", &[("name", name)])?.playlist {
+            return Ok(created.id);
+        }
+        // Older servers don't say.
+        let mut now = self.playlist_list()?.into_iter();
+        now.find(|p| p.name == name && !before.contains(&p.id)).map(|p| p.id).ok_or_else(not_kept)
+    }
+
+    fn set_playlist_tracks(&self, remote_id: &str, from: &[String], to: &[String]) -> Result<()> {
+        let (now, complete) = self.playlist_tracks(remote_id)?;
+        if now != from {
+            return Err(Error::Remote("it was just changed on the server; sync again".into()));
+        }
+        // Keeps what is in the right order already, and adds the rest at the end.
+        let mut wanted = to.iter().peekable();
+        let gone: Vec<_> = (0..from.len())
+            .filter(|&i| wanted.next_if(|id| **id == from[i]).is_none())
+            .map(|i| i.to_string())
+            .collect();
+        if !gone.is_empty() && !complete {
+            // Tracks are removed by their place, which nobody knows here.
+            return Err(Error::Remote("the server hides some of its tracks, so none can be removed".into()));
+        }
+        let change = |key: &str, values: &[&str]| {
+            let values = values.iter().map(|v| (key, *v));
+            let params: Vec<_> = std::iter::once(("playlistId", remote_id)).chain(values).collect();
+            self.change_playlist("updatePlaylist", &params)
+        };
+        // Adding first leaves the places of the others as they are.
+        for new in wanted.map(String::as_str).collect::<Vec<_>>().chunks(PER_CHANGE) {
+            change("songIdToAdd", new)?;
+        }
+        for old in gone.iter().map(String::as_str).collect::<Vec<_>>().rchunks(PER_CHANGE) {
+            change("songIndexToRemove", old)?;
+        }
+        if self.playlist_tracks(remote_id)?.0 == to { Ok(()) } else { Err(not_kept()) }
     }
 
     fn rename_playlist(&self, remote_id: &str, name: &str) -> Result<()> {

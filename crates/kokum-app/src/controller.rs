@@ -9,15 +9,16 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use kokum_core::db::{MERGE_ARTISTS, SPLIT_ARTISTS};
+use kokum_core::db::{MERGE_ARTISTS, SPLIT_ARTISTS, Source};
 use kokum_core::{
-    Error, FieldKind, Group, GroupBy, Library, LibraryTrack, PlaybackReport, Playlist, Result, Settings,
-    Station, TrackQuery, radio,
+    Error, FieldKind, Group, GroupBy, Library, LibraryTrack, PlaybackReport, Playlist, PlaylistServers,
+    PlaylistSync, Result, Settings, Station, TrackQuery, radio,
 };
 use kokum_player::{BANDS, Event, Levels, Options, Player, Repeat};
-use slint::winit_030::winit::event::WindowEvent;
+use slint::platform::{PointerEventButton, WindowEvent};
+use slint::winit_030::winit::event::WindowEvent as WinitEvent;
 use slint::winit_030::{EventResult, WinitWindowAccessor};
 use slint::{
     CloseRequestResponse, ComponentHandle, Image, LogicalSize, Model, ModelRc, SharedString, VecModel,
@@ -31,8 +32,8 @@ use crate::pointer::Pointer;
 use crate::visual::{self, Visual};
 use crate::{
     Accent, App, ArtistRule, ArtistTab, CloseAction, Dialog, Entry, EntryAction, FieldItem, Item, MainWindow,
-    Page, PlaylistHome, ProviderItem, RepeatMode, Section, SectionChoice, SettingsTab, SourceItem,
-    StartAction, Theme, Tray, ViewMode, VisualizerMode,
+    Page, ProviderItem, RepeatMode, Section, SectionChoice, SettingsTab, SourceItem, StartAction, Theme,
+    TrackAction, Tray, ViewMode, VisualizerMode,
 };
 use crate::{accent, tray};
 
@@ -144,6 +145,8 @@ pub struct Controller {
     stations: RefCell<Vec<Station>>,
     /// The playlist or station in the dialog.
     edited: Cell<i64>,
+    /// The track that a new playlist begins with, or 0.
+    first_track: Cell<i64>,
     new_art: RefCell<NewArt>,
     /// The desktop's file dialog is open.
     choosing: Cell<bool>,
@@ -151,6 +154,8 @@ pub struct Controller {
     listening: RefCell<Listening>,
     form: RefCell<Settings>,
     syncing: RefCell<HashSet<i64>>,
+    /// Sources whose playlists are being synced, once per request.
+    playlist_syncs: RefCell<Vec<i64>>,
     /// Rises with every change of the list, so that late results are dropped.
     list_version: Cell<u32>,
     message_version: Cell<u32>,
@@ -225,6 +230,7 @@ pub fn start(
         artist_matches: RefCell::new(ItemModel::new(Rows::Groups(Vec::new()), &artwork)),
         stations: RefCell::default(),
         edited: Cell::default(),
+        first_track: Cell::default(),
         new_art: RefCell::default(),
         choosing: Cell::default(),
         artwork,
@@ -238,6 +244,7 @@ pub fn start(
         listening: RefCell::default(),
         form: RefCell::default(),
         syncing: RefCell::default(),
+        playlist_syncs: RefCell::default(),
         list_version: Cell::default(),
         message_version: Cell::default(),
         full_size: Cell::default(),
@@ -333,7 +340,11 @@ impl Controller {
         on!(on_remove_artist_rule, |c, name| c.remove_artist_rule(name.into()));
         on!(on_search, |c, text| c.search(&text));
         on!(on_play, |c, section, index| c.play(section, index as usize));
-        on!(on_save_queue, |c, name| c.save_queue(&name));
+        on!(on_track_action, |c, action, track| c.track_action(action, track.into()));
+        on!(on_add_to_playlist, |c, track, playlist| c.add_to_playlist(track.into(), playlist.into()));
+        on!(on_new_playlist, |c, track| c.new_playlist(track.into()));
+        on!(on_sync_playlists, |c, id| c.sync_playlists(id.into(), false));
+        on!(on_set_playlist_sync, |c, id, mode| c.set_playlist_sync(id.into(), mode));
         on!(on_expand, |c, title| c.expand(&title));
         on!(on_save_layout, |c| c.save_layout());
         on!(on_open_recent_album, |c, row| c.open_recent_album(row as usize));
@@ -378,10 +389,10 @@ impl Controller {
         let weak = Rc::downgrade(self);
         ui.window().on_winit_window_event(move |window, event| match weak.upgrade() {
             Some(c) => {
-                if let WindowEvent::Focused(focused) = event {
+                if let WinitEvent::Focused(focused) = event {
                     c.focus_changed(*focused);
                 }
-                if matches!(event, WindowEvent::RedrawRequested) {
+                if matches!(event, WinitEvent::RedrawRequested) {
                     if c.raise_new.take() {
                         slint::Timer::single_shot(NEW_WINDOW, || post(|c| c.raise()));
                     }
@@ -898,8 +909,33 @@ impl Controller {
             Page::Home => self.refresh_home(false),
             Page::Favorites => self.show_tracks("Favorites", TrackQuery::Favorites),
             Page::Artists | Page::Tracks | Page::Albums | Page::Genres => self.navigate(page),
+            Page::Playlist => self.refresh_open_playlist(),
             _ => {}
         }
+    }
+
+    /// Shows what changed in the playlist that is open. Without a change the list keeps its place.
+    fn refresh_open_playlist(&self) {
+        let Some(id) = self.ui.upgrade().map(|ui| i64::from(ui.global::<App>().get_playlist())) else {
+            return;
+        };
+        let load = move |library: &Library| {
+            let db = library.db();
+            let playlist = db.playlists()?.into_iter().find(|p| p.id == id);
+            Ok((playlist, db.tracks(&TrackQuery::Playlist(id), None)?))
+        };
+        self.query(load, move |c, (playlist, tracks)| {
+            if !c.shows_playlist(id) {
+                return;
+            }
+            let Some(playlist) = playlist else { return c.navigate(Page::Home) };
+            let ids = |tracks: &[LibraryTrack]| tracks.iter().map(|t| t.id).collect::<Vec<_>>();
+            if ids(&tracks) == ids(&c.whole_list.borrow().tracks()) {
+                c.title(&playlist.name);
+            } else {
+                c.show_tracks(&playlist.name, TrackQuery::Playlist(id));
+            }
+        });
     }
 
     // Playing
@@ -920,15 +956,24 @@ impl Controller {
         }
     }
 
-    fn save_queue(&self, name: &str) {
-        let name = name.trim().to_owned();
-        let tracks: Vec<i64> = self.queue.borrow().iter().filter(|t| !t.is_radio()).map(|t| t.id).collect();
-        if !name.is_empty() && !tracks.is_empty() {
-            self.query(
-                move |library| library.db().create_playlist(&name, &tracks),
-                |c, _| c.refresh_playlists(),
-            );
-        }
+    /// From a track's menu.
+    fn track_action(&self, action: TrackAction, id: i64) {
+        self.query(
+            move |library| library.db().track(id),
+            move |c, track| match action {
+                TrackAction::Favorite => {
+                    let favorite = !track.favorite;
+                    c.set_favorite(track, favorite);
+                }
+                TrackAction::PlayNext | TrackAction::PlayLast => {
+                    let next = action == TrackAction::PlayNext;
+                    let place = if next { "plays next" } else { "is at the end of the queue" };
+                    c.message(&format!("\u{201c}{}\u{201d} {place}", track.title));
+                    c.player.add(vec![track], next);
+                }
+                TrackAction::RemoveFromPlaylist => c.remove_from_playlist(track),
+            },
+        );
     }
 
     fn toggle_shuffle(&self) {
@@ -1032,28 +1077,181 @@ impl Controller {
                 };
                 if !playlist {
                     self.edited.set(id);
-                    return self.open_dialog(dialog, &item, url);
+                    self.open_dialog(dialog, &item, url);
+                    if dialog == Dialog::RemoveStation {
+                        let note = format!("\u{201c}{}\u{201d} will be removed from the list.", item.title);
+                        app.set_dialog_note(note.into());
+                    }
+                    return;
                 }
                 self.query(
-                    move |library| library.playlist_home(id),
-                    move |c, home| {
+                    move |library| library.playlist_servers(id),
+                    move |c, servers| {
                         // It may have been renamed or removed meanwhile.
                         let Some(ui) = c.ui.upgrade() else { return };
                         let app = ui.global::<App>();
                         let Some(item) = app.get_playlists().iter().find(|i| i64::from(i.id) == id) else {
                             return;
                         };
-                        app.set_dialog_home(match home {
-                            kokum_core::PlaylistHome::Kokum => PlaylistHome::Kokum,
-                            kokum_core::PlaylistHome::Server => PlaylistHome::Server,
-                            kokum_core::PlaylistHome::Copy => PlaylistHome::Copy,
-                        });
                         c.edited.set(id);
                         c.open_dialog(dialog, &item, "");
+                        let removing = dialog == Dialog::RemovePlaylist;
+                        app.set_dialog_on_server(removing && !servers.told.is_empty());
+                        let note = if removing {
+                            removal_note(&item.title, &servers)
+                        } else {
+                            rename_note(&servers)
+                        };
+                        app.set_dialog_note(note.into());
                     },
                 );
             }
         }
+    }
+
+    /// For the demo: a right click on a track, then on "Add to playlist".
+    pub fn show_track_menu(&self) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let click = |x, y, button| {
+            let position = slint::LogicalPosition::new(x, y);
+            for event in [
+                WindowEvent::PointerMoved { position },
+                WindowEvent::PointerPressed { position, button },
+                WindowEvent::PointerReleased { position, button },
+            ] {
+                ui.window().dispatch_event(event);
+            }
+        };
+        click(300.0, 455.0, PointerEventButton::Right);
+        click(340.0, 455.0 + 5.0 * 28.0, PointerEventButton::Left);
+    }
+
+    /// Asks for the name of a new playlist, which begins with this track unless it is 0.
+    pub fn new_playlist(&self, track: i64) {
+        let queue = if track == 0 { self.queued().len() } else { 0 };
+        self.query(
+            move |library| Ok(if track == 0 { None } else { library.db().track(track).ok() }),
+            move |c, first| {
+                c.edited.set(0);
+                c.first_track.set(first.as_ref().map_or(0, |t| t.id));
+                c.open_dialog(Dialog::NewPlaylist, &Item::default(), "");
+                c.with_app(|app| {
+                    app.set_dialog_queue(queue as i32);
+                    if let Some(first) = first {
+                        let note = format!("\u{201c}{}\u{201d} will be its first track.", first.title);
+                        app.set_dialog_note(note.into());
+                    }
+                });
+            },
+        );
+    }
+
+    /// The tracks in the queue, without radio stations.
+    fn queued(&self) -> Vec<i64> {
+        self.queue.borrow().iter().filter(|t| !t.is_radio()).map(|t| t.id).collect()
+    }
+
+    fn create_playlist(&self, name: String, tracks: Vec<i64>) {
+        let from_menu = self.first_track.get() != 0;
+        self.query(
+            move |library| {
+                let mut db = library.db();
+                let id = db.create_playlist(&name, &tracks)?;
+                Ok((id, name, db.playlist_sources(id)?))
+            },
+            move |c, (id, name, sources)| {
+                c.playlists_changed(sources);
+                if from_menu {
+                    // The user stays where the track is.
+                    c.message(&format!("Added to the new playlist \u{201c}{name}\u{201d}"));
+                } else {
+                    c.open_playlist(id as i32);
+                }
+            },
+        );
+    }
+
+    fn add_to_playlist(&self, track: i64, playlist: i64) {
+        self.query(
+            move |library| {
+                let mut db = library.db();
+                let added = db.add_to_playlist(playlist, &[track])? > 0;
+                let name = db.playlists()?.into_iter().find(|p| p.id == playlist).map(|p| p.name);
+                Ok((added, db.track(track)?, name.unwrap_or_default()))
+            },
+            |c, (added, track, name)| {
+                let how = if added { "was added to" } else { "is already in" };
+                c.message(&format!("\u{201c}{}\u{201d} {how} \u{201c}{name}\u{201d}", track.title));
+                if added {
+                    c.playlists_changed(vec![track.source_id]);
+                }
+            },
+        );
+    }
+
+    /// Takes it out of the playlist that is open.
+    fn remove_from_playlist(&self, track: LibraryTrack) {
+        let Some(playlist) = self.ui.upgrade().map(|ui| i64::from(ui.global::<App>().get_playlist())) else {
+            return;
+        };
+        self.query(
+            move |library| library.db().remove_from_playlist(playlist, track.id),
+            move |c, ()| c.playlists_changed(vec![track.source_id]),
+        );
+    }
+
+    /// Shows the change, and tells the sources that it is about.
+    fn playlists_changed(&self, sources: Vec<i64>) {
+        self.refresh_playlists();
+        if self.ui.upgrade().is_some_and(|ui| ui.global::<App>().get_page() == Page::Playlist) {
+            self.refresh_open_playlist();
+        }
+        sources.into_iter().for_each(|id| self.sync_playlists(id, true));
+    }
+
+    /// Syncs one source's playlists. A failure is always shown with the source; `tell` also says so at
+    /// once, because the user has just changed something.
+    fn sync_playlists(&self, id: i64, tell: bool) {
+        self.playlist_syncs.borrow_mut().push(id);
+        self.refresh_sources();
+        self.spawn(
+            move |library| library.sync_playlists(id),
+            move |c, result| {
+                {
+                    let mut syncs = c.playlist_syncs.borrow_mut();
+                    if let Some(place) = syncs.iter().position(|s| *s == id) {
+                        syncs.remove(place);
+                    }
+                }
+                match result {
+                    // Removed meanwhile.
+                    Err(Error::NotFound(_)) | Ok(()) => {}
+                    Err(e) => {
+                        log::warn!("playlists of source {id}: {e}");
+                        if tell {
+                            c.message(&format!("Saved in Kokum, but not on the server yet: {e}"));
+                        }
+                    }
+                }
+                c.refresh_sources();
+                c.playlists_changed(Vec::new());
+            },
+        );
+    }
+
+    fn set_playlist_sync(&self, id: i64, mode: i32) {
+        let mode = match mode {
+            0 => PlaylistSync::Off,
+            1 => PlaylistSync::FromServer,
+            _ => PlaylistSync::Both,
+        };
+        self.query(
+            move |library| library.db().set_playlist_sync(id, mode),
+            move |c, ()| {
+                c.refresh_playlists();
+                c.sync_playlists(id, false);
+            },
+        );
     }
 
     fn open_dialog(&self, dialog: Dialog, item: &Item, url: &str) {
@@ -1065,6 +1263,10 @@ impl Controller {
             app.set_dialog_art(item.art.clone());
             app.set_dialog_has_art(item.has_art);
             app.set_dialog_busy(false);
+            app.set_dialog_note("".into());
+            app.set_dialog_on_server(false);
+            app.set_dialog_queue(0);
+            app.set_dialog_use_queue(false);
             app.set_dialog(dialog);
         });
     }
@@ -1157,18 +1359,23 @@ impl Controller {
             Dialog::NewStation | Dialog::EditStation => {
                 self.save_station(id, name, app.get_dialog_url().into())
             }
+            Dialog::NewPlaylist | Dialog::RenamePlaylist if name.is_empty() => {}
+            Dialog::NewPlaylist => {
+                close(&app);
+                let tracks = match self.first_track.get() {
+                    0 if app.get_dialog_use_queue() => self.queued(),
+                    0 => Vec::new(),
+                    track => vec![track],
+                };
+                self.create_playlist(name, tracks);
+            }
             Dialog::RenamePlaylist => {
-                if name.is_empty() {
-                    return;
-                }
-                let title = name.clone();
-                self.change_playlist(
-                    move |library| library.rename_playlist(id, &name),
-                    move |c| c.title(&title),
-                );
+                close(&app);
+                self.change_playlist(id, move |library| library.db().rename_playlist(id, &name));
             }
             Dialog::RemovePlaylist => {
-                self.change_playlist(move |library| library.remove_playlist(id), |c| c.navigate(Page::Home));
+                close(&app);
+                self.change_playlist(id, move |library| library.remove_playlist(id));
             }
             Dialog::RemoveStation => {
                 close(&app);
@@ -1177,38 +1384,15 @@ impl Controller {
         }
     }
 
-    /// Changes the playlist in the dialog, which stays open until its server has answered.
-    /// `shown` runs if its page is open.
-    fn change_playlist(
-        &self,
-        change: impl FnOnce(&Library) -> Result<()> + Send + 'static,
-        shown: impl FnOnce(&Rc<Self>) + Send + 'static,
-    ) {
-        let id = self.edited.get();
-        self.with_app(|app| {
-            app.set_dialog_busy(true);
-            app.set_dialog_error("".into());
-        });
-        self.spawn(change, move |c, result| {
-            if result.is_ok() && c.shows_playlist(id) {
-                shown(c);
-            }
-            c.refresh_playlists();
-            c.with_app(|app| {
-                let same = matches!(app.get_dialog(), Dialog::RenamePlaylist | Dialog::RemovePlaylist)
-                    && c.edited.get() == id
-                    && app.get_dialog_busy();
-                match &result {
-                    Ok(()) if same => app.set_dialog(Dialog::None),
-                    Ok(()) => {}
-                    Err(e) if same => {
-                        app.set_dialog_busy(false);
-                        app.set_dialog_error(sentence(e).into());
-                    }
-                    Err(e) => c.message(&sentence(e)),
-                }
-            });
-        });
+    fn change_playlist(&self, id: i64, change: impl FnOnce(&Library) -> Result<()> + Send + 'static) {
+        self.query(
+            move |library| {
+                // Before it is gone.
+                let sources = library.db().playlist_sources(id)?;
+                change(library).map(|()| sources)
+            },
+            |c, sources| c.playlists_changed(sources),
+        );
     }
 
     fn shows_playlist(&self, id: i64) -> bool {
@@ -1266,7 +1450,7 @@ impl Controller {
     }
 
     fn show_hidden_playlists(&self) {
-        self.query(|library| library.db().show_hidden_playlists(), |c, ()| c.refresh_playlists());
+        self.query(|library| library.db().show_hidden_playlists(), |c, ()| c.playlists_changed(Vec::new()));
     }
 
     // Layout
@@ -1560,6 +1744,10 @@ impl Controller {
     fn toggle_favorite(&self) {
         let Some(track) = self.listening.borrow().track.clone().filter(|t| !t.is_radio()) else { return };
         let favorite = !track.favorite;
+        self.set_favorite(track, favorite);
+    }
+
+    fn set_favorite(&self, track: LibraryTrack, favorite: bool) {
         self.show_favorite(track.id, favorite);
         let id = track.id;
         self.spawn(
@@ -1843,6 +2031,7 @@ impl Controller {
                     kind: p.kind.into(),
                     name: p.name.into(),
                     description: p.description.into(),
+                    note: p.note.into(),
                     fields: ModelRc::new(VecModel::from(fields)),
                 }
             })
@@ -1852,17 +2041,29 @@ impl Controller {
 
     fn refresh_sources(&self) {
         self.query(
-            |library| library.db().sources(),
+            |library| {
+                let sources = library.db().sources()?;
+                Ok(sources.into_iter().map(|s| (library.playlist_sync(&s), s)).collect::<Vec<_>>())
+            },
             |c, sources| {
-                let syncing = c.syncing.borrow();
+                let (syncing, playlist_syncs) = (c.syncing.borrow(), c.playlist_syncs.borrow());
                 let items: Vec<_> = sources
                     .into_iter()
-                    .map(|s| {
-                        let kind =
-                            c.library.registry().get(&s.kind).map_or(s.kind.as_str(), |d| d.name).into();
+                    .map(|(mode, s)| {
+                        let provider = c.library.registry().get(&s.kind).ok();
+                        let kind = provider.map_or(s.kind.as_str(), |d| d.name).into();
+                        let playlist_syncing = playlist_syncs.contains(&s.id);
                         let syncing = syncing.contains(&s.id);
                         let tracks = count(s.track_count as usize);
                         SourceItem {
+                            note: provider.map_or("", |d| d.note).into(),
+                            playlist_mode: mode as i32,
+                            playlist_most: provider.map_or(PlaylistSync::Off, |d| d.playlists) as i32,
+                            playlist_status: playlist_status(mode, &s).into(),
+                            playlist_failed: mode != PlaylistSync::Off
+                                && s.playlists_error.is_some()
+                                && !playlist_syncing,
+                            playlist_syncing,
                             id: s.id as i32,
                             name: s.name.into(),
                             kind,
@@ -2203,6 +2404,60 @@ fn view_name(view: ViewMode) -> &'static str {
     }
 }
 
+/// What removing a playlist does, and where.
+fn removal_note(name: &str, servers: &PlaylistServers) -> String {
+    let mut note = format!("\u{201c}{name}\u{201d} will be deleted for good");
+    if !servers.told.is_empty() {
+        let told = servers.told.join(" and ");
+        note += &format!(", also from {told}, for everyone who uses it there");
+    }
+    note += ". Its tracks stay in the library.";
+    if !servers.others.is_empty() {
+        let others = servers.others.join(" and ");
+        note += &format!(
+            " {others} keeps its version. You can bring that back in Settings, under Library sources."
+        );
+    }
+    note
+}
+
+fn rename_note(servers: &PlaylistServers) -> String {
+    let mut parts = Vec::new();
+    if !servers.told.is_empty() {
+        parts.push(format!("It is also renamed on {}.", servers.told.join(" and ")));
+    }
+    if !servers.others.is_empty() {
+        parts.push(format!("{} keeps the old name.", servers.others.join(" and ")));
+    }
+    parts.join(" ")
+}
+
+fn playlist_status(mode: PlaylistSync, source: &Source) -> String {
+    let count = match source.playlist_count {
+        1 => "1 playlist".to_owned(),
+        count => format!("{count} playlists"),
+    };
+    match (mode, &source.playlists_error, source.playlists_synced_at) {
+        (PlaylistSync::Off, ..) => format!("{count}, not synced"),
+        (_, Some(error), _) => format!("{count}. {error}"),
+        (_, None, Some(at)) => {
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+            format!("{count}, synced {}", ago(now - at))
+        }
+        (_, None, None) => count,
+    }
+}
+
+fn ago(seconds: i64) -> String {
+    let (count, unit) = match seconds {
+        ..60 => return "just now".into(),
+        60..3600 => (seconds / 60, "minute"),
+        3600..86_400 => (seconds / 3600, "hour"),
+        _ => (seconds / 86_400, "day"),
+    };
+    format!("{count} {unit}{} ago", if count == 1 { "" } else { "s" })
+}
+
 fn sentence(error: &Error) -> String {
     let text = error.to_string();
     let mut chars = text.chars();
@@ -2212,6 +2467,25 @@ fn sentence(error: &Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn playlist_texts() {
+        let servers = |told: &[&str], others: &[&str]| PlaylistServers {
+            told: told.iter().map(ToString::to_string).collect(),
+            others: others.iter().map(ToString::to_string).collect(),
+        };
+        assert_eq!(
+            removal_note("Mix", &servers(&[], &[])),
+            "\u{201c}Mix\u{201d} will be deleted for good. Its tracks stay in the library."
+        );
+        let both = servers(&["Home"], &["Jelly"]);
+        assert!(removal_note("Mix", &both).contains("also from Home, for everyone"));
+        assert_eq!(rename_note(&both), "It is also renamed on Home. Jelly keeps the old name.");
+        assert_eq!(
+            [-5, 59, 60, 7300, 90_000].map(ago),
+            ["just now", "just now", "1 minute ago", "2 hours ago", "1 day ago"]
+        );
+    }
 
     #[test]
     fn hidden_sections_are_remembered() {

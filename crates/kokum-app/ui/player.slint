@@ -241,7 +241,8 @@ export component NowPlaying inherits VerticalLayout {
                 colorize: Theme.on-accent;
             }
             play-area := TouchArea {
-                enabled: App.has-track;
+                // The queue may wait for its first track to be played.
+                enabled: App.has-track || App.queue.length > 0;
                 clicked => { App.toggle(); }
             }
         }

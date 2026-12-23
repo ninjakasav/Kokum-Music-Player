@@ -137,6 +137,12 @@ impl Engine {
                 self.failures = 0;
                 if self.queue.len() == 0 { self.stop() } else { self.start(self.queue.position()) }
             }
+            Command::Add { tracks, next } => {
+                self.queue.add(tracks, next);
+                // First, because opening the next track can take a moment.
+                self.report_queue();
+                self.preload();
+            }
             Command::Jump(offset) => {
                 let position = self.queue.position() + offset;
                 if self.queue.at(position).is_some() {

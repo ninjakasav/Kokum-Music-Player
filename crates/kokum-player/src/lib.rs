@@ -53,6 +53,11 @@ pub(crate) enum Command {
         tracks: Vec<LibraryTrack>,
         index: usize,
     },
+    /// Puts tracks after the current one, or at the end.
+    Add {
+        tracks: Vec<LibraryTrack>,
+        next: bool,
+    },
     /// Plays the nth upcoming track; 0 is the current one.
     Jump(usize),
     Toggle,
@@ -108,6 +113,10 @@ impl Player {
 
     pub fn play(&self, tracks: Vec<LibraryTrack>, index: usize) {
         self.send(Command::Play { tracks, index });
+    }
+    /// Puts tracks after the current one, or at the end of the queue. Doesn't start playback.
+    pub fn add(&self, tracks: Vec<LibraryTrack>, next: bool) {
+        self.send(Command::Add { tracks, next });
     }
     pub fn jump(&self, upcoming: usize) {
         self.send(Command::Jump(upcoming));

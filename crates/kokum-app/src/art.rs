@@ -473,6 +473,8 @@ mod tests {
             kind: "slow",
             name: "Slow",
             description: "",
+            note: "",
+            playlists: kokum_core::PlaylistSync::Off,
             fields: &[],
             build: Arc::new(move |_| Ok(Arc::new(Slow(counter.clone())))),
         });

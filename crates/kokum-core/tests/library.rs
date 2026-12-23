@@ -359,6 +359,8 @@ fn custom_providers_plug_in_and_failed_syncs_remove_nothing() {
         kind: "custom",
         name: "Custom",
         description: "",
+        note: "",
+        playlists: PlaylistSync::Off,
         fields: &[],
         build: Arc::new(|_| {
             Ok(Arc::new(Custom(Mutex::new(vec![
@@ -431,6 +433,8 @@ fn removing_a_source_ends_its_sync() {
         kind: "custom",
         name: "Custom",
         description: "",
+        note: "",
+        playlists: PlaylistSync::Off,
         fields: &[],
         build: Arc::new(|_| Ok(Arc::new(Custom(Mutex::new(vec![(900, Ok(Scan::Complete))]))))),
     });
@@ -507,9 +511,9 @@ fn playlist_covers_come_from_different_albums() {
     assert_eq!(covers(short), ["2"]);
 }
 
-/// Undoes versions 4 and 5.
-const WITHOUT_ARTISTS: &str = "DROP TRIGGER playlists_picture; DROP TRIGGER playlists_delete;
-    DROP TRIGGER stations_picture; DROP TRIGGER stations_delete; DROP TABLE pictures;
+/// Undoes versions 4 and 5, after `VERSION_5`.
+const WITHOUT_ARTISTS: &str =
+    "DROP TRIGGER stations_picture; DROP TRIGGER stations_delete; DROP TABLE pictures;
     ALTER TABLE playlists DROP COLUMN own_name; ALTER TABLE playlists DROP COLUMN hidden;
     ALTER TABLE playlists DROP COLUMN picture; ALTER TABLE stations DROP COLUMN picture;
     DROP TABLE track_artists; DROP TABLE artist_names; DROP TABLE artists;
@@ -530,7 +534,7 @@ fn preferences_are_kept_and_older_libraries_get_them() {
     // As version 1 left it.
     let old = rusqlite::Connection::open(&path).unwrap();
     old.execute_batch(&format!(
-        "{WITHOUT_ARTISTS} DROP TABLE preferences; DROP TABLE stations; PRAGMA user_version = 1;"
+        "{VERSION_5} {WITHOUT_ARTISTS} DROP TABLE preferences; DROP TABLE stations; PRAGMA user_version = 1;"
     ))
     .unwrap();
     old.execute("INSERT INTO sources (kind, name, settings) VALUES ('folder', 'Music', '{}')", []).unwrap();
@@ -543,7 +547,10 @@ fn preferences_are_kept_and_older_libraries_get_them() {
 
     // As version 2 left it.
     let old = rusqlite::Connection::open(&path).unwrap();
-    old.execute_batch(&format!("{WITHOUT_ARTISTS} DROP TABLE stations; PRAGMA user_version = 2;")).unwrap();
+    old.execute_batch(&format!(
+        "{VERSION_5} {WITHOUT_ARTISTS} DROP TABLE stations; PRAGMA user_version = 2;"
+    ))
+    .unwrap();
     drop(old);
     let db = Db::open(&path).unwrap();
     assert_eq!(db.preference("visualizer").unwrap().as_deref(), Some("bars"));
@@ -609,104 +616,326 @@ fn radio_stations() {
     assert_eq!(library.db().stations().unwrap().len(), 2);
 }
 
-#[test]
-fn playlists_keep_what_the_user_changed() {
-    let mut db = Db::in_memory().unwrap();
-    let source = db.add_source("navidrome", "Server", &Settings::new()).unwrap();
-    let remote = |id: &str, name: &str| RemotePlaylist {
-        remote_id: id.into(),
-        name: name.into(),
-        track_ids: Vec::new(),
-    };
-    let names = |db: &Db| db.playlists().unwrap().into_iter().map(|p| p.name).collect::<Vec<_>>();
-    db.store_playlists(source, &[remote("1", "Mix"), remote("2", "Old")]).unwrap();
-    let own = db.create_playlist("Mine", &[]).unwrap();
-    let [mix, old, _] = db.playlists().unwrap().try_into().unwrap();
-    assert_eq!(db.remote_playlist(old.id).unwrap(), Some((source, "2".into())));
-    assert_eq!(db.remote_playlist(own).unwrap(), None);
-
-    db.rename_playlist(mix.id, "Road").unwrap();
-    db.rename_playlist(own, "Ours").unwrap();
-    db.set_playlist_picture(mix.id, Some(b"picture")).unwrap();
-    db.set_playlist_picture(own, Some(b"other")).unwrap();
-    db.remove_playlist(old.id).unwrap();
-    // The server knows nothing about it.
-    db.store_playlists(source, &[remote("1", "Mix 2"), remote("2", "Old")]).unwrap();
-    assert_eq!(names(&db), ["Road", "Ours"]);
-    let picture = db.playlists().unwrap()[0].picture.unwrap().to_string();
-    assert_eq!(db.picture(&picture).unwrap().as_deref(), Some(&b"picture"[..]));
-
-    assert_eq!(db.hidden_playlists().unwrap(), 1);
-    db.show_hidden_playlists().unwrap();
-    db.rename_playlist(mix.id, "Mix 2").unwrap();
-    db.store_playlists(source, &[remote("1", "Mix 3"), remote("2", "Old")]).unwrap();
-    assert_eq!(names(&db), ["Mix 3", "Old", "Ours"]);
-
-    // Pictures go with what they belong to.
-    let own_picture = db.playlists().unwrap()[2].picture.unwrap().to_string();
-    db.remove_playlist(own).unwrap();
-    db.remove_source(source).unwrap();
-    assert!(names(&db).is_empty());
-    assert_eq!((db.picture(&picture).unwrap(), db.picture(&own_picture).unwrap()), (None, None));
+fn playlist_names(library: &Library) -> Vec<String> {
+    library.db().playlists().unwrap().into_iter().map(|p| p.name).collect()
 }
 
-#[test]
-fn playlists_change_on_the_server_first() {
-    // Id and name; "shared" belongs to somebody else, and "stubborn" never changes.
-    let lists = Arc::new(Mutex::new(vec![("p1", "Mix"), ("p2", "Old"), ("shared", "S"), ("stubborn", "T")]));
+/// A server's playlists: id, name, owner and tracks.
+type Lists = Arc<Mutex<Vec<(String, String, &'static str, Vec<String>)>>>;
+
+/// A Subsonic server with the tracks a to f. The playlist "stubborn" never changes.
+fn playlist_server(prefix: &'static str) -> (String, Lists, Arc<Mutex<Vec<String>>>) {
+    let lists = Lists::default();
     let on_server = lists.clone();
-    let (url, _) = serve(move |r| {
-        let ok = |body: &str| {
+    let (url, log) = serve(move |r| {
+        let ok = |body: String| {
             let reply = format!(r#"{{"subsonic-response":{{"status":"ok"{body}}}}}"#);
             (200, "application/json", reply)
         };
+        let (path, query) = r.line.split_once('?').unwrap();
+        let get = |key: &str| {
+            let values = query.split('&').filter_map(|p| p.split_once('=')).filter(|p| p.0 == key);
+            values.map(|p| p.1.replace("%20", " ")).collect::<Vec<_>>()
+        };
+        let one = |key: &str| get(key).into_iter().next();
         let mut lists = on_server.lock().unwrap();
-        let has = |text: &str| r.line.contains(text);
-        if (has("updatePlaylist") || has("deletePlaylist")) && has("=shared") {
-            let failed = r#"{"subsonic-response":{"status":"failed","error":{"code":50,"message":"no"}}}"#;
-            return (200, "application/json", failed.into());
+        let songs = |ids: &[String]| {
+            ids.iter().map(|t| format!(r#"{{"id":"{t}","title":"{t}"}}"#)).collect::<Vec<_>>().join(",")
+        };
+        if path.contains("search3") {
+            let ids: Vec<_> = "abcdef".chars().map(|c| format!("{prefix}{c}")).collect();
+            let page = if one("songOffset").as_deref() == Some("0") { songs(&ids) } else { String::new() };
+            return ok(format!(r#","searchResult3":{{"song":[{page}]}}"#));
+        } else if path.contains("getPlaylists") {
+            let all = lists
+                .iter()
+                .map(|(id, name, owner, _)| format!(r#"{{"id":"{id}","name":"{name}","owner":"{owner}"}}"#));
+            return ok(format!(r#","playlists":{{"playlist":[{}]}}"#, all.collect::<Vec<_>>().join(",")));
+        } else if path.contains("getPlaylist.") {
+            let list = lists.iter().find(|l| Some(&l.0) == one("id").as_ref()).unwrap();
+            let count = list.3.len();
+            return ok(format!(r#","playlist":{{"songCount":{count},"entry":[{}]}}"#, songs(&list.3)));
+        } else if path.contains("createPlaylist") {
+            let id = format!("new{}", lists.len());
+            lists.push((id.clone(), one("name").unwrap(), "me", Vec::new()));
+            return ok(format!(r#","playlist":{{"id":"{id}"}}"#));
+        } else if path.contains("updatePlaylist") {
+            let id = one("playlistId").unwrap();
+            if let Some(list) = lists.iter_mut().find(|l| l.0 == id && id != "stubborn") {
+                list.1 = one("name").unwrap_or(list.1.clone());
+                let gone: Vec<usize> = get("songIndexToRemove").iter().map(|i| i.parse().unwrap()).collect();
+                let kept = list.3.iter().enumerate().filter(|(i, _)| !gone.contains(i));
+                list.3 = kept.map(|(_, t)| t.clone()).chain(get("songIdToAdd")).collect();
+            }
+        } else if path.contains("deletePlaylist") {
+            lists.retain(|l| Some(&l.0) != one("id").as_ref());
         }
-        if has("updatePlaylist") && has("playlistId=p1") && has("name=Road%20%26%20Sea") {
-            lists[0].1 = "Road & Sea";
-        } else if has("deletePlaylist") && has("id=p2") {
-            lists.retain(|l| l.0 != "p2");
-        } else if has("getPlaylists") {
-            let all: Vec<_> =
-                lists.iter().map(|(id, name)| format!(r#"{{"id":"{id}","name":"{name}"}}"#)).collect();
-            return ok(&format!(r#","playlists":{{"playlist":[{}]}}"#, all.join(",")));
-        } else if has("getPlaylist.") {
-            return ok(r#","playlist":{"entry":[]}"#);
-        }
-        ok("")
+        ok(String::new())
     });
+    (url, lists, log)
+}
+
+fn list(
+    id: &str,
+    name: &str,
+    owner: &'static str,
+    tracks: &str,
+) -> (String, String, &'static str, Vec<String>) {
+    (id.into(), name.into(), owner, tracks.split_whitespace().map(Into::into).collect())
+}
+
+/// Name and tracks.
+fn on_server(lists: &Lists) -> Vec<(String, String)> {
+    lists.lock().unwrap().iter().map(|l| (l.1.clone(), l.3.join(" "))).collect()
+}
+
+fn pairs(all: &[(&str, &str)]) -> Vec<(String, String)> {
+    all.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
+}
+
+/// The same in Kokum.
+fn in_kokum(library: &Library) -> Vec<(String, String)> {
+    let playlists = library.db().playlists().unwrap();
+    playlists
+        .into_iter()
+        .map(|p| {
+            let tracks = titles(library, TrackQuery::Playlist(p.id));
+            assert_eq!(p.track_count as usize, tracks.len());
+            (p.name, tracks.join(" "))
+        })
+        .collect()
+}
+
+fn add_server(library: &Library, url: &str) -> i64 {
+    let login = settings(&[("url", url), ("username", "me"), ("password", "sesame")]);
+    let id = library.add_source("navidrome", url, &login).unwrap();
+    sync(library, id).unwrap();
+    id
+}
+
+fn track_id(library: &Library, title: &str) -> i64 {
+    let tracks = library.db().tracks(&TrackQuery::All, None).unwrap();
+    tracks.iter().find(|t| t.title == title).unwrap().id
+}
+
+#[test]
+fn a_playlist_has_tracks_of_every_source_and_servers_get_their_own() {
+    let (url1, lists1, _) = playlist_server("1");
+    let (url2, lists2, log2) = playlist_server("2");
+    let dir = tempfile::tempdir().unwrap();
+    write_wav(&dir.path().join("x.wav"), "file", "Ann");
     let (library, _) = library();
-    let login = settings(&[("url", &url), ("username", "me"), ("password", "sesame")]);
-    let source = library.add_source("navidrome", "", &login).unwrap();
-    sync(&library, source).unwrap();
-    let names =
-        |library: &Library| library.db().playlists().unwrap().into_iter().map(|p| p.name).collect::<Vec<_>>();
-    let ids: Vec<_> = library.db().playlists().unwrap().into_iter().map(|p| p.id).collect();
-    assert_eq!(library.playlist_home(ids[0]).unwrap(), PlaylistHome::Server);
+    let (one, two) = (add_server(&library, &url1), add_server(&library, &url2));
+    let folder =
+        library.add_source("local-folder", "", &settings(&[("path", dir.path().to_str().unwrap())])).unwrap();
+    sync(&library, folder).unwrap();
+    let t = |title: &str| track_id(&library, title);
 
-    library.rename_playlist(ids[0], "Road & Sea").unwrap();
-    library.remove_playlist(ids[1]).unwrap();
-    for id in &ids[2..] {
-        assert!(matches!(library.rename_playlist(*id, "X"), Err(Error::Remote(_))));
-        assert!(matches!(library.remove_playlist(*id), Err(Error::Remote(_))));
+    // An empty one is nobody's business but Kokum's.
+    let mix = library.db().create_playlist("Mix", &[]).unwrap();
+    library.sync_playlists(one).unwrap();
+    assert!(on_server(&lists1).is_empty());
+
+    let tracks = [t("1a"), t("2a"), t("file"), t("1b"), t("2b")];
+    assert_eq!(library.db().add_to_playlist(mix, &tracks).unwrap(), 5);
+    assert_eq!(library.db().add_to_playlist(mix, &tracks[..2]).unwrap(), 0);
+    assert_eq!(library.db().playlist_sources(mix).unwrap(), [one, two, folder]);
+    // Each source on its own.
+    library.sync_playlists(one).unwrap();
+    assert_eq!(on_server(&lists1), pairs(&[("Mix", "1a 1b")]));
+    assert!(on_server(&lists2).is_empty());
+    library.sync_playlists(two).unwrap();
+    library.sync_playlists(folder).unwrap();
+    assert_eq!(on_server(&lists2), pairs(&[("Mix", "2a 2b")]));
+
+    // Nothing changed: nothing is written.
+    log2.lock().unwrap().clear();
+    library.sync_playlists(two).unwrap();
+    assert!(log2.lock().unwrap().iter().all(|l| l.contains("getPlaylist")));
+
+    // Changes on both sides, at the same time.
+    lists1.lock().unwrap()[0].3 = ["1b", "1c"].map(String::from).to_vec();
+    let (added, removed) = (t("1d"), t("2a"));
+    library.db().add_to_playlist(mix, &[added]).unwrap();
+    library.db().remove_from_playlist(mix, removed).unwrap();
+    library.db().rename_playlist(mix, "Road").unwrap();
+    for id in [one, two] {
+        library.sync_playlists(id).unwrap();
     }
-    assert_eq!(names(&library), ["Road & Sea", "S", "T"]);
-    assert_eq!(library.db().hidden_playlists().unwrap(), 0);
-    assert_eq!(lists.lock().unwrap().len(), 3);
-    sync(&library, source).unwrap();
-    assert_eq!(names(&library), ["Road & Sea", "S", "T"]);
+    assert_eq!(on_server(&lists1), pairs(&[("Road", "1b 1c 1d")]));
+    assert_eq!(on_server(&lists2), pairs(&[("Road", "2b")]));
+    assert_eq!(in_kokum(&library), pairs(&[("Road", "file 1b 1c 2b 1d")]));
 
-    // Kokum's own are none of the server's business.
-    let own = library.db().create_playlist("Mine", &[]).unwrap();
-    assert_eq!(library.playlist_home(own).unwrap(), PlaylistHome::Kokum);
-    library.rename_playlist(own, "Ours").unwrap();
-    assert_eq!(names(&library)[3], "Ours");
-    library.remove_playlist(own).unwrap();
-    assert_eq!(names(&library).len(), 3);
+    // A new name on one server reaches the other.
+    lists2.lock().unwrap()[0].1 = "Sea".into();
+    library.sync_playlists(two).unwrap();
+    library.sync_playlists(one).unwrap();
+    assert_eq!(on_server(&lists1)[0].0, "Sea");
+
+    // Deleted on one server: only its tracks go, and it isn't made again.
+    lists1.lock().unwrap().clear();
+    library.sync_playlists(one).unwrap();
+    library.sync_playlists(one).unwrap();
+    assert!(on_server(&lists1).is_empty());
+    assert_eq!(in_kokum(&library), pairs(&[("Sea", "file 2b")]));
+
+    // Removed in Kokum.
+    let servers = library.playlist_servers(mix).unwrap();
+    assert_eq!((servers.told, servers.others), (vec![url2], vec![]));
+    library.remove_playlist(mix).unwrap();
+    library.sync_playlists(two).unwrap();
+    assert!(on_server(&lists2).is_empty() && playlist_names(&library).is_empty());
+    assert_eq!(library.db().hidden_playlists().unwrap(), 0);
+}
+
+#[test]
+fn a_source_chooses_how_its_playlists_sync() {
+    let (url, lists, log) = playlist_server("");
+    *lists.lock().unwrap() = vec![
+        list("p1", "Mix", "me", "a b"),
+        list("p2", "Theirs", "you", "c"),
+        list("stubborn", "Smart", "me", "d"),
+    ];
+    let (library, _) = library();
+    let id = add_server(&library, &url);
+    assert_eq!(in_kokum(&library), pairs(&[("Mix", "a b"), ("Theirs", "c"), ("Smart", "d")]));
+    let ids: Vec<_> = library.db().playlists().unwrap().iter().map(|p| p.id).collect();
+    let e = track_id(&library, "e");
+    let wrote = || {
+        let mut log = log.lock().unwrap();
+        let writes =
+            log.iter().filter(|l| ["update", "create", "delete"].iter().any(|w| l.contains(w))).count();
+        log.clear();
+        writes
+    };
+
+    // Only from the server: what changes here stays here, and what changes there still arrives.
+    library.db().set_playlist_sync(id, PlaylistSync::FromServer).unwrap();
+    library.db().add_to_playlist(ids[0], &[e]).unwrap();
+    library.db().create_playlist("Mine", &[e]).unwrap();
+    lists.lock().unwrap()[0].3.push("f".into());
+    library.sync_playlists(id).unwrap();
+    library.sync_playlists(id).unwrap();
+    assert_eq!(in_kokum(&library)[0].1, "a b f e");
+    assert_eq!(wrote(), 0);
+    // Removing hides it, also from later syncs, until it is brought back.
+    library.remove_playlist(ids[1]).unwrap();
+    library.sync_playlists(id).unwrap();
+    assert_eq!((playlist_names(&library).len(), library.db().hidden_playlists().unwrap()), (3, 1));
+    library.db().show_hidden_playlists().unwrap();
+    assert_eq!(in_kokum(&library)[3], ("Theirs".into(), "c".into()));
+
+    assert_eq!(wrote(), 0);
+    library.db().set_playlist_sync(id, PlaylistSync::Off).unwrap();
+    library.sync_playlists(id).unwrap();
+    assert!(log.lock().unwrap().is_empty());
+
+    // Both ways: somebody else's isn't touched, and one that can't change doesn't stop the others.
+    library.db().set_playlist_sync(id, PlaylistSync::Both).unwrap();
+    let theirs = library.db().playlists().unwrap()[3].id;
+    for playlist in [theirs, ids[2]] {
+        library.db().add_to_playlist(playlist, &[e]).unwrap();
+    }
+    let error = library.sync_playlists(id).unwrap_err().to_string();
+    assert!(error.contains("Smart") && error.contains("keep"), "{error}");
+    assert!(library.db().sources().unwrap()[0].playlists_error.as_ref().unwrap().contains("Smart"));
+    let expected = [("Mix", "a b f e"), ("Theirs", "c"), ("Smart", "d"), ("Mine", "e")];
+    assert_eq!(on_server(&lists), pairs(&expected));
+    // The change isn't forgotten here.
+    assert_eq!(in_kokum(&library)[1].1, "d e");
+
+    // Tracks that the library misses for a while stay in the playlist and on the server.
+    let scan = library.db().begin_scan(id).unwrap();
+    library.db().remove_unseen(id, scan).unwrap();
+    let _ = library.sync_playlists(id);
+    assert_eq!(on_server(&lists), pairs(&expected));
+    assert_eq!(in_kokum(&library)[0].1, "");
+    sync(&library, id).unwrap();
+    assert_eq!(in_kokum(&library)[0].1, "a b f e");
+
+    // A playlist with nothing else goes with its source.
+    library.db().create_playlist("Empty", &[]).unwrap();
+    library.remove_source(id).unwrap();
+    assert_eq!(playlist_names(&library), ["Empty"]);
+}
+
+#[test]
+fn long_playlists_change_in_parts() {
+    let (url, lists, _) = playlist_server("");
+    let all: Vec<String> = (0..230).map(|i| format!("t{i}")).collect();
+    *lists.lock().unwrap() = vec![("p".into(), "Long".into(), "me", all.clone())];
+    let (library, _) = library();
+    let id = add_server(&library, &url);
+    let items: Vec<_> = all
+        .iter()
+        .map(|t| {
+            ScanItem::Track(Box::new(Track { remote_id: t.clone(), title: t.clone(), ..Track::default() }))
+        })
+        .collect();
+    library.db().store(id, 1, &items).unwrap();
+    let playlist = library.db().playlists().unwrap()[0].id;
+    for i in (0..230).filter(|i| i % 2 == 0) {
+        let track = track_id(&library, &format!("t{i}"));
+        library.db().remove_from_playlist(playlist, track).unwrap();
+    }
+    let a = track_id(&library, "a");
+    library.db().add_to_playlist(playlist, &[a]).unwrap();
+    library.sync_playlists(id).unwrap();
+    let odd = (0..230).filter(|i| i % 2 == 1).map(|i| format!("t{i}"));
+    assert_eq!(lists.lock().unwrap()[0].3, odd.chain(["a".to_string()]).collect::<Vec<_>>());
+}
+
+/// Takes a library back to the tables of version 5.
+const VERSION_5: &str = "
+    DROP TABLE playlist_versions; DROP TABLE playlist_entries; DROP TABLE playlists;
+         ALTER TABLE sources DROP COLUMN playlist_sync;
+         ALTER TABLE sources DROP COLUMN playlists_synced_at;
+         ALTER TABLE sources DROP COLUMN playlists_error;
+         CREATE TABLE playlists (id INTEGER PRIMARY KEY AUTOINCREMENT,
+             source_id INTEGER REFERENCES sources(id) ON DELETE CASCADE, remote_id TEXT, name TEXT NOT NULL,
+             own_name TEXT, hidden INTEGER NOT NULL DEFAULT 0, picture INTEGER, UNIQUE (source_id, remote_id));
+         CREATE TABLE playlist_tracks (playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+             position INTEGER NOT NULL, track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+             PRIMARY KEY (playlist_id, position)) WITHOUT ROWID;";
+
+#[test]
+fn playlists_of_older_versions_become_masters() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("library.db");
+    Db::open(&path).unwrap();
+    // As version 5 left it.
+    let old = rusqlite::Connection::open(&path).unwrap();
+    old.execute_batch(
+        &(VERSION_5.to_owned()
+            + "INSERT INTO sources (id, kind, name, settings) VALUES (4, 'navidrome', 'S', '{}');
+         INSERT INTO tracks (id, source_id, remote_id, title, artist, album, album_artist, genre, duration_ms,
+             added_at, scan) VALUES (1, 4, 'r1', 'One', '', '', '', '', 1, 1, 1),
+             (2, 4, 'r2', 'Two', '', '', '', '', 1, 1, 1);
+         INSERT INTO pictures VALUES (7, x'70'), (8, x'71');
+         INSERT INTO playlists VALUES (1, 4, 'a', 'Mix', 'Road', 0, 7), (2, 4, 'b', 'Gone', NULL, 1, 8),
+             (3, NULL, NULL, 'Mine', NULL, 0, NULL);
+         INSERT INTO playlist_tracks VALUES (1, 0, 2), (1, 1, 1), (2, 0, 1), (3, 0, 1);
+         PRAGMA user_version = 5;"),
+    )
+    .unwrap();
+    drop(old);
+    let mut db = Db::open(&path).unwrap();
+    let shown = |db: &Db, id| {
+        let tracks = db.tracks(&TrackQuery::Playlist(id), None).unwrap();
+        tracks.into_iter().map(|t| t.title).collect::<Vec<_>>()
+    };
+    let all = db.playlists().unwrap();
+    assert_eq!(all.iter().map(|p| (p.id, p.name.as_str())).collect::<Vec<_>>(), [(1, "Road"), (3, "Mine")]);
+    assert_eq!((shown(&db, 1), shown(&db, 3)), (vec!["Two".into(), "One".into()], vec!["One".into()]));
+    assert_eq!(db.picture("7").unwrap().as_deref(), Some(&b"p"[..]));
+    assert_eq!(db.picture("8").unwrap(), None);
+    assert_eq!(db.playlist_versions(1).unwrap(), [(4, false)]);
+    assert_eq!(db.hidden_playlists().unwrap(), 1);
+    db.show_hidden_playlists().unwrap();
+    assert_eq!(db.playlists().unwrap()[2].name, "Gone");
+    // Pictures still go with what they belong to.
+    db.remove_playlist(1, &[]).unwrap();
+    assert_eq!(db.picture("7").unwrap(), None);
 }
 
 #[test]
@@ -842,7 +1071,7 @@ fn artists_are_single_and_spellings_merge() {
 
     // As version 3 left it.
     let old = rusqlite::Connection::open(&path).unwrap();
-    old.execute_batch(&format!("{WITHOUT_ARTISTS} PRAGMA user_version = 3;")).unwrap();
+    old.execute_batch(&format!("{VERSION_5} {WITHOUT_ARTISTS} PRAGMA user_version = 3;")).unwrap();
     drop(old);
     let mut db = Db::open(&path).unwrap();
     assert_eq!(list(&db), all);

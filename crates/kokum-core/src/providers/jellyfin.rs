@@ -8,13 +8,16 @@ use ureq::Agent;
 
 use super::http::{self, PAGE};
 use crate::provider::*;
-use crate::{Error, RemotePlaylist, Result, Track};
+use crate::{Error, PlaylistSync, RemotePlaylist, Result, Track};
 
 pub fn descriptor() -> ProviderDescriptor {
     ProviderDescriptor {
         kind: "jellyfin",
         name: "Jellyfin",
         description: "The music on a Jellyfin server",
+        note: "Kokum takes over playlists from Jellyfin, but can't create, change or delete them there. What \
+               you change about them in Kokum stays in Kokum. Favorites and plays are sent to the server.",
+        playlists: PlaylistSync::FromServer,
         fields: &[
             Field {
                 key: "url",
@@ -235,7 +238,7 @@ impl From<Item> for Track {
 
 impl LibraryProvider for JellyfinProvider {
     fn capabilities(&self) -> Capabilities {
-        Capabilities { favorites: true, playlists: true, playback_reports: true, ..Capabilities::default() }
+        Capabilities { favorites: true, playback_reports: true }
     }
 
     fn check(&self) -> Result<()> {
@@ -302,7 +305,12 @@ impl LibraryProvider for JellyfinProvider {
             .map(|p| {
                 let path = format!("/Playlists/{}/Items", http::encode(&p.id));
                 let track_ids = self.items(&path, &[])?.into_iter().map(|i| i.id).collect();
-                Ok(RemotePlaylist { remote_id: p.id, name: p.name.unwrap_or_default(), track_ids })
+                Ok(RemotePlaylist {
+                    remote_id: p.id,
+                    name: p.name.unwrap_or_default(),
+                    track_ids,
+                    read_only: true,
+                })
             })
             .collect()
     }

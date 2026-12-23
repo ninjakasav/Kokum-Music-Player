@@ -34,6 +34,8 @@ Kokum is a native program written in Rust, with [Slint](https://slint.dev) for t
 - Add as many sources as you like, also several of one kind. You browse and search them together.
 - Browsing and search keep working while a server is offline, and a failed sync never removes tracks.
 - Favorites go both ways between Kokum and your server, and your plays are reported to it.
+- One playlist can have tracks from all your sources. Each Navidrome or Subsonic server gets its own
+  version, with only its tracks, and you choose for each server how playlists sync.
 - Navidrome and Subsonic can send a lower bitrate for slow connections.
 
 ### Playback
@@ -88,7 +90,7 @@ They are for 64-bit Intel and AMD computers. Pick the one for your system:
 ### Debian and Ubuntu
 
 ```sh
-sudo apt install ./kokum_0.1.2-1_amd64.deb
+sudo apt install ./kokum_0.2.0-1_amd64.deb
 ```
 
 To remove it: `sudo apt remove kokum`
@@ -96,7 +98,7 @@ To remove it: `sudo apt remove kokum`
 ### Fedora
 
 ```sh
-sudo dnf install ./kokum-0.1.2-1.x86_64.rpm
+sudo dnf install ./kokum-0.2.0-1.x86_64.rpm
 ```
 
 To remove it: `sudo dnf remove kokum`
@@ -104,7 +106,7 @@ To remove it: `sudo dnf remove kokum`
 ### openSUSE
 
 ```sh
-sudo zypper install --allow-unsigned-rpm ./kokum-0.1.2-1.x86_64.rpm
+sudo zypper install --allow-unsigned-rpm ./kokum-0.2.0-1.x86_64.rpm
 ```
 
 To remove it: `sudo zypper remove kokum`
@@ -112,7 +114,7 @@ To remove it: `sudo zypper remove kokum`
 ### Arch Linux
 
 ```sh
-sudo pacman -U kokum-0.1.2-1-x86_64.pkg.tar.zst
+sudo pacman -U kokum-0.2.0-1-x86_64.pkg.tar.zst
 ```
 
 To remove it: `sudo pacman -R kokum`
@@ -122,8 +124,8 @@ To remove it: `sudo pacman -R kokum`
 Install mpv's library (libmpv, from mpv 0.38 or newer) with your package manager, then:
 
 ```sh
-tar -xzf kokum-0.1.2-linux-x86_64.tar.gz
-cd kokum-0.1.2-linux-x86_64
+tar -xzf kokum-0.2.0-linux-x86_64.tar.gz
+cd kokum-0.2.0-linux-x86_64
 ./install.sh
 ```
 
@@ -166,15 +168,31 @@ To look around first, start `kokum --demo`. It has sample data, makes no sound a
 
 Some things that are easy to miss:
 
+- **Right-click** a track to add it to your favorites, to a playlist, or to the queue: next or last.
+- The **+** next to Playlists makes a new one, empty or with the tracks in the queue.
 - **Right-click** a playlist or radio station to rename, edit or remove it, or to choose its artwork.
 - **Click** the cover in the player to open its album, or an artist's name to open the artist.
 - **Search** looks through the page you are on: artists on Artists, albums on Albums, and so on.
 - The **arrow** at the top of the player switches to the mini player and back.
 - The **wave button** below the play controls changes the visualizer or turns it off.
 
+### Playlists and servers
+
+Your playlists belong to Kokum. Under **Settings > Library sources**, each source has a note about what it
+can't do, and each server has a choice for its playlists:
+
+| Choice | What it does |
+|---|---|
+| Both ways | Changes go to the server, and the server's changes come to Kokum. A new playlist is made on every server that has tracks in it. |
+| From server only | Kokum takes over the server's changes and never writes to it. |
+| Off | Nothing is synced. The playlists stay as they are. |
+
+Each server syncs by itself, so one that is offline doesn't hold up the others: it catches up with the next
+sync. If you delete a playlist on a server, only that server's tracks leave the playlist in Kokum.
+
 > [!WARNING]
-> Renaming or removing a playlist that comes from Navidrome or Subsonic also changes it **on the
-> server**. Removing deletes it there for good. Kokum tells you before it does.
+> **Both ways** is the default for Navidrome and Subsonic. Removing a playlist in Kokum then deletes it on
+> the server, too, for good. Kokum tells you before it does.
 
 ## Keyboard
 
@@ -218,7 +236,8 @@ automated tests. Reports about either are welcome in the
 - To change a source's address or password, remove the source and add it again.
 - You can't choose the output device in Kokum; it uses your system's default.
 - ReplayGain is on when tracks have it, but it is little tested and has no setting.
-- Renaming or removing a Jellyfin playlist only changes it in Kokum.
+- Playlists come from Jellyfin to Kokum, but not back: what you change about them stays in Kokum.
+- Tracks in a playlist can't be moved up or down yet.
 
 The full list of features and their state is in [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 
@@ -248,15 +267,16 @@ GitHub checks every push, and builds all packages when something about packaging
 ### Making a release
 
 1. Raise `version` in `Cargo.toml`, and in the file names in this README. Run `cargo update --workspace`.
-2. Commit, then push a tag with the same version: `git tag -a v0.2.0 -m "Kokum 0.2.0"` and
-   `git push origin main v0.2.0`.
+2. Commit, then push a tag with the same version: `git tag -a v0.3.0 -m "Kokum 0.3.0"` and
+   `git push origin main v0.3.0`.
 3. GitHub builds the packages and makes a **draft** release. Write its notes and publish it.
 
 ### Adding a provider
 
 1. Implement `LibraryProvider` (`crates/kokum-core/src/provider.rs`). `check`, `scan`, `stream` and
-   `artwork` are required; favorites, playlists and playback reports are optional capabilities.
-2. Describe it with a `ProviderDescriptor`: kind, name, settings fields and constructor.
+   `artwork` are required; favorites, playlists and playback reports are optional.
+2. Describe it with a `ProviderDescriptor`: kind, name, settings fields, what it can do for playlists,
+   a note about what doesn't work, and constructor.
 3. List the descriptor in `crates/kokum-core/src/providers/mod.rs`, or call
    `ProviderRegistry::register` from another crate, as `crates/kokum-app/src/demo.rs` does.
 

@@ -1,4 +1,4 @@
-import { App, Dialog, PlaylistHome, Theme } from "state.slint";
+import { App, Dialog, Theme } from "state.slint";
 import { Label, PillButton, TextField } from "widgets.slint";
 
 component Note inherits Text {
@@ -17,7 +17,7 @@ export component DialogLayer inherits Rectangle {
     property <bool> station: App.dialog == Dialog.new-station || App.dialog == Dialog.edit-station;
     property <bool> removing: App.dialog == Dialog.remove-station || App.dialog == Dialog.remove-playlist;
     property <bool> can-accept: !App.dialog-busy && (!root.station || App.dialog-url != "")
-        && (App.dialog != Dialog.rename-playlist || App.dialog-name != "");
+        && (root.station || root.removing || App.dialog-name != "");
     callback closed();
     function close() {
         App.dialog = Dialog.none;
@@ -58,6 +58,7 @@ export component DialogLayer inherits Rectangle {
                 title := Label {
                     text: App.dialog == Dialog.new-station ? "Add a radio station"
                         : App.dialog == Dialog.edit-station ? "Edit radio station"
+                        : App.dialog == Dialog.new-playlist ? "New playlist"
                         : App.dialog == Dialog.rename-playlist ? "Rename playlist"
                         : App.dialog == Dialog.remove-station ? "Remove radio station?"
                         : "Remove playlist?";
@@ -128,16 +129,25 @@ export component DialogLayer inherits Rectangle {
                         }
                     }
                 }
-                if root.removing: Note {
-                    text: App.dialog == Dialog.remove-station ? "“" + App.dialog-name + "” will be removed from the list."
-                        : App.dialog-home == PlaylistHome.server ? "“" + App.dialog-name + "” will be deleted from the server for good, for everyone who uses it. Its tracks stay in the library."
-                        : App.dialog-home == PlaylistHome.copy ? "“" + App.dialog-name + "” will be removed from Kokum only; it stays on the server. You can bring it back in Settings, under Library sources."
-                        : "“" + App.dialog-name + "” will be deleted for good. Its tracks stay in the library.";
+                if App.dialog == Dialog.new-playlist && App.dialog-queue > 0: VerticalLayout {
+                    spacing: 6px;
+                    Caption { text: "Start with"; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        PillButton {
+                            text: "No tracks";
+                            active: !App.dialog-use-queue;
+                            clicked => { App.dialog-use-queue = false; }
+                        }
+                        PillButton {
+                            text: "The queue (" + App.dialog-queue + ")";
+                            active: App.dialog-use-queue;
+                            clicked => { App.dialog-use-queue = true; }
+                        }
+                    }
                 }
-                if App.dialog == Dialog.rename-playlist && App.dialog-home != PlaylistHome.kokum: Note {
-                    text: App.dialog-home == PlaylistHome.server ? "It is renamed on the server, too."
-                        : "The new name is only used in Kokum. The server keeps its own.";
-                }
+                if App.dialog-note != "": Note { text: App.dialog-note; }
                 if App.dialog-error != "": Note {
                     text: App.dialog-error;
                     color: Theme.danger;
@@ -151,9 +161,10 @@ export component DialogLayer inherits Rectangle {
                     }
                     PillButton {
                         text: App.dialog-busy ? (root.station ? "Connecting…" : root.removing ? "Removing…" : "Saving…")
-                            : App.dialog == Dialog.remove-playlist && App.dialog-home == PlaylistHome.server ? "Delete from server"
+                            : App.dialog-on-server ? "Delete everywhere"
                             : root.removing ? "Remove"
-                            : App.dialog == Dialog.new-station ? "Add station" : "Save";
+                            : App.dialog == Dialog.new-station ? "Add station"
+                            : App.dialog == Dialog.new-playlist ? "Create" : "Save";
                         primary: true;
                         enabled: root.can-accept;
                         clicked => { root.submit(); }

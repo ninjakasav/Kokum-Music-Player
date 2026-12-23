@@ -16,7 +16,7 @@ The library is a set of **sources**. Each source is one configured instance of a
 | L3 | Any number of sources can be active at once, including several of the same kind. | done |
 | L4 | All sources feed one SQLite index. Browsing and search work across sources, and keep working while a source is offline. | done |
 | L5 | A sync that fails or is incomplete never removes tracks from the index. | done |
-| L6 | Optional features (favorites, playlists, playback reports) are declared as capabilities. Favorites fall back to local storage. | done |
+| L6 | Optional features (favorites, playlists, playback reports) are declared by the provider. Favorites fall back to local storage. | done |
 | L7 | Secrets go to the operating system's keychain, never to the database, logs or error messages. | done |
 | L8 | Providers are compiled in. Loading third-party providers at run time (WASM or a subprocess) can come later behind the same interface. | todo |
 
@@ -42,6 +42,8 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 | L13 | Favorites and play counts follow the server both ways. Favorites are fetched every minute, play counts with each sync. | done; tried with a real Navidrome server |
 | L14 | Artists are single: a track or album by several appears under each of them. Lists from the server or the tags are used where there are any. Commas, slashes and "&" only separate names when the rest of the library supports it, so AC/DC stays whole. Can be turned off. | done |
 | L15 | Spellings of one name (case, accents, spaces, dots, hyphens, "&"/"and") are one artist. Can be turned off. Other names are merged or kept separate by hand; that is remembered and can be undone. Files and servers are never changed. | done |
+| L16 | Playlists are kept in Kokum and can have tracks of any source. Each source has a version of its own with only its tracks. | done |
+| L17 | Playlists sync for each source on its own: both ways, only from the server, or not at all. Changes on both sides are merged; one server's failure doesn't affect the others. Tracks that the library misses for a while are never taken out of a playlist. | done; making and filling one tried on a real Navidrome, the rest with mock servers |
 
 ## 2. Playback
 
@@ -77,7 +79,10 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 | U15 | Search looks through the current page: artists, albums, genres, favorites, a playlist, or one artist's tracks or albums. Elsewhere it searches all tracks. Spelling differences as in L15 don't matter for names. | done |
 | U16 | Each Home section can be hidden. With all of them hidden, the queue fills the page. Remembered. | done |
 | U17 | In lists of tracks, each artist and the album are links to their pages. So are the cover (album) and the artists in Now Playing; from the mini player they open the full window. | done |
-| U18 | Playlists and radio stations have a menu on the right mouse button: rename or edit, choose or remove artwork, remove. A playlist from Navidrome or Subsonic is renamed and deleted on the server, too; its artwork stays in Kokum. Jellyfin isn't told: there, names and removals stay in Kokum, survive syncs, and can be undone in the settings. | done; file dialog tried on KDE |
+| U18 | Playlists and radio stations have a menu on the right mouse button: rename or edit, choose or remove artwork, remove. Artwork stays in Kokum. What was removed only in Kokum can be brought back in the settings. | done; file dialog tried on KDE |
+| U19 | Tracks have a menu on the right mouse button, in every list: favorite, play next, play last, add to a new or existing playlist, and remove from the open playlist. | done |
+| U20 | A new playlist can be made at any time, empty, with the queue, or with one track. | done |
+| U21 | Library sources shows for each source how its playlists sync, the result of the last playlist sync, and a note about its limits. | done |
 
 ## 4. Quality
 

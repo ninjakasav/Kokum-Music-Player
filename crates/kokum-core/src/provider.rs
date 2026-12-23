@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use crate::{Error, RemotePlaylist, Result, Track};
+use crate::{Error, PlaylistSync, RemotePlaylist, Result, Track};
 
 /// Values for a provider's [`Field`]s, by key.
 pub type Settings = BTreeMap<String, String>;
@@ -14,9 +14,6 @@ pub type KnownTracks = HashMap<String, Option<String>>;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Capabilities {
     pub favorites: bool,
-    pub playlists: bool,
-    /// Its playlists can be renamed and deleted.
-    pub edit_playlists: bool,
     pub playback_reports: bool,
 }
 
@@ -70,8 +67,20 @@ pub trait LibraryProvider: Send + Sync {
     /// Encoded image data, or `None` when there is no artwork.
     fn artwork(&self, artwork_id: &str, size: u32) -> Result<Option<Vec<u8>>>;
 
+    // Playlists: what works is in ProviderDescriptor::playlists.
+
     fn playlists(&self) -> Result<Vec<RemotePlaylist>> {
         Err(Error::Unsupported("playlists"))
+    }
+
+    /// Makes an empty playlist and returns its id.
+    fn create_playlist(&self, _name: &str) -> Result<String> {
+        Err(Error::Unsupported("changing playlists"))
+    }
+
+    /// Fails when the playlist doesn't have the tracks `from` any more.
+    fn set_playlist_tracks(&self, _remote_id: &str, _from: &[String], _to: &[String]) -> Result<()> {
+        Err(Error::Unsupported("changing playlists"))
     }
 
     fn rename_playlist(&self, _remote_id: &str, _name: &str) -> Result<()> {
@@ -124,6 +133,10 @@ pub struct ProviderDescriptor {
     pub kind: &'static str,
     pub name: &'static str,
     pub description: &'static str,
+    /// What doesn't work with it, for the user.
+    pub note: &'static str,
+    /// The most that it can do for playlists.
+    pub playlists: PlaylistSync,
     pub fields: &'static [Field],
     /// Creates the provider without contacting it.
     pub build: Arc<Build>,

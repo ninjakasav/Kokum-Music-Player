@@ -1,7 +1,8 @@
 import { ListView } from "std-widgets.slint";
-import { App, ArtistTab, Item, Page, ProviderItem, SettingsTab, Theme, ViewMode } from "state.slint";
+import { App, ArtistTab, Item, Page, ProviderItem, SettingsTab, SourceItem, Theme, ViewMode } from "state.slint";
 import {
-    AlbumCard, ChevronButton, CompactRow, Label, MediaCard, MediaRow, PillButton, TextField, TextLink, ViewSwitch
+    AlbumCard, ChevronButton, CompactRow, Label, MediaCard, MediaRow, PillButton, TextField, TextLink,
+    TrackMenu, ViewSwitch
 } from "widgets.slint";
 
 component Heading inherits Label {
@@ -47,11 +48,18 @@ component Carousel inherits VerticalLayout {
         content-width: Math.max(self.width, root.shown * root.step - 16px);
         content-height: self.height;
         animate content-x { duration: 200ms; easing: ease-out; }
-        for i in root.shown: AlbumCard {
+        for i in root.shown: TrackMenu {
             x: i * root.step;
             y: 0;
+            width: 180px;
+            height: 247px;
             item: App.queue[i];
-            clicked => { App.play(-1, i); }
+            AlbumCard {
+                x: 0;
+                y: 0;
+                item: App.queue[i];
+                clicked => { App.play(-1, i); }
+            }
         }
         if App.queue.length == 0: Label {
             x: 0;
@@ -95,12 +103,15 @@ export component HomePage inherits Flickable {
                 for i in 4: Rectangle {
                     horizontal-stretch: 1;
                     preferred-width: 0;
-                    if i < section.items.length: MediaRow {
+                    if i < section.items.length: TrackMenu {
                         item: section.items[i];
-                        show-plays: section.show-plays;
-                        show-detail: !section.show-plays;
-                        current: App.has-track && self.item.id == App.now.id;
-                        clicked => { App.play(s, i); }
+                        MediaRow {
+                            item: section.items[i];
+                            show-plays: section.show-plays;
+                            show-detail: !section.show-plays;
+                            current: App.has-track && self.item.id == App.now.id;
+                            clicked => { App.play(s, i); }
+                        }
                     }
                 }
             }
@@ -145,30 +156,38 @@ component ItemsView inherits Rectangle {
     if root.view == ViewMode.list: ListView {
         for item[i] in root.items: Rectangle {
             height: 56px;
-            MediaRow {
+            TrackMenu {
                 x: 0;
                 y: 0;
                 width: parent.width - 14px;
                 height: 52px;
-                art-size: 40px;
+                enabled: root.tracks;
                 item: item;
-                show-plays: true;
-                links: root.tracks;
-                current: root.is-current(item.id);
-                clicked => { root.picked(i); }
+                MediaRow {
+                    art-size: 40px;
+                    item: item;
+                    show-plays: true;
+                    links: root.tracks;
+                    current: root.is-current(item.id);
+                    clicked => { root.picked(i); }
+                }
             }
         }
     }
     if root.view == ViewMode.compact: ListView {
         for item[i] in root.items: Rectangle {
             height: 30px;
-            CompactRow {
+            TrackMenu {
                 x: 0;
                 width: parent.width - 14px;
-                links: root.tracks;
+                enabled: root.tracks;
                 item: item;
-                current: root.is-current(item.id);
-                clicked => { root.picked(i); }
+                CompactRow {
+                    links: root.tracks;
+                    item: item;
+                    current: root.is-current(item.id);
+                    clicked => { root.picked(i); }
+                }
             }
         }
     }
@@ -186,11 +205,15 @@ component ItemsView inherits Rectangle {
                 y: 0;
                 width: grid.card;
                 height: grid.card + grid.text;
-                if self.index < root.items.length: MediaCard {
+                if self.index < root.items.length: TrackMenu {
+                    enabled: root.tracks;
                     item: root.items[parent.index];
-                    links: root.tracks;
-                    current: root.is-current(self.item.id);
-                    clicked => { root.picked(parent.index); }
+                    MediaCard {
+                        item: parent.item;
+                        links: root.tracks;
+                        current: root.is-current(self.item.id);
+                        clicked => { root.picked(row * grid.columns + column); }
+                    }
                 }
             }
         }
@@ -235,7 +258,9 @@ export component ExpandedSection inherits VerticalLayout {
 
 export component ListPage inherits Rectangle {
     if App.list.length == 0: Label {
-        text: App.search-text != "" ? "Nothing found." : "Nothing here yet.";
+        text: App.search-text != "" ? "Nothing found."
+            : App.page == Page.playlist ? "No tracks yet. Right-click a track anywhere to add it."
+            : "Nothing here yet.";
         color: Theme.text-faint;
     }
     ItemsView {
@@ -332,6 +357,99 @@ export component ArtistPage inherits VerticalLayout {
     ListPage { vertical-stretch: 1; }
 }
 
+component SmallNote inherits Text {
+    font-size: 11px;
+    color: Theme.text-faint;
+    wrap: word-wrap;
+}
+
+component Status inherits Label {
+    in property <bool> failed;
+    font-size: 11px;
+    color: root.failed ? Theme.danger : Theme.text-faint;
+}
+
+// A source, how its playlists sync, and what it can't do.
+component SourceCard inherits Rectangle {
+    in property <SourceItem> source;
+    border-radius: 10px;
+    background: Theme.surface-1;
+    VerticalLayout {
+        padding: 12px;
+        spacing: 12px;
+        HorizontalLayout {
+            height: 36px;
+            spacing: 10px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Label { text: root.source.name + "  ·  " + root.source.kind; }
+                Status {
+                    text: root.source.status;
+                    failed: root.source.failed;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                PillButton {
+                    text: root.source.syncing ? "Syncing…" : "Sync";
+                    enabled: !root.source.syncing;
+                    clicked => { App.sync-source(root.source.id); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                PillButton {
+                    // Asks once more, so that a stray click removes nothing.
+                    property <bool> armed;
+                    text: self.armed ? "Click again to remove" : "Remove";
+                    active: self.armed;
+                    clicked => {
+                        if self.armed { App.remove-source(root.source.id); }
+                        self.armed = !self.armed;
+                    }
+                }
+            }
+        }
+        if root.source.playlist-most > 0: Rectangle {
+            height: 1px;
+            background: Theme.line;
+        }
+        if root.source.playlist-most > 0: HorizontalLayout {
+            height: 36px;
+            spacing: 8px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Label { text: "Sync playlists"; }
+                Status {
+                    text: root.source.playlist-status;
+                    failed: root.source.playlist-failed;
+                }
+            }
+            for name[i] in ["Off", "From server only", "Both ways"]: VerticalLayout {
+                alignment: center;
+                if i <= root.source.playlist-most: PillButton {
+                    text: name;
+                    active: i == root.source.playlist-mode;
+                    clicked => { App.set-playlist-sync(root.source.id, i); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                PillButton {
+                    text: root.source.playlist-syncing ? "Syncing…" : "Sync now";
+                    enabled: root.source.playlist-mode > 0 && !root.source.playlist-syncing && !root.source.syncing;
+                    clicked => { App.sync-playlists(root.source.id); }
+                }
+            }
+        }
+        SmallNote { text: root.source.note; }
+    }
+}
+
 export component SourcesPage inherits Flickable {
     property <int> chosen: 0;
     property <ProviderItem> provider: App.providers[root.chosen];
@@ -340,47 +458,7 @@ export component SourcesPage inherits Flickable {
         width: root.width;
         alignment: start;
         spacing: 12px;
-        for source in App.sources: Rectangle {
-            height: 60px;
-            border-radius: 10px;
-            background: Theme.surface-1;
-            HorizontalLayout {
-                padding: 12px;
-                spacing: 10px;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    alignment: center;
-                    spacing: 2px;
-                    Label { text: source.name + "  ·  " + source.kind; }
-                    Label {
-                        text: source.status;
-                        font-size: 11px;
-                        color: source.failed ? Theme.danger : Theme.text-faint;
-                    }
-                }
-                VerticalLayout {
-                    alignment: center;
-                    PillButton {
-                        text: source.syncing ? "Syncing…" : "Sync";
-                        enabled: !source.syncing;
-                        clicked => { App.sync-source(source.id); }
-                    }
-                }
-                VerticalLayout {
-                    alignment: center;
-                    remove := PillButton {
-                        // Asks once more, so that a stray click removes nothing.
-                        property <bool> armed;
-                        text: self.armed ? "Click again to remove" : "Remove";
-                        active: self.armed;
-                        clicked => {
-                            if self.armed { App.remove-source(source.id); }
-                            self.armed = !self.armed;
-                        }
-                    }
-                }
-            }
-        }
+        for source in App.sources: SourceCard { source: source; }
         if App.hidden-playlists > 0: HorizontalLayout {
             spacing: 12px;
             alignment: start;
@@ -413,6 +491,7 @@ export component SourcesPage inherits Flickable {
             text: root.provider.description;
             color: Theme.text-faint;
         }
+        SmallNote { text: root.provider.note; }
         HorizontalLayout {
             alignment: start;
             VerticalLayout {

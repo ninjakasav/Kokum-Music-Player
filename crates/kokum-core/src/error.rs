@@ -15,6 +15,8 @@ pub enum Error {
     Unsupported(&'static str),
     #[error("{0} not found")]
     NotFound(&'static str),
+    #[error("the playlist “{name}” wasn’t updated: {reason}")]
+    Playlist { name: String, reason: String },
     #[error("a sync is already running for this source")]
     Busy,
     #[error("keychain: {0}")]

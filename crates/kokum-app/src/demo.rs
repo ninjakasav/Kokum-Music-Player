@@ -1,7 +1,7 @@
 //! Sample data from the design file, as one more provider. Its tracks are silent.
 
 use std::io::Cursor;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use image::{ImageFormat, Rgb, RgbImage};
 use kokum_core::*;
@@ -53,15 +53,26 @@ const PLAYLISTS: [(&str, usize); 5] = [
     ("Road Trip", 27),
 ];
 
-struct Demo;
+/// With the playlists on the "server".
+struct Demo(Mutex<Vec<RemotePlaylist>>);
 
 pub fn descriptor() -> ProviderDescriptor {
     ProviderDescriptor {
         kind: "demo",
         name: "Demo",
         description: "Silent sample tracks",
+        note: "Nothing is saved: all changes are gone when Kokum quits.",
+        playlists: PlaylistSync::Both,
         fields: &[],
-        build: Arc::new(|_| Ok(Arc::new(Demo))),
+        build: Arc::new(|_| {
+            let playlist = |(i, &(name, count)): (usize, &(&str, usize))| RemotePlaylist {
+                remote_id: name.into(),
+                name: name.into(),
+                track_ids: (0..count).map(|n| ((n + i * 5 + 8) % TRACKS.len()).to_string()).collect(),
+                read_only: false,
+            };
+            Ok(Arc::new(Demo(Mutex::new(PLAYLISTS.iter().enumerate().map(playlist).collect()))))
+        }),
     }
 }
 
@@ -70,18 +81,6 @@ fn sample(id: &str) -> Result<&'static Sample> {
 }
 
 impl LibraryProvider for Demo {
-    fn capabilities(&self) -> Capabilities {
-        Capabilities { playlists: true, edit_playlists: true, ..Capabilities::default() }
-    }
-
-    fn rename_playlist(&self, _: &str, _: &str) -> Result<()> {
-        Ok(())
-    }
-
-    fn delete_playlist(&self, _: &str) -> Result<()> {
-        Ok(())
-    }
-
     fn check(&self) -> Result<()> {
         Ok(())
     }
@@ -129,12 +128,38 @@ impl LibraryProvider for Demo {
     }
 
     fn playlists(&self) -> Result<Vec<RemotePlaylist>> {
-        let playlist = |(i, &(name, count)): (usize, &(&str, usize))| RemotePlaylist {
-            remote_id: name.into(),
+        Ok(self.0.lock().unwrap().clone())
+    }
+
+    fn create_playlist(&self, name: &str) -> Result<String> {
+        let mut playlists = self.0.lock().unwrap();
+        let remote_id = format!("new-{}-{name}", playlists.len());
+        playlists.push(RemotePlaylist {
+            remote_id: remote_id.clone(),
             name: name.into(),
-            track_ids: (0..count).map(|n| ((n + i * 5 + 8) % TRACKS.len()).to_string()).collect(),
-        };
-        Ok(PLAYLISTS.iter().enumerate().map(playlist).collect())
+            ..Default::default()
+        });
+        Ok(remote_id)
+    }
+
+    fn set_playlist_tracks(&self, id: &str, _: &[String], to: &[String]) -> Result<()> {
+        self.change(id, |p| p.track_ids = to.to_vec())
+    }
+
+    fn rename_playlist(&self, id: &str, name: &str) -> Result<()> {
+        self.change(id, |p| p.name = name.into())
+    }
+
+    fn delete_playlist(&self, id: &str) -> Result<()> {
+        self.0.lock().unwrap().retain(|p| p.remote_id != id);
+        Ok(())
+    }
+}
+
+impl Demo {
+    fn change(&self, id: &str, change: impl FnOnce(&mut RemotePlaylist)) -> Result<()> {
+        let mut playlists = self.0.lock().unwrap();
+        playlists.iter_mut().find(|p| p.remote_id == id).map(change).ok_or(Error::NotFound("playlist"))
     }
 }
 
@@ -201,6 +226,16 @@ pub fn present(page: Option<&str>) {
                 c.open_settings(SettingsTab::Appearance);
             }
             "new-station" => c.new_station(),
+            // The first track of "Recently Played", and its playlists.
+            "track-menu" => {
+                let click = || post(|c| c.show_track_menu());
+                slint::Timer::single_shot(std::time::Duration::from_millis(500), click);
+            }
+            "new-playlist" => {
+                // Once the queue is there.
+                let new = || post(|c| c.new_playlist(0));
+                slint::Timer::single_shot(std::time::Duration::from_millis(500), new);
+            }
             // Once the sidebar has its lists.
             "edit-station" | "rename-playlist" | "remove-playlist" => {
                 let (entry, id) =

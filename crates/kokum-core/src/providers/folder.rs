@@ -11,6 +11,7 @@ use lofty::probe::Probe;
 use lofty::tag::{Accessor, ItemKey};
 use walkdir::WalkDir;
 
+use crate::PlaylistSync;
 use crate::provider::*;
 use crate::{Error, Result, Track};
 
@@ -29,6 +30,9 @@ pub fn local() -> ProviderDescriptor {
         kind: "local-folder",
         name: "Local folder",
         description: "Music files on this computer",
+        note: "Kokum never changes your files. Favorites, play counts and playlists with this music stay \
+               in Kokum, on this computer.",
+        playlists: PlaylistSync::Off,
         fields: &[Field {
             key: "path",
             label: "Folder",
@@ -45,6 +49,9 @@ pub fn network() -> ProviderDescriptor {
         kind: "network-folder",
         name: "Network folder",
         description: "A mounted SMB, NFS or WebDAV share",
+        note: "The share has to be mounted before Kokum can sync or play it. Kokum never changes its files. \
+               Favorites, play counts and playlists with this music stay in Kokum, on this computer.",
+        playlists: PlaylistSync::Off,
         fields: &[Field {
             key: "path",
             label: "Mounted folder",

@@ -47,13 +47,46 @@ pub struct LibraryTrack {
     pub play_count: u32,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+/// A playlist as a provider reports it.
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct RemotePlaylist {
     pub remote_id: String,
     pub name: String,
     pub track_ids: Vec<String>,
+    /// Somebody else's, or one that the server fills by itself.
+    pub read_only: bool,
 }
 
+/// How a source's playlists follow Kokum's, and the other way around.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PlaylistSync {
+    Off,
+    /// Kokum takes over what changes on the server, and never writes there.
+    FromServer,
+    Both,
+}
+
+impl PlaylistSync {
+    /// Stored with each source: never change them.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::FromServer => "server",
+            Self::Both => "both",
+        }
+    }
+
+    /// Something unknown writes nothing.
+    pub fn named(name: &str) -> Self {
+        match name {
+            "both" => Self::Both,
+            "server" => Self::FromServer,
+            _ => Self::Off,
+        }
+    }
+}
+
+/// A master playlist: it may have tracks of every source.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Playlist {
     pub id: i64,

@@ -1,4 +1,4 @@
-import { App, Item, Theme, ViewMode } from "state.slint";
+import { App, Item, Page, Theme, TrackAction, ViewMode } from "state.slint";
 
 export component Label inherits Text {
     color: Theme.text;
@@ -598,6 +598,49 @@ export component CompactRow inherits Rectangle {
                 horizontal-alignment: right;
             }
         }
+    }
+}
+
+// Gives a track a menu for the right mouse button.
+export component TrackMenu inherits Rectangle {
+    in property <Item> item;
+    in property <bool> enabled: true;
+    ContextMenuArea {
+        // Radio stations are no tracks.
+        enabled: root.enabled && root.item.id > 0;
+        Menu {
+            MenuItem {
+                title: root.item.favorite ? "Remove from favorites" : "Add to favorites";
+                activated => { App.track-action(TrackAction.favorite, root.item.id); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: "Play next";
+                activated => { App.track-action(TrackAction.play-next, root.item.id); }
+            }
+            MenuItem {
+                title: "Play last";
+                activated => { App.track-action(TrackAction.play-last, root.item.id); }
+            }
+            MenuSeparator { }
+            Menu {
+                title: "Add to playlist";
+                MenuItem {
+                    title: "New playlist…";
+                    activated => { App.new-playlist(root.item.id); }
+                }
+                MenuSeparator { }
+                for playlist in App.playlists: MenuItem {
+                    title: playlist.title;
+                    activated => { App.add-to-playlist(root.item.id, playlist.id); }
+                }
+            }
+            if App.page == Page.playlist: MenuItem {
+                title: "Remove from this playlist";
+                activated => { App.track-action(TrackAction.remove-from-playlist, root.item.id); }
+            }
+        }
+        @children
     }
 }
 

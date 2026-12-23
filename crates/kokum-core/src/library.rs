@@ -4,10 +4,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::db::{Db, Source};
+use crate::db::{Db, PlaylistChange, Source};
 use crate::provider::*;
 use crate::secrets::SecretStore;
-use crate::{Error, LibraryTrack, Result, radio};
+use crate::{Error, LibraryTrack, PlaylistSync, Result, radio};
 
 /// Tracks written per transaction.
 const BATCH: usize = 200;
@@ -20,15 +20,13 @@ pub struct SyncReport {
     pub complete: bool,
 }
 
-/// Where changes to a playlist go.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PlaylistHome {
-    /// It was made in Kokum.
-    Kokum,
-    /// To its server.
-    Server,
-    /// It is on a server that can't be told, so they stay here.
-    Copy,
+/// The servers that have a version of a playlist, by name.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PlaylistServers {
+    /// They follow what changes in Kokum.
+    pub told: Vec<String>,
+    /// They keep what they have.
+    pub others: Vec<String>,
 }
 
 pub struct Library {
@@ -40,8 +38,9 @@ pub struct Library {
     /// Favorites changed here since the start, oldest first. What a server said before such a
     /// change must not undo it.
     favorite_changes: Mutex<Vec<(i64, bool)>>,
-    /// Counts the changes made to playlists on servers, for the same reason.
-    playlist_changes: Mutex<u64>,
+    /// The sources whose playlists are being synced, and whether to start over: something changed
+    /// after the start.
+    playlist_syncs: Mutex<HashMap<i64, bool>>,
 }
 
 impl Library {
@@ -53,7 +52,7 @@ impl Library {
             providers: Mutex::default(),
             syncing: Mutex::default(),
             favorite_changes: Mutex::default(),
-            playlist_changes: Mutex::default(),
+            playlist_syncs: Mutex::default(),
         }
     }
 
@@ -131,7 +130,8 @@ impl Library {
         Ok(self.providers.lock().unwrap().entry(id).or_insert(provider).clone())
     }
 
-    /// Brings the index up to date. `progress` gets the number of tracks seen so far.
+    /// Brings the index up to date, then the playlists; those have their own result, in
+    /// [`Source`]. `progress` gets the number of tracks seen so far.
     pub fn sync(&self, id: i64, progress: &mut dyn FnMut(usize)) -> Result<SyncReport> {
         if !self.syncing.lock().unwrap().insert(id) {
             return Err(Error::Busy);
@@ -154,6 +154,11 @@ impl Library {
             Err(e) => Some(e.to_string()),
         };
         self.db().finish_sync(id, now(), error.as_deref())?;
+        if result.is_ok()
+            && let Err(e) = self.sync_playlists(id)
+        {
+            log::warn!("playlists of source {id}: {e}");
+        }
         result
     }
 
@@ -178,57 +183,116 @@ impl Library {
 
         let complete = outcome == Scan::Complete;
         let removed = if complete { self.db().remove_unseen(id, scan)? } else { 0 };
-        if provider.capabilities().playlists {
-            loop {
-                let before = *self.playlist_changes.lock().unwrap();
-                let playlists = provider.playlists()?;
-                let changes = self.playlist_changes.lock().unwrap();
-                if *changes == before {
-                    self.db().store_playlists(id, &playlists)?;
-                    break;
-                }
-            }
-        }
         Ok(SyncReport { found, removed, complete })
     }
 
-    pub fn playlist_home(&self, id: i64) -> Result<PlaylistHome> {
-        Ok(match self.playlist_server(id)? {
-            None => PlaylistHome::Kokum,
-            Some((provider, _)) if provider.capabilities().edit_playlists => PlaylistHome::Server,
-            Some(_) => PlaylistHome::Copy,
-        })
+    // Playlists. They change here at once; `sync_playlists` tells the servers.
+
+    /// What a source does for playlists: what the user chose, as far as its provider can.
+    pub fn playlist_sync(&self, source: &Source) -> PlaylistSync {
+        let most = self.registry.get(&source.kind).map_or(PlaylistSync::Off, |d| d.playlists);
+        source.playlist_sync.min(most)
     }
 
-    fn playlist_server(&self, id: i64) -> Result<Option<(Arc<dyn LibraryProvider>, String)>> {
-        let remote = self.db().remote_playlist(id)?;
-        remote.map(|(source, remote_id)| Ok((self.provider(source)?, remote_id))).transpose()
-    }
-
-    /// Renames it on its server first, if that is possible, so the two can't disagree.
-    pub fn rename_playlist(&self, id: i64, name: &str) -> Result<()> {
-        match self.playlist_server(id)? {
-            Some((provider, remote_id)) if provider.capabilities().edit_playlists => {
-                provider.rename_playlist(&remote_id, name)?;
-                let mut changes = self.playlist_changes.lock().unwrap();
-                *changes += 1;
-                self.db().playlist_renamed(id, name)
+    /// Brings the playlists here and on one source's server together, as the source is set.
+    /// Other sources aren't involved. Returns at once when that is running already; it then starts over.
+    pub fn sync_playlists(&self, id: i64) -> Result<()> {
+        if self.playlist_sync(&self.source(id)?) == PlaylistSync::Off {
+            return Ok(());
+        }
+        if let Some(again) = self.playlist_syncs.lock().unwrap().get_mut(&id) {
+            *again = true;
+            return Ok(());
+        }
+        self.playlist_syncs.lock().unwrap().insert(id, false);
+        loop {
+            let result = self.run_playlist_sync(id);
+            let error = result.as_ref().err().map(ToString::to_string);
+            let finished = self.db().finish_playlist_sync(id, now(), error.as_deref());
+            let mut syncs = self.playlist_syncs.lock().unwrap();
+            if syncs.get(&id) == Some(&true) {
+                syncs.insert(id, false);
+                continue;
             }
-            _ => self.db().rename_playlist(id, name),
+            syncs.remove(&id);
+            return result.and(finished);
         }
     }
 
-    /// Deletes it, on its server first, or hides it when the server can't be told.
-    pub fn remove_playlist(&self, id: i64) -> Result<()> {
-        match self.playlist_server(id)? {
-            Some((provider, remote_id)) if provider.capabilities().edit_playlists => {
+    fn run_playlist_sync(&self, id: i64) -> Result<()> {
+        let provider = self.provider(id)?;
+        let playlists = provider.playlists()?;
+        // Read late: the user may have changed it meanwhile.
+        let mode = self.playlist_sync(&self.source(id)?);
+        if mode == PlaylistSync::Off {
+            return Ok(());
+        }
+        let changes = self.db().merge_playlists(id, &playlists, mode == PlaylistSync::Both)?;
+        let mut result = Ok(());
+        for change in changes {
+            let name = match &change {
+                PlaylistChange::Create { name, .. }
+                | PlaylistChange::Rename { name, .. }
+                | PlaylistChange::SetTracks { name, .. }
+                | PlaylistChange::Delete { name, .. } => name.clone(),
+            };
+            match self.change_playlist(id, &*provider, change) {
+                Ok(()) => {}
+                Err(e @ Error::Offline(_)) => return Err(e),
+                // One that can't be changed doesn't hold up the others.
+                Err(e) if result.is_ok() => {
+                    result = Err(Error::Playlist { name, reason: e.to_string() });
+                }
+                Err(e) => log::warn!("the playlist {name} wasn't updated: {e}"),
+            }
+        }
+        result
+    }
+
+    /// Tells the server, then notes what it has now.
+    fn change_playlist(&self, id: i64, provider: &dyn LibraryProvider, change: PlaylistChange) -> Result<()> {
+        match change {
+            PlaylistChange::Create { playlist, name, tracks } => {
+                let remote_id = provider.create_playlist(&name)?;
+                // Before anything else can fail, so that it isn't made twice.
+                self.db().playlist_created(id, playlist, &remote_id, &name)?;
+                provider.set_playlist_tracks(&remote_id, &[], &tracks)?;
+                self.db().playlist_tracks_kept(id, &remote_id, &tracks)
+            }
+            PlaylistChange::Rename { remote_id, name } => {
+                provider.rename_playlist(&remote_id, &name)?;
+                self.db().playlist_name_kept(id, &remote_id, &name)
+            }
+            PlaylistChange::SetTracks { remote_id, from, to, .. } => {
+                provider.set_playlist_tracks(&remote_id, &from, &to)?;
+                self.db().playlist_tracks_kept(id, &remote_id, &to)
+            }
+            PlaylistChange::Delete { remote_id, .. } => {
                 provider.delete_playlist(&remote_id)?;
-                let mut changes = self.playlist_changes.lock().unwrap();
-                *changes += 1;
-                self.db().playlist_deleted(id)
+                self.db().playlist_deleted(id, &remote_id)
             }
-            _ => self.db().remove_playlist(id),
         }
+    }
+
+    pub fn playlist_servers(&self, id: i64) -> Result<PlaylistServers> {
+        let versions = self.db().playlist_versions(id)?;
+        let mut servers = PlaylistServers::default();
+        for source in self.db().sources()? {
+            if let Some((_, read_only)) = versions.iter().find(|v| v.0 == source.id) {
+                let told = !read_only && self.playlist_sync(&source) == PlaylistSync::Both;
+                (if told { &mut servers.told } else { &mut servers.others }).push(source.name);
+            }
+        }
+        Ok(servers)
+    }
+
+    /// Removes a playlist, also from the servers that follow Kokum once they are synced. The others
+    /// keep theirs, which stays hidden.
+    pub fn remove_playlist(&self, id: i64) -> Result<()> {
+        let sources = self.db().sources()?;
+        let told = sources.iter().filter(|s| self.playlist_sync(s) == PlaylistSync::Both);
+        let told: Vec<_> = told.map(|s| s.id).collect();
+        self.db().remove_playlist(id, &told)
     }
 
     /// Saves an internet radio station once something plays at its address. Without a name it gets

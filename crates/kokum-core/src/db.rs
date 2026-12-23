@@ -1,5 +1,8 @@
 //! The SQLite index over every source.
 
+mod merge;
+mod playlists;
+
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
@@ -8,9 +11,9 @@ use rusqlite::{Connection, OptionalExtension, Params, Row, params};
 
 use crate::artists::{self, Names, Splitter};
 use crate::provider::{KnownTracks, ScanItem, Settings};
-use crate::{
-    ArtistRule, Error, Group, GroupBy, LibraryTrack, Playlist, RemotePlaylist, Result, Station, TrackQuery,
-};
+use crate::{ArtistRule, Error, Group, GroupBy, LibraryTrack, PlaylistSync, Result, Station, TrackQuery};
+
+pub use playlists::PlaylistChange;
 
 const SCHEMA: &str = r#"
 CREATE TABLE sources (
@@ -183,6 +186,12 @@ pub struct Source {
     pub synced_at: Option<i64>,
     pub error: Option<String>,
     pub track_count: u32,
+    /// What the user chose; the provider may do less.
+    pub playlist_sync: PlaylistSync,
+    pub playlists_synced_at: Option<i64>,
+    pub playlists_error: Option<String>,
+    /// Its versions of playlists.
+    pub playlist_count: u32,
 }
 
 pub struct Db {
@@ -203,7 +212,7 @@ impl Db {
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        let steps = [SCHEMA, PREFERENCES, STATIONS, ARTISTS, PICTURES];
+        let steps = [SCHEMA, PREFERENCES, STATIONS, ARTISTS, PICTURES, playlists::MASTERS];
         match usize::try_from(version).ok().and_then(|v| steps.get(v..)) {
             Some([]) => {}
             Some(missing) => conn.execute_batch(&format!("BEGIN; {} COMMIT;", missing.join(" ")))?,
@@ -240,15 +249,20 @@ impl Db {
         Ok(self.conn.last_insert_rowid())
     }
 
-    pub fn remove_source(&self, id: i64) -> Result<()> {
-        self.conn.execute("DELETE FROM sources WHERE id = ?", [id])?;
+    pub fn remove_source(&mut self, id: i64) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        Self::remove_from_playlists(&tx, id)?;
+        tx.execute("DELETE FROM sources WHERE id = ?", [id])?;
+        tx.commit()?;
         Ok(())
     }
 
     pub fn sources(&self) -> Result<Vec<Source>> {
         let mut statement = self.conn.prepare(
             "SELECT id, kind, name, settings, synced_at, error,
-                    (SELECT count(*) FROM tracks WHERE source_id = sources.id)
+                    (SELECT count(*) FROM tracks WHERE source_id = sources.id),
+                    playlist_sync, playlists_synced_at, playlists_error,
+                    (SELECT count(playlist_id) FROM playlist_versions WHERE source_id = sources.id)
              FROM sources ORDER BY id",
         )?;
         let rows = statement.query_map([], |r| {
@@ -262,6 +276,10 @@ impl Db {
                     synced_at: r.get(4)?,
                     error: r.get(5)?,
                     track_count: r.get(6)?,
+                    playlist_sync: PlaylistSync::named(&r.get::<_, String>(7)?),
+                    playlists_synced_at: r.get(8)?,
+                    playlists_error: r.get(9)?,
+                    playlist_count: r.get(10)?,
                 },
             ))
         })?;
@@ -358,33 +376,6 @@ impl Db {
         Ok(self.conn.execute("DELETE FROM tracks WHERE source_id = ? AND scan <> ?", [source_id, scan])?)
     }
 
-    pub fn store_playlists(&mut self, source_id: i64, playlists: &[RemotePlaylist]) -> Result<()> {
-        let tx = self.conn.transaction()?;
-        let ids: Vec<&str> = playlists.iter().map(|p| p.remote_id.as_str()).collect();
-        tx.execute(
-            "DELETE FROM playlists WHERE source_id = ? AND remote_id NOT IN (SELECT value FROM json_each(?))",
-            params![source_id, serde_json::to_string(&ids)?],
-        )?;
-        for playlist in playlists {
-            let id: i64 = tx.query_row(
-                "INSERT INTO playlists (source_id, remote_id, name) VALUES (?1, ?2, ?3)
-                 ON CONFLICT (source_id, remote_id) DO UPDATE SET name = ?3 RETURNING id",
-                params![source_id, playlist.remote_id, playlist.name],
-                |r| r.get(0),
-            )?;
-            tx.execute("DELETE FROM playlist_tracks WHERE playlist_id = ?", [id])?;
-            let mut insert = tx.prepare_cached(
-                "INSERT INTO playlist_tracks (playlist_id, position, track_id)
-                 SELECT ?, ?, id FROM tracks WHERE source_id = ? AND remote_id = ?",
-            )?;
-            for (position, track) in playlist.track_ids.iter().enumerate() {
-                insert.execute(params![id, position as i64, source_id, track])?;
-            }
-        }
-        tx.commit()?;
-        Ok(())
-    }
-
     pub fn finish_sync(&self, source_id: i64, now: i64, error: Option<&str>) -> Result<()> {
         self.conn.execute(
             "UPDATE sources SET error = ?2, synced_at = iif(?2 IS NULL, ?3, synced_at) WHERE id = ?1",
@@ -462,7 +453,7 @@ impl Db {
             ),
             TrackQuery::Genre(name) => self.select("WHERE t.genre = ?1", BY_ALBUM, limit, [name]),
             TrackQuery::Playlist(id) => self.select(
-                "JOIN playlist_tracks p ON p.track_id = t.id WHERE p.playlist_id = ?1",
+                "JOIN playlist_entries p USING (source_id, remote_id) WHERE p.playlist_id = ?1",
                 "p.position",
                 limit,
                 [id],
@@ -740,68 +731,6 @@ impl Db {
         Ok(())
     }
 
-    // Playlists and stations
-
-    pub fn playlists(&self) -> Result<Vec<Playlist>> {
-        let mut statement = self.conn.prepare_cached(
-            "SELECT id, coalesce(own_name, name),
-                 (SELECT count(*) FROM playlist_tracks WHERE playlist_id = playlists.id),
-                 picture
-             FROM playlists WHERE NOT hidden ORDER BY id",
-        )?;
-        let rows = statement.query_map([], |r| {
-            Ok(Playlist { id: r.get(0)?, name: r.get(1)?, track_count: r.get(2)?, picture: r.get(3)? })
-        })?;
-        Ok(rows.collect::<Result<_, _>>()?)
-    }
-
-    /// The source of a playlist that isn't Kokum's own, and its id there.
-    pub fn remote_playlist(&self, id: i64) -> Result<Option<(i64, String)>> {
-        let sql = "SELECT source_id, remote_id FROM playlists WHERE id = ? AND source_id IS NOT NULL";
-        let mut statement = self.conn.prepare_cached(sql)?;
-        Ok(statement.query_row([id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
-    }
-
-    /// After its server did the same.
-    pub fn playlist_renamed(&self, id: i64, name: &str) -> Result<()> {
-        self.conn
-            .execute("UPDATE playlists SET name = ?2, own_name = NULL WHERE id = ?1", params![id, name])?;
-        Ok(())
-    }
-
-    /// After its server did the same.
-    pub fn playlist_deleted(&self, id: i64) -> Result<()> {
-        self.conn.execute("DELETE FROM playlists WHERE id = ?", [id])?;
-        Ok(())
-    }
-
-    /// Only here: a server isn't told. With the server's own name, it follows the server again.
-    pub fn rename_playlist(&self, id: i64, name: &str) -> Result<()> {
-        self.conn.execute(
-            "UPDATE playlists SET name = iif(source_id IS NULL, ?2, name),
-                 own_name = iif(source_id IS NULL, NULL, nullif(?2, name)) WHERE id = ?1",
-            params![id, name],
-        )?;
-        Ok(())
-    }
-
-    /// Deletes a playlist made in Kokum. A server's is only hidden, and stays so when it is synced.
-    pub fn remove_playlist(&self, id: i64) -> Result<()> {
-        self.conn.execute("UPDATE playlists SET hidden = 1 WHERE id = ? AND source_id IS NOT NULL", [id])?;
-        self.conn.execute("DELETE FROM playlists WHERE id = ? AND source_id IS NULL", [id])?;
-        Ok(())
-    }
-
-    /// How many playlists of servers are hidden.
-    pub fn hidden_playlists(&self) -> Result<u32> {
-        Ok(self.conn.query_row("SELECT count(*) FROM playlists WHERE hidden", [], |r| r.get(0))?)
-    }
-
-    pub fn show_hidden_playlists(&self) -> Result<()> {
-        self.conn.execute("UPDATE playlists SET hidden = 0 WHERE hidden", [])?;
-        Ok(())
-    }
-
     // Pictures: artwork that the user chose
 
     pub fn picture(&self, id: &str) -> Result<Option<Vec<u8>>> {
@@ -854,6 +783,8 @@ impl Db {
         Ok(covers)
     }
 
+    // Stations
+
     pub fn stations(&self) -> Result<Vec<Station>> {
         let mut statement = self
             .conn
@@ -884,17 +815,6 @@ impl Db {
     pub fn remove_station(&self, id: i64) -> Result<()> {
         self.conn.execute("DELETE FROM stations WHERE id = ?", [id])?;
         Ok(())
-    }
-
-    pub fn create_playlist(&mut self, name: &str, tracks: &[i64]) -> Result<i64> {
-        let tx = self.conn.transaction()?;
-        tx.execute("INSERT INTO playlists (name) VALUES (?)", [name])?;
-        let id = tx.last_insert_rowid();
-        for (position, track) in tracks.iter().enumerate() {
-            tx.execute("INSERT INTO playlist_tracks VALUES (?, ?, ?)", params![id, position as i64, track])?;
-        }
-        tx.commit()?;
-        Ok(id)
     }
 
     pub fn set_favorite(&self, id: i64, favorite: bool) -> Result<()> {

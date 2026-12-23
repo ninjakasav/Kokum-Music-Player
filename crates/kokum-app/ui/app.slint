@@ -25,7 +25,6 @@ component ListHeading inherits Rectangle {
     in property <string> text;
     in property <bool> open;
     in property <string> add-label;
-    in property <bool> can-add: true;
     callback toggled <=> area.clicked;
     callback add();
     height: 32px;
@@ -57,7 +56,6 @@ component ListHeading inherits Rectangle {
             width: 32px;
             icon: @image-url("icons/plus.svg");
             label: root.add-label;
-            enabled: root.can-add;
             clicked => { root.add(); }
         }
     }
@@ -109,7 +107,6 @@ component EntryRow inherits Rectangle {
 }
 
 component LeftSidebar inherits Rectangle {
-    property <bool> naming;
     width: 232px;
     VerticalLayout {
         padding: 20px;
@@ -145,23 +142,14 @@ component LeftSidebar inherits Rectangle {
                 ListHeading {
                     text: "PLAYLISTS";
                     open: App.playlists-open;
-                    add-label: "Save the queue as a playlist";
-                    can-add: App.queue.length > 0 && !App.live;
+                    add-label: "New playlist";
                     toggled => {
                         App.playlists-open = !App.playlists-open;
                         App.save-layout();
                     }
                     add => {
                         App.playlists-open = true;
-                        root.naming = !root.naming;
-                    }
-                }
-                if App.playlists-open && root.naming: TextField {
-                    placeholder: "Save queue as…";
-                    init => { self.focus(); }
-                    accepted(name) => {
-                        App.save-queue(name);
-                        root.naming = false;
+                        App.new-playlist(0);
                     }
                 }
                 if App.playlists-open: VerticalLayout {
@@ -172,7 +160,7 @@ component LeftSidebar inherits Rectangle {
                         marked: App.page == Page.playlist && App.playlist == item.id;
                         clicked => { App.open-playlist(item.id); }
                     }
-                    if App.playlists.length == 0: Hint { text: "Save the queue to make one."; }
+                    if App.playlists.length == 0: Hint { text: "Use + to make one, or right-click a track."; }
                 }
                 ListHeading {
                     text: "RADIO STATIONS";

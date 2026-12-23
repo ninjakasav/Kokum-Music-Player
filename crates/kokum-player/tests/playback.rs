@@ -166,6 +166,24 @@ fn removing_a_source_takes_its_tracks_out_of_the_queue() {
     until(&events, |e| upcoming(e) == Some(vec![]));
 }
 
+#[test]
+fn added_tracks_play_next_or_last() {
+    let dir = tempfile::tempdir().unwrap();
+    let (player, events) = player();
+    let mut tracks: Vec<_> = (1..=4).map(|id| track(dir.path(), id, 400)).collect();
+    let (last, next) = (tracks.pop().unwrap(), tracks.pop().unwrap());
+    // Into an empty queue: it waits there until the user plays it.
+    player.add(vec![tracks.remove(0)], true);
+    until(&events, |e| matches!(e, Event::Queue { upcoming } if upcoming.len() == 1));
+    player.toggle();
+    assert_eq!(started(&until(&events, |e| matches!(e, Event::Started(_)))), [1]);
+    player.add(tracks, false);
+    player.add(vec![last], false);
+    player.add(vec![next], true);
+    // The track that was to come next is already loaded, and makes way.
+    assert_eq!(started(&until(&events, |e| *e == Event::Stopped)), [3, 2, 4]);
+}
+
 /// A tone that begins after a second of silence.
 fn late_tone(dir: &Path, channels: u16) -> LibraryTrack {
     let mut track = track(dir, 90 + i64::from(channels), 100);
