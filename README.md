@@ -79,7 +79,7 @@ Get the files from the [Releases](https://github.com/ninjakasav/Kokum-Music-Play
 ### Arch Linux
 
 ```sh
-sudo pacman -U kokum-0.1.0-1-x86_64.pkg.tar.zst
+sudo pacman -U kokum-0.1.1-1-x86_64.pkg.tar.zst
 ```
 
 To remove it: `sudo pacman -R kokum`
@@ -89,8 +89,8 @@ To remove it: `sudo pacman -R kokum`
 Install mpv's library (libmpv, from mpv 0.38 or newer) with your package manager, then:
 
 ```sh
-tar -xzf kokum-0.1.0-linux-x86_64.tar.gz
-cd kokum-0.1.0-linux-x86_64
+tar -xzf kokum-0.1.1-linux-x86_64.tar.gz
+cd kokum-0.1.1-linux-x86_64
 ./install.sh
 ```
 
