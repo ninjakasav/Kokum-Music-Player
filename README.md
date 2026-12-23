@@ -49,3 +49,10 @@ The "Add source" form, password storage, syncing, search and playback then work 
 
 A scan returns `Complete` only when it saw everything: tracks that a complete scan didn't report are
 removed from the index. Return `Partial` or an error otherwise.
+
+## License
+
+Copyright (C) 2026 ninjakasav
+
+Kokum is free software: you can redistribute it and change it under the terms of version 3 of the
+[GNU General Public License](LICENSE). It comes without any warranty.

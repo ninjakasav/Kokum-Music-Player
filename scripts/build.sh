@@ -58,7 +58,7 @@ files=$CARGO_TARGET_DIR/$name
 rm -rf "$files"
 mkdir -p "$files" dist
 install -m755 "$CARGO_TARGET_DIR/release/kokum" packaging/install.sh "$files"
-install -m644 packaging/kokum.svg packaging/kokum.desktop README.md "$files"
+install -m644 packaging/kokum.svg packaging/kokum.desktop README.md LICENSE "$files"
 
 if [[ $what != arch ]]; then
     tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$SOURCE_DATE_EPOCH" \
