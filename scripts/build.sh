@@ -69,8 +69,15 @@ if [[ $what == arch ]] || { [[ -z $what ]] && command -v makepkg >/dev/null; }; 
     work=$(mktemp -d /tmp/kokum-package.XXXXXX)
     trap 'rm -rf "$work"' EXIT
     cp packaging/arch/PKGBUILD "$work"
+    # makepkg writes every program on this computer into the package; that is nobody's business.
+    cat >"$work/pacman" <<'EOF'
+#!/bin/sh
+[ "$1" = -Qi ] || exec pacman "$@"
+EOF
+    chmod +x "$work/pacman"
     (
         export KOKUM_VERSION=$version KOKUM_FILES=$files
+        export PACMAN=$work/pacman
         export PKGDEST=$PWD/dist BUILDDIR=$work PKGEXT=.pkg.tar.zst
         cd "$work"
         makepkg --force --clean --noconfirm
