@@ -1,0 +1,165 @@
+import { App, Dialog, PlaylistHome, Theme } from "state.slint";
+import { Label, PillButton, TextField } from "widgets.slint";
+
+component Note inherits Text {
+    color: Theme.text-dim;
+    font-size: 12px;
+    wrap: word-wrap;
+}
+
+component Caption inherits Label {
+    font-size: 11px;
+    color: Theme.text-dim;
+}
+
+// Asks for a station's or playlist's data, or whether to remove it.
+export component DialogLayer inherits Rectangle {
+    property <bool> station: App.dialog == Dialog.new-station || App.dialog == Dialog.edit-station;
+    property <bool> removing: App.dialog == Dialog.remove-station || App.dialog == Dialog.remove-playlist;
+    property <bool> can-accept: !App.dialog-busy && (!root.station || App.dialog-url != "")
+        && (App.dialog != Dialog.rename-playlist || App.dialog-name != "");
+    callback closed();
+    function close() {
+        App.dialog = Dialog.none;
+        root.closed();
+    }
+    function submit() {
+        if root.can-accept { App.accept-dialog(); }
+    }
+    background: #00000080;
+    init => { keys.focus(); }
+    // Nothing below can be clicked meanwhile.
+    TouchArea { clicked => { root.close(); } }
+    keys := FocusScope {
+        // Keys that nothing here uses stay here, too.
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.close();
+            } else if event.text == Key.Return && !event.repeat {
+                root.submit();
+            }
+            return accept;
+        }
+        card := Rectangle {
+            width: 420px;
+            height: content.preferred-height;
+            border-radius: 16px;
+            background: #2a2433;
+            border-width: 1px;
+            border-color: Theme.border;
+            drop-shadow-blur: 32px;
+            drop-shadow-color: #00000080;
+            accessible-role: groupbox;
+            accessible-label: title.text;
+            TouchArea { }
+            content := VerticalLayout {
+                padding: 20px;
+                spacing: 14px;
+                title := Label {
+                    text: App.dialog == Dialog.new-station ? "Add a radio station"
+                        : App.dialog == Dialog.edit-station ? "Edit radio station"
+                        : App.dialog == Dialog.rename-playlist ? "Rename playlist"
+                        : App.dialog == Dialog.remove-station ? "Remove radio station?"
+                        : "Remove playlist?";
+                    font-size: 16px;
+                    font-weight: 600;
+                }
+                if root.station: VerticalLayout {
+                    spacing: 4px;
+                    Caption { text: "Stream address"; }
+                    TextField {
+                        placeholder: "https://…";
+                        text <=> App.dialog-url;
+                        init => { if App.dialog == Dialog.new-station { self.focus(); } }
+                        accepted => { root.submit(); }
+                    }
+                }
+                if !root.removing: VerticalLayout {
+                    spacing: 4px;
+                    Caption { text: root.station ? "Name (optional)" : "Name"; }
+                    TextField {
+                        placeholder: root.station ? "The station's own name" : "Name";
+                        text <=> App.dialog-name;
+                        init => {
+                            if App.dialog != Dialog.new-station {
+                                self.focus();
+                                self.select-all();
+                            }
+                        }
+                        accepted => { root.submit(); }
+                    }
+                }
+                if root.station: HorizontalLayout {
+                    spacing: 12px;
+                    Rectangle {
+                        width: 64px;
+                        height: 64px;
+                        border-radius: 10px;
+                        clip: true;
+                        background: Theme.surface-3;
+                        if App.dialog-has-art: Image {
+                            width: 100%;
+                            height: 100%;
+                            source: App.dialog-art;
+                            image-fit: cover;
+                        }
+                        if !App.dialog-has-art: Image {
+                            width: 24px;
+                            height: 24px;
+                            source: @image-url("icons/note.svg");
+                            colorize: Theme.text-faint;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 6px;
+                        Caption { text: "Artwork (optional)"; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            PillButton {
+                                text: "Choose picture…";
+                                clicked => { App.choose-dialog-art(); }
+                            }
+                            if App.dialog-has-art: PillButton {
+                                text: "Remove";
+                                clicked => { App.remove-dialog-art(); }
+                            }
+                        }
+                    }
+                }
+                if root.removing: Note {
+                    text: App.dialog == Dialog.remove-station ? "“" + App.dialog-name + "” will be removed from the list."
+                        : App.dialog-home == PlaylistHome.server ? "“" + App.dialog-name + "” will be deleted from the server for good, for everyone who uses it. Its tracks stay in the library."
+                        : App.dialog-home == PlaylistHome.copy ? "“" + App.dialog-name + "” will be removed from Kokum only; it stays on the server. You can bring it back in Settings, under Library sources."
+                        : "“" + App.dialog-name + "” will be deleted for good. Its tracks stay in the library.";
+                }
+                if App.dialog == Dialog.rename-playlist && App.dialog-home != PlaylistHome.kokum: Note {
+                    text: App.dialog-home == PlaylistHome.server ? "It is renamed on the server, too."
+                        : "The new name is only used in Kokum. The server keeps its own.";
+                }
+                if App.dialog-error != "": Note {
+                    text: App.dialog-error;
+                    color: Theme.danger;
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    PillButton {
+                        text: "Cancel";
+                        clicked => { root.close(); }
+                    }
+                    PillButton {
+                        text: App.dialog-busy ? (root.station ? "Connecting…" : root.removing ? "Removing…" : "Saving…")
+                            : App.dialog == Dialog.remove-playlist && App.dialog-home == PlaylistHome.server ? "Delete from server"
+                            : root.removing ? "Remove"
+                            : App.dialog == Dialog.new-station ? "Add station" : "Save";
+                        primary: true;
+                        enabled: root.can-accept;
+                        clicked => { root.submit(); }
+                    }
+                }
+            }
+        }
+    }
+}

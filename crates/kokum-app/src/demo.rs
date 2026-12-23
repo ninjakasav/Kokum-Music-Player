@@ -7,7 +7,7 @@ use image::{ImageFormat, Rgb, RgbImage};
 use kokum_core::*;
 
 use crate::controller::post;
-use crate::{ArtistTab, Page, SettingsTab, ViewMode};
+use crate::{ArtistTab, Entry, EntryAction, Page, SettingsTab, ViewMode};
 
 /// Title, artist, seconds, genre, year and cover colours.
 type Sample = (&'static str, &'static str, u64, &'static str, i32, u32, u32);
@@ -71,7 +71,15 @@ fn sample(id: &str) -> Result<&'static Sample> {
 
 impl LibraryProvider for Demo {
     fn capabilities(&self) -> Capabilities {
-        Capabilities { playlists: true, ..Capabilities::default() }
+        Capabilities { playlists: true, edit_playlists: true, ..Capabilities::default() }
+    }
+
+    fn rename_playlist(&self, _: &str, _: &str) -> Result<()> {
+        Ok(())
+    }
+
+    fn delete_playlist(&self, _: &str) -> Result<()> {
+        Ok(())
     }
 
     fn check(&self) -> Result<()> {
@@ -191,6 +199,15 @@ pub fn present(page: Option<&str>) {
             "hidden-settings" => {
                 [0, 3].into_iter().for_each(|s| c.toggle_section(s));
                 c.open_settings(SettingsTab::Appearance);
+            }
+            "new-station" => c.new_station(),
+            // Once the sidebar has its lists.
+            "edit-station" | "rename-playlist" | "remove-playlist" => {
+                let (entry, id) =
+                    if page == "edit-station" { (Entry::Station, -1) } else { (Entry::Playlist, 1) };
+                let action = if page == "remove-playlist" { EntryAction::Remove } else { EntryAction::Edit };
+                let edit = move || post(move |c| c.edit(entry, id, action));
+                slint::Timer::single_shot(std::time::Duration::from_millis(500), edit);
             }
             "queue" => c.expand("Now Playing Queue"),
             "grid" => {

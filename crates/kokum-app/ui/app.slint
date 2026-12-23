@@ -1,10 +1,11 @@
-import { App, Item, Page, Theme, ViewMode } from "state.slint";
+import { App, Dialog, Entry, EntryAction, Item, Page, Theme, ViewMode } from "state.slint";
 import {
     Art, ChevronButton, IconButton, Label, MediaRow, NavItem, PillButton, TextField, ViewSwitch
 } from "widgets.slint";
 import { NowPlaying, TitleBar, Visualizer } from "player.slint";
 import { ArtistPage, EmptyLibrary, ExpandedSection, HomePage, ListPage } from "pages.slint";
 import { SettingsPage } from "settings.slint";
+import { DialogLayer } from "dialog.slint";
 import { Tray } from "tray.slint";
 
 export { App, Theme, Tray }
@@ -68,52 +69,41 @@ component Hint inherits Text {
     wrap: word-wrap;
 }
 
-component StationRow inherits Rectangle {
+// A playlist or station, with a menu for the right mouse button.
+component EntryRow inherits Rectangle {
+    in property <Entry> kind;
     in property <Item> item;
-    // Asks once more, so that a stray click removes nothing.
-    property <bool> armed;
-    property <bool> hovered: hover.has-hover;
-    changed hovered => {
-        if !root.hovered { root.armed = false; }
-    }
+    in property <bool> current;
+    in property <bool> marked;
     callback clicked <=> row.clicked;
     height: 44px;
-    // Around the others, so that it knows about the pointer above them, too.
-    hover := TouchArea {
+    ContextMenuArea {
+        Menu {
+            MenuItem {
+                title: root.kind == Entry.playlist ? "Rename…" : "Edit…";
+                activated => { App.edit(root.kind, root.item.id, EntryAction.edit); }
+            }
+            MenuItem {
+                title: "Choose artwork…";
+                activated => { App.edit(root.kind, root.item.id, EntryAction.choose-art); }
+            }
+            MenuItem {
+                title: "Remove artwork";
+                enabled: root.item.own-art;
+                activated => { App.edit(root.kind, root.item.id, EntryAction.remove-art); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: "Remove…";
+                activated => { App.edit(root.kind, root.item.id, EntryAction.remove); }
+            }
+        }
         row := MediaRow {
             art-size: 32px;
             item: root.item;
-            current: App.has-track && App.now.id == root.item.id;
-            fill: self.current ? Theme.surface-2 : transparent;
+            current: root.current;
+            fill: root.marked ? Theme.surface-2 : transparent;
             show-detail: false;
-        }
-        if root.hovered: Rectangle {
-            x: root.width - self.width - 6px;
-            width: root.armed ? 70px : 24px;
-            height: 24px;
-            border-radius: 12px;
-            background: root.armed ? #5c2b33 : #34343f;
-            if root.armed: Label {
-                text: "Remove?";
-                font-size: 11px;
-                color: Theme.danger;
-            }
-            if !root.armed: Image {
-                source: @image-url("icons/close.svg");
-                width: 10px;
-                height: 10px;
-                image-fit: contain;
-                colorize: Theme.text;
-            }
-            TouchArea {
-                accessible-role: button;
-                accessible-label: "Remove " + root.item.title;
-                accessible-action-default => { self.clicked(); }
-                clicked => {
-                    if root.armed { App.remove-station(root.item.id); }
-                    root.armed = !root.armed;
-                }
-            }
         }
     }
 }
@@ -176,11 +166,10 @@ component LeftSidebar inherits Rectangle {
                 }
                 if App.playlists-open: VerticalLayout {
                     spacing: 4px;
-                    for item in App.playlists: MediaRow {
-                        height: 44px;
-                        art-size: 32px;
+                    for item in App.playlists: EntryRow {
+                        kind: Entry.playlist;
                         item: item;
-                        fill: App.page == Page.playlist && App.playlist == item.id ? Theme.surface-2 : transparent;
+                        marked: App.page == Page.playlist && App.playlist == item.id;
                         clicked => { App.open-playlist(item.id); }
                     }
                     if App.playlists.length == 0: Hint { text: "Save the queue to make one."; }
@@ -195,42 +184,19 @@ component LeftSidebar inherits Rectangle {
                     }
                     add => {
                         App.stations-open = true;
-                        App.station-error = "";
-                        App.station-form = !App.station-form;
-                    }
-                }
-                if App.stations-open && App.station-form: VerticalLayout {
-                    spacing: 6px;
-                    padding-bottom: 6px;
-                    TextField {
-                        placeholder: "Stream address (https://…)";
-                        text <=> App.station-url;
-                        init => { self.focus(); }
-                        accepted => { App.add-station(App.station-name, App.station-url); }
-                    }
-                    TextField {
-                        placeholder: "Name (optional)";
-                        text <=> App.station-name;
-                        accepted => { App.add-station(App.station-name, App.station-url); }
-                    }
-                    if App.station-error != "": Hint {
-                        text: App.station-error;
-                        color: Theme.danger;
-                    }
-                    PillButton {
-                        text: App.adding-station ? "Connecting…" : "Add station";
-                        primary: true;
-                        enabled: !App.adding-station && App.station-url != "";
-                        clicked => { App.add-station(App.station-name, App.station-url); }
+                        App.new-station();
                     }
                 }
                 if App.stations-open: VerticalLayout {
                     spacing: 4px;
-                    for item[i] in App.stations: StationRow {
+                    for item[i] in App.stations: EntryRow {
+                        kind: Entry.station;
                         item: item;
+                        current: App.has-track && App.now.id == item.id;
+                        marked: self.current;
                         clicked => { App.play-station(i); }
                     }
-                    if App.stations.length == 0 && !App.station-form: Hint {
+                    if App.stations.length == 0: Hint {
                         text: "Add a stream address to listen to internet radio.";
                     }
                 }
@@ -507,6 +473,10 @@ export component MainWindow inherits Window {
             back: root.openness < 0.5;
             label: App.compact ? "Full player" : "Mini player";
             clicked => { App.set-mini(!App.compact); }
+        }
+        if App.dialog != Dialog.none && !App.compact: DialogLayer {
+            border-radius: frame.border-radius;
+            closed => { keys.focus(); }
         }
         Rectangle {
             border-radius: parent.border-radius;

@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime};
 
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::{self, FilterType};
-use image::{DynamicImage, ImageFormat, RgbaImage};
+use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, RgbaImage};
 use kokum_core::{Error, Library, LibraryTrack};
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 
@@ -78,13 +78,7 @@ impl Disk {
     fn write(&self, track: &LibraryTrack, size: u32, image: &RgbaImage) {
         let Some(path) = self.path(track, size) else { return };
         let write = || -> anyhow::Result<()> {
-            let mut data = Vec::new();
-            if image.pixels().all(|p| p.0[3] == 255) {
-                let rgb = DynamicImage::ImageRgba8(image.clone()).into_rgb8();
-                rgb.write_with_encoder(JpegEncoder::new_with_quality(&mut data, 88))?;
-            } else {
-                image.write_to(&mut Cursor::new(&mut data), ImageFormat::Png)?;
-            }
+            let data = encode(image)?;
             std::fs::create_dir_all(path.parent().unwrap_or(Path::new("")))?;
             // Renamed when complete, so that nobody reads half a file.
             let partial = path.with_extension(format!("{:?}", std::thread::current().id()));
@@ -123,6 +117,29 @@ impl Disk {
             total -= size;
         }
     }
+}
+
+fn encode(image: &RgbaImage) -> image::ImageResult<Vec<u8>> {
+    let mut data = Vec::new();
+    if image.pixels().all(|p| p.0[3] == 255) {
+        let rgb = DynamicImage::ImageRgba8(image.clone()).into_rgb8();
+        rgb.write_with_encoder(JpegEncoder::new_with_quality(&mut data, 88))?;
+    } else {
+        image.write_to(&mut Cursor::new(&mut data), ImageFormat::Png)?;
+    }
+    Ok(data)
+}
+
+/// Artwork that the user picked, scaled for the library, and what to show of it until it is saved.
+pub fn import(path: &Path) -> anyhow::Result<(Vec<u8>, Pixels)> {
+    let mut decoder = ImageReader::open(path)?.with_guessed_format()?.into_decoder()?;
+    // Cameras save photos sideways, with a note.
+    let orientation = decoder.orientation()?;
+    let mut image = DynamicImage::from_decoder(decoder)?;
+    image.apply_orientation(orientation);
+    let side = image.width().min(image.height()).min(COVER);
+    let image = image.resize_to_fill(side, side, FilterType::Triangle).into_rgba8();
+    Ok((encode(&image)?, pixels(&image)))
 }
 
 /// The most urgent request is at the back.
@@ -539,6 +556,21 @@ mod tests {
         assert_eq!(order(), ["seen", "next", "later"]);
         artwork.thumb(&track(id, "later"));
         assert_eq!(order(), ["later", "seen", "next"]);
+    }
+
+    #[test]
+    fn pictures_are_made_square_and_small() {
+        let dir = tempfile::tempdir().unwrap();
+        // The name doesn't matter.
+        let path = dir.path().join("picture.txt");
+        RgbaImage::from_pixel(1200, 700, image::Rgba([1, 2, 3, 255]))
+            .save_with_format(&path, ImageFormat::Png)
+            .unwrap();
+        let (data, shown) = import(&path).unwrap();
+        assert_eq!((shown.width(), shown.height()), (COVER, COVER));
+        assert_eq!(image::load_from_memory(&data).unwrap().width(), COVER);
+        std::fs::write(&path, "text").unwrap();
+        assert!(import(&path).is_err());
     }
 
     #[test]

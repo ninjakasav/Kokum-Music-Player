@@ -235,7 +235,7 @@ impl From<Item> for Track {
 
 impl LibraryProvider for JellyfinProvider {
     fn capabilities(&self) -> Capabilities {
-        Capabilities { favorites: true, playlists: true, playback_reports: true }
+        Capabilities { favorites: true, playlists: true, playback_reports: true, ..Capabilities::default() }
     }
 
     fn check(&self) -> Result<()> {

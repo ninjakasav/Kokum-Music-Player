@@ -15,6 +15,8 @@ pub type KnownTracks = HashMap<String, Option<String>>;
 pub struct Capabilities {
     pub favorites: bool,
     pub playlists: bool,
+    /// Its playlists can be renamed and deleted.
+    pub edit_playlists: bool,
     pub playback_reports: bool,
 }
 
@@ -70,6 +72,15 @@ pub trait LibraryProvider: Send + Sync {
 
     fn playlists(&self) -> Result<Vec<RemotePlaylist>> {
         Err(Error::Unsupported("playlists"))
+    }
+
+    fn rename_playlist(&self, _remote_id: &str, _name: &str) -> Result<()> {
+        Err(Error::Unsupported("changing playlists"))
+    }
+
+    /// Deletes it for good. One that is gone already is no error.
+    fn delete_playlist(&self, _remote_id: &str) -> Result<()> {
+        Err(Error::Unsupported("changing playlists"))
     }
 
     /// The ids of all favorite tracks: a quick way to notice changes between scans.

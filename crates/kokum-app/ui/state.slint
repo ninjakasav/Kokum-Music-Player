@@ -14,6 +14,8 @@ export struct Item {
     has-art: bool,
     // A playlist's artwork: up to three covers, shown side by side.
     covers: [image],
+    // The artwork of a playlist or station is the user's choice.
+    own-art: bool,
     // The gradient shown without artwork.
     top: color,
     bottom: color,
@@ -88,6 +90,16 @@ export enum ViewMode { list, compact, grid }
 
 export enum VisualizerMode { waves, bars, off }
 
+// What the sidebar's lists hold that can be edited.
+export enum Entry { playlist, station }
+
+export enum EntryAction { edit, choose-art, remove-art, remove }
+
+// Where changes to a playlist go: nowhere else, to its server, or not to the server it is on.
+export enum PlaylistHome { kokum, server, copy }
+
+export enum Dialog { none, new-station, edit-station, rename-playlist, remove-station, remove-playlist }
+
 export global App {
     in-out property <Page> page: home;
     // The window has the mini player's size.
@@ -140,12 +152,18 @@ export global App {
     // Their ids are those of the tracks that play them.
     in property <[Item]> stations;
     in property <[Item]> recent-albums;
-    in-out property <string> station-name;
-    in-out property <string> station-url;
-    in-out property <string> station-error;
-    // The form for a new station is open.
-    in-out property <bool> station-form;
-    in property <bool> adding-station;
+    // Playlists of servers that the user removed here.
+    in property <int> hidden-playlists;
+
+    // The dialog above everything, and what it edits
+    in-out property <Dialog> dialog;
+    in-out property <string> dialog-name;
+    in-out property <string> dialog-url;
+    in-out property <string> dialog-error;
+    in property <image> dialog-art;
+    in property <bool> dialog-has-art;
+    in property <PlaylistHome> dialog-home;
+    in property <bool> dialog-busy;
 
     // Player
     in property <Item> now;
@@ -218,8 +236,13 @@ export global App {
     callback save-layout();
     callback open-recent-album(int);
     callback play-station(int);
-    callback add-station(name: string, url: string);
-    callback remove-station(id: int);
+    // From an entry's menu.
+    callback edit(Entry, id: int, EntryAction);
+    callback new-station();
+    callback choose-dialog-art();
+    callback remove-dialog-art();
+    callback accept-dialog();
+    callback show-hidden-playlists();
 
     callback toggle();
     callback next();

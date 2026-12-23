@@ -5,7 +5,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use kokum_core::db::{MERGE_ARTISTS, SPLIT_ARTISTS};
 use kokum_core::{
-    Error, FieldKind, Group, GroupBy, Library, LibraryTrack, PlaybackReport, Result, Settings, Station,
-    TrackQuery, radio,
+    Error, FieldKind, Group, GroupBy, Library, LibraryTrack, PlaybackReport, Playlist, Result, Settings,
+    Station, TrackQuery, radio,
 };
 use kokum_player::{BANDS, Event, Levels, Options, Player, Repeat};
 use slint::winit_030::winit::event::WindowEvent;
@@ -30,9 +30,9 @@ use crate::place::{self, Anchor};
 use crate::pointer::Pointer;
 use crate::visual::{self, Visual};
 use crate::{
-    Accent, App, ArtistRule, ArtistTab, CloseAction, FieldItem, Item, MainWindow, Page, ProviderItem,
-    RepeatMode, Section, SectionChoice, SettingsTab, SourceItem, StartAction, Theme, Tray, ViewMode,
-    VisualizerMode,
+    Accent, App, ArtistRule, ArtistTab, CloseAction, Dialog, Entry, EntryAction, FieldItem, Item, MainWindow,
+    Page, PlaylistHome, ProviderItem, RepeatMode, Section, SectionChoice, SettingsTab, SourceItem,
+    StartAction, Theme, Tray, ViewMode, VisualizerMode,
 };
 use crate::{accent, tray};
 
@@ -99,6 +99,15 @@ fn hidden_sections(names: &str) -> Hidden {
 
 type Job = Box<dyn FnOnce(&Library) + Send>;
 
+/// What a dialog does with the artwork.
+#[derive(Default)]
+enum NewArt {
+    #[default]
+    Keep,
+    Remove,
+    Picture(Vec<u8>),
+}
+
 struct HomeSection {
     title: &'static str,
     query: TrackQuery,
@@ -133,6 +142,11 @@ pub struct Controller {
     artist: RefCell<Option<Group>>,
     artist_matches: RefCell<Rc<ItemModel>>,
     stations: RefCell<Vec<Station>>,
+    /// The playlist or station in the dialog.
+    edited: Cell<i64>,
+    new_art: RefCell<NewArt>,
+    /// The desktop's file dialog is open.
+    choosing: Cell<bool>,
     queue: RefCell<Vec<LibraryTrack>>,
     listening: RefCell<Listening>,
     form: RefCell<Settings>,
@@ -210,6 +224,9 @@ pub fn start(
         artist: RefCell::default(),
         artist_matches: RefCell::new(ItemModel::new(Rows::Groups(Vec::new()), &artwork)),
         stations: RefCell::default(),
+        edited: Cell::default(),
+        new_art: RefCell::default(),
+        choosing: Cell::default(),
         artwork,
         // The demo shouldn't take over the media keys.
         media: RefCell::new(if silent { None } else { Media::new() }),
@@ -321,8 +338,12 @@ impl Controller {
         on!(on_save_layout, |c| c.save_layout());
         on!(on_open_recent_album, |c, row| c.open_recent_album(row as usize));
         on!(on_play_station, |c, row| c.play_station(row as usize));
-        on!(on_add_station, |c, name, url| c.add_station(name.into(), url.into()));
-        on!(on_remove_station, |c, id| c.remove_station(-i64::from(id)));
+        on!(on_edit, |c, entry, id, action| c.edit(entry, id, action));
+        on!(on_new_station, |c| c.new_station());
+        on!(on_choose_dialog_art, |c| c.choose_picture(|c, picture| c.show_dialog_art(Some(picture))));
+        on!(on_remove_dialog_art, |c| c.show_dialog_art(None));
+        on!(on_accept_dialog, |c| c.accept_dialog());
+        on!(on_show_hidden_playlists, |c| c.show_hidden_playlists());
         on!(on_toggle, |c| c.player.toggle());
         on!(on_next, |c| c.player.next());
         on!(on_previous, |c| c.player.previous());
@@ -846,11 +867,19 @@ impl Controller {
     fn refresh_playlists(&self) {
         let load = |library: &Library| {
             let db = library.db();
-            let playlists = db.playlists()?.into_iter();
-            playlists.map(|p| Ok((db.playlist_covers(p.id, 3)?, p))).map(|r| r.map(|(c, p)| (p, c))).collect()
+            let with_covers = |p: Playlist| {
+                let covers = match p.picture {
+                    Some(picture) => vec![radio::picture(picture)],
+                    None => db.playlist_covers(p.id, 3)?,
+                };
+                Ok((p, covers))
+            };
+            let playlists = db.playlists()?.into_iter().map(with_covers).collect::<Result<Vec<_>>>()?;
+            Ok((playlists, db.hidden_playlists()?))
         };
-        self.query(load, |c, playlists: Vec<_>| {
+        self.query(load, |c, (playlists, hidden)| {
             c.with_app(|app| {
+                app.set_hidden_playlists(hidden as i32);
                 let open = i64::from(app.get_playlist());
                 let row = playlists.iter().position(|(p, _)| p.id == open);
                 app.set_playlist_row(row.map_or(-1, |r| r as i32));
@@ -928,15 +957,39 @@ impl Controller {
         self.query(
             |library| library.db().stations(),
             |c, stations| {
-                let item = |s: &Station| Item {
-                    subtitle: radio::host(&s.url).unwrap_or_default().into(),
-                    ..track_item(&s.track())
-                };
-                let items: Vec<_> = stations.iter().map(item).collect();
-                c.with_app(|app| app.set_stations(ModelRc::new(VecModel::from(items))));
+                let tracks: Vec<_> = stations.iter().map(Station::track).collect();
                 *c.stations.borrow_mut() = stations;
+                // Those in the queue.
+                crate::model::tracks_changed(&tracks);
+                c.station_changed(&tracks);
+                let model = ItemModel::new(Rows::Stations(tracks), &c.artwork);
+                c.with_app(|app| app.set_stations(model.into()));
             },
         );
+    }
+
+    /// Shows the new name and artwork of the station that is playing.
+    fn station_changed(&self, stations: &[LibraryTrack]) {
+        let Some(old) = self.listening.borrow().track.clone().filter(LibraryTrack::is_radio) else { return };
+        let Some(new) = stations.iter().find(|s| s.id == old.id && **s != old).cloned() else { return };
+        self.listening.borrow_mut().track = Some(new.clone());
+        self.with_app(|app| {
+            // The song stays.
+            let subtitle = app.get_now().subtitle;
+            app.set_now(Item { subtitle, ..self.item_now(&new) });
+        });
+        if let Some(media) = &mut *self.media.borrow_mut() {
+            media.track(&new);
+        }
+        self.update_media(Some(self.ui.upgrade().is_some_and(|ui| ui.global::<App>().get_playing())));
+        self.load_cover(new);
+    }
+
+    /// The player keeps stations as they were when they were queued.
+    fn current_station(&self, track: LibraryTrack) -> LibraryTrack {
+        let stations = self.stations.borrow();
+        let station = stations.iter().find(|s| track.is_radio() && -s.id == track.id);
+        station.map_or(track, Station::track)
     }
 
     /// The others go into the queue, so that "next" changes the station.
@@ -947,35 +1000,273 @@ impl Controller {
         }
     }
 
-    fn add_station(&self, name: String, url: String) {
+    // Editing playlists and stations
+
+    pub fn new_station(&self) {
+        self.edited.set(0);
+        self.open_dialog(Dialog::NewStation, &Item::default(), "");
+    }
+
+    /// Something from the menu of a playlist or station.
+    pub fn edit(self: &Rc<Self>, entry: Entry, id: i32, action: EntryAction) {
         let Some(ui) = self.ui.upgrade() else { return };
         let app = ui.global::<App>();
-        if app.get_adding_station() {
+        let playlist = entry == Entry::Playlist;
+        let items = if playlist { app.get_playlists() } else { app.get_stations() };
+        let Some(item) = items.iter().find(|i| i.id == id) else { return };
+        // Stations have the ids of their tracks.
+        let id = if playlist { i64::from(id) } else { -i64::from(id) };
+        match action {
+            EntryAction::ChooseArt => {
+                self.choose_picture(move |c, (data, _)| c.save_picture(playlist, id, Some(data)));
+            }
+            EntryAction::RemoveArt => self.save_picture(playlist, id, None),
+            EntryAction::Edit | EntryAction::Remove => {
+                let stations = self.stations.borrow();
+                let url = stations.iter().find(|s| !playlist && s.id == id).map_or("", |s| &s.url);
+                let dialog = match (action, playlist) {
+                    (EntryAction::Edit, true) => Dialog::RenamePlaylist,
+                    (EntryAction::Edit, false) => Dialog::EditStation,
+                    (_, true) => Dialog::RemovePlaylist,
+                    (_, false) => Dialog::RemoveStation,
+                };
+                if !playlist {
+                    self.edited.set(id);
+                    return self.open_dialog(dialog, &item, url);
+                }
+                self.query(
+                    move |library| library.playlist_home(id),
+                    move |c, home| {
+                        // It may have been renamed or removed meanwhile.
+                        let Some(ui) = c.ui.upgrade() else { return };
+                        let app = ui.global::<App>();
+                        let Some(item) = app.get_playlists().iter().find(|i| i64::from(i.id) == id) else {
+                            return;
+                        };
+                        app.set_dialog_home(match home {
+                            kokum_core::PlaylistHome::Kokum => PlaylistHome::Kokum,
+                            kokum_core::PlaylistHome::Server => PlaylistHome::Server,
+                            kokum_core::PlaylistHome::Copy => PlaylistHome::Copy,
+                        });
+                        c.edited.set(id);
+                        c.open_dialog(dialog, &item, "");
+                    },
+                );
+            }
+        }
+    }
+
+    fn open_dialog(&self, dialog: Dialog, item: &Item, url: &str) {
+        *self.new_art.borrow_mut() = NewArt::Keep;
+        self.with_app(|app| {
+            app.set_dialog_name(item.title.clone());
+            app.set_dialog_url(url.into());
+            app.set_dialog_error("".into());
+            app.set_dialog_art(item.art.clone());
+            app.set_dialog_has_art(item.has_art);
+            app.set_dialog_busy(false);
+            app.set_dialog(dialog);
+        });
+    }
+
+    /// Lets the user pick a picture with the desktop's own dialog.
+    fn choose_picture(
+        self: &Rc<Self>,
+        then: impl FnOnce(&Rc<Self>, (Vec<u8>, art::Pixels)) + Send + 'static,
+    ) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        if self.choosing.replace(true) {
             return;
         }
-        app.set_adding_station(true);
-        app.set_station_error("".into());
+        let dialog = rfd::AsyncFileDialog::new()
+            .set_title("Choose artwork")
+            .add_filter("Pictures", &["jpg", "jpeg", "png", "webp"])
+            .set_parent(&ui.window().window_handle())
+            .pick_file();
+        let weak = Rc::downgrade(self);
+        let picked = slint::spawn_local(async move {
+            let file = dialog.await;
+            let Some(c) = weak.upgrade() else { return };
+            c.choosing.set(false);
+            if let Some(file) = file {
+                c.import_picture(file.path(), then);
+            }
+        });
+        if picked.is_err() {
+            self.choosing.set(false);
+        }
+    }
+
+    fn import_picture(
+        &self,
+        path: &Path,
+        then: impl FnOnce(&Rc<Self>, (Vec<u8>, art::Pixels)) + Send + 'static,
+    ) {
+        let path = path.to_owned();
         self.spawn(
-            move |library| library.add_station(&name, &url),
-            |c, result| {
-                c.with_app(|app| {
-                    app.set_adding_station(false);
-                    match &result {
-                        Ok(_) => {
-                            app.set_station_form(false);
-                            app.set_station_name("".into());
-                            app.set_station_url("".into());
-                        }
-                        Err(e) => app.set_station_error(sentence(e).into()),
-                    }
-                });
-                c.refresh_stations();
+            move |_| art::import(&path),
+            |c, picture| match picture {
+                Ok(picture) => then(c, picture),
+                Err(e) => {
+                    log::info!("a picture couldn't be used: {e:#}");
+                    let text = "Kokum can\u{2019}t read this picture. It takes JPEG, PNG and WebP files.";
+                    c.with_app(|app| match app.get_dialog() {
+                        Dialog::None => c.message(text),
+                        _ => app.set_dialog_error(text.into()),
+                    });
+                }
             },
         );
     }
 
-    fn remove_station(&self, id: i64) {
-        self.query(move |library| library.db().remove_station(id), |c, ()| c.refresh_stations());
+    fn show_dialog_art(&self, picture: Option<(Vec<u8>, art::Pixels)>) {
+        self.with_app(|app| {
+            app.set_dialog_error("".into());
+            app.set_dialog_has_art(picture.is_some());
+            *self.new_art.borrow_mut() = match picture {
+                Some((data, pixels)) => {
+                    app.set_dialog_art(Image::from_rgba8(pixels));
+                    NewArt::Picture(data)
+                }
+                None => NewArt::Remove,
+            };
+        });
+    }
+
+    fn save_picture(&self, playlist: bool, id: i64, picture: Option<Vec<u8>>) {
+        self.query(
+            move |library| {
+                let mut db = library.db();
+                if playlist {
+                    db.set_playlist_picture(id, picture.as_deref())
+                } else {
+                    db.set_station_picture(id, picture.as_deref())
+                }
+            },
+            move |c, ()| if playlist { c.refresh_playlists() } else { c.refresh_stations() },
+        );
+    }
+
+    fn accept_dialog(&self) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let app = ui.global::<App>();
+        let (id, name) = (self.edited.get(), app.get_dialog_name().trim().to_owned());
+        let close = |app: &App| app.set_dialog(Dialog::None);
+        match app.get_dialog() {
+            Dialog::None => {}
+            Dialog::NewStation | Dialog::EditStation => {
+                self.save_station(id, name, app.get_dialog_url().into())
+            }
+            Dialog::RenamePlaylist => {
+                if name.is_empty() {
+                    return;
+                }
+                let title = name.clone();
+                self.change_playlist(
+                    move |library| library.rename_playlist(id, &name),
+                    move |c| c.title(&title),
+                );
+            }
+            Dialog::RemovePlaylist => {
+                self.change_playlist(move |library| library.remove_playlist(id), |c| c.navigate(Page::Home));
+            }
+            Dialog::RemoveStation => {
+                close(&app);
+                self.query(move |library| library.db().remove_station(id), |c, ()| c.refresh_stations());
+            }
+        }
+    }
+
+    /// Changes the playlist in the dialog, which stays open until its server has answered.
+    /// `shown` runs if its page is open.
+    fn change_playlist(
+        &self,
+        change: impl FnOnce(&Library) -> Result<()> + Send + 'static,
+        shown: impl FnOnce(&Rc<Self>) + Send + 'static,
+    ) {
+        let id = self.edited.get();
+        self.with_app(|app| {
+            app.set_dialog_busy(true);
+            app.set_dialog_error("".into());
+        });
+        self.spawn(change, move |c, result| {
+            if result.is_ok() && c.shows_playlist(id) {
+                shown(c);
+            }
+            c.refresh_playlists();
+            c.with_app(|app| {
+                let same = matches!(app.get_dialog(), Dialog::RenamePlaylist | Dialog::RemovePlaylist)
+                    && c.edited.get() == id
+                    && app.get_dialog_busy();
+                match &result {
+                    Ok(()) if same => app.set_dialog(Dialog::None),
+                    Ok(()) => {}
+                    Err(e) if same => {
+                        app.set_dialog_busy(false);
+                        app.set_dialog_error(sentence(e).into());
+                    }
+                    Err(e) => c.message(&sentence(e)),
+                }
+            });
+        });
+    }
+
+    fn shows_playlist(&self, id: i64) -> bool {
+        self.ui.upgrade().is_some_and(|ui| {
+            let app = ui.global::<App>();
+            app.get_page() == Page::Playlist && i64::from(app.get_playlist()) == id
+        })
+    }
+
+    /// Adds a station when `id` is 0. The dialog stays open until the address has answered.
+    fn save_station(&self, id: i64, name: String, url: String) {
+        let art = self.new_art.take();
+        self.with_app(|app| {
+            app.set_dialog_busy(true);
+            app.set_dialog_error("".into());
+        });
+        self.spawn(
+            move |library| {
+                let saved = match id {
+                    0 => library.add_station(&name, &url),
+                    id => library.edit_station(id, &name, &url).map(|()| id),
+                };
+                let picture = match &art {
+                    NewArt::Keep => return (saved, art),
+                    NewArt::Remove => None,
+                    NewArt::Picture(data) => Some(data.as_slice()),
+                };
+                let saved = saved.and_then(|id| library.db().set_station_picture(id, picture));
+                (saved.map(|()| id), art)
+            },
+            move |c, (result, art)| {
+                c.refresh_stations();
+                c.with_app(|app| {
+                    // The user may have closed it, or opened another one.
+                    let same = matches!(app.get_dialog(), Dialog::NewStation | Dialog::EditStation)
+                        && c.edited.get() == id
+                        && app.get_dialog_busy();
+                    match &result {
+                        Ok(_) if same => app.set_dialog(Dialog::None),
+                        Ok(_) => {}
+                        Err(e) if same => {
+                            app.set_dialog_busy(false);
+                            app.set_dialog_error(sentence(e).into());
+                            // Unless another was picked meanwhile.
+                            let mut new = c.new_art.borrow_mut();
+                            if matches!(*new, NewArt::Keep) {
+                                *new = art;
+                            }
+                        }
+                        Err(e) => c.message(&sentence(e)),
+                    }
+                });
+            },
+        );
+    }
+
+    fn show_hidden_playlists(&self) {
+        self.query(|library| library.db().show_hidden_playlists(), |c, ()| c.refresh_playlists());
     }
 
     // Layout
@@ -1349,6 +1640,7 @@ impl Controller {
         let changes_tray = !matches!(event, Event::Position { .. } | Event::Levels(_) | Event::Failed { .. });
         match event {
             Event::Queue { upcoming } => {
+                let upcoming: Vec<_> = upcoming.into_iter().map(|t| self.current_station(t)).collect();
                 if upcoming.is_empty() {
                     self.clear_player();
                 }
@@ -1360,7 +1652,7 @@ impl Controller {
                 self.with_app(|app| app.set_queue(model.into()));
                 *self.queue.borrow_mut() = upcoming;
             }
-            Event::Started(track) => self.track_started(track),
+            Event::Started(track) => self.track_started(self.current_station(track)),
             Event::Position { ms, duration_ms } => self.position(ms, duration_ms),
             Event::Levels(levels) => self.show_levels(&levels),
             Event::Paused(paused) => {
@@ -1423,13 +1715,7 @@ impl Controller {
     fn track_started(&self, track: LibraryTrack) {
         let changed = self.listening.borrow().track.as_ref().map(|t| t.id) != Some(track.id);
         self.with_app(|app| {
-            let mut item = track_item(&track);
-            // The thumbnail, or the last cover, until the large one is there.
-            if let Some(image) = self.artwork.thumb(&track) {
-                item.art = image;
-                item.has_art = true;
-            }
-            app.set_now(item);
+            app.set_now(self.item_now(&track));
             app.set_live(track.is_radio());
             app.set_has_track(true);
             app.set_playing(true);
@@ -1440,18 +1726,32 @@ impl Controller {
         *self.listening.borrow_mut() = Listening { track: Some(track.clone()), ..Listening::default() };
         self.update_media(Some(true));
 
-        let (id, for_cover) = (track.id, track.clone());
-        let disk = self.artwork.disk().clone();
-        self.spawn(
-            move |library| art::cover(library, &disk, &for_cover),
-            move |c, cover| c.show_cover(id, cover),
-        );
+        let id = track.id;
+        self.load_cover(track.clone());
         // The queue's copy may be older than the last change.
         self.tracks_changed(vec![id]);
         self.report(track, PlaybackReport::Started);
         if changed && self.ui.upgrade().is_some_and(|ui| ui.global::<App>().get_page() == Page::Home) {
             self.refresh_home(false);
         }
+    }
+
+    /// With the thumbnail, if it is there, until the large cover is.
+    fn item_now(&self, track: &LibraryTrack) -> Item {
+        let mut item = track_item(track);
+        if let Some(image) = self.artwork.thumb(track) {
+            item.art = image;
+            item.has_art = true;
+        }
+        item
+    }
+
+    fn load_cover(&self, track: LibraryTrack) {
+        let (id, disk) = (track.id, self.artwork.disk().clone());
+        self.spawn(
+            move |library| art::cover(library, &disk, &track),
+            move |c, cover| c.show_cover(id, cover),
+        );
     }
 
     fn show_cover(&self, id: i64, cover: Option<art::Cover>) {

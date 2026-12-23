@@ -139,6 +139,29 @@ CREATE TABLE artist_rules (
 PRAGMA user_version = 4;
 ";
 
+/// Added in version 5: what the user changed about playlists and stations.
+const PICTURES: &str = "
+CREATE TABLE pictures (
+    -- Never used again, so that a copy of an old picture isn't taken for a new one.
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    data BLOB NOT NULL
+);
+-- For a server's playlist, whose name and presence follow the server.
+ALTER TABLE playlists ADD COLUMN own_name TEXT;
+ALTER TABLE playlists ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE playlists ADD COLUMN picture INTEGER;
+ALTER TABLE stations ADD COLUMN picture INTEGER;
+CREATE TRIGGER playlists_picture AFTER UPDATE OF picture ON playlists WHEN old.picture IS NOT new.picture
+BEGIN DELETE FROM pictures WHERE id = old.picture; END;
+CREATE TRIGGER playlists_delete AFTER DELETE ON playlists
+BEGIN DELETE FROM pictures WHERE id = old.picture; END;
+CREATE TRIGGER stations_picture AFTER UPDATE OF picture ON stations WHEN old.picture IS NOT new.picture
+BEGIN DELETE FROM pictures WHERE id = old.picture; END;
+CREATE TRIGGER stations_delete AFTER DELETE ON stations
+BEGIN DELETE FROM pictures WHERE id = old.picture; END;
+PRAGMA user_version = 5;
+";
+
 /// The preferences for artists' names, which are on unless they say "no".
 pub const SPLIT_ARTISTS: &str = "split-artists";
 pub const MERGE_ARTISTS: &str = "merge-artists";
@@ -180,15 +203,11 @@ impl Db {
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        match version {
-            0 => {
-                conn.execute_batch(&format!("BEGIN; {SCHEMA} {PREFERENCES} {STATIONS} {ARTISTS} COMMIT;"))?
-            }
-            1 => conn.execute_batch(&format!("BEGIN; {PREFERENCES} {STATIONS} {ARTISTS} COMMIT;"))?,
-            2 => conn.execute_batch(&format!("BEGIN; {STATIONS} {ARTISTS} COMMIT;"))?,
-            3 => conn.execute_batch(&format!("BEGIN; {ARTISTS} COMMIT;"))?,
-            4 => {}
-            _ => return Err(Error::Settings("The library was made by a newer version of Kokum".into())),
+        let steps = [SCHEMA, PREFERENCES, STATIONS, ARTISTS, PICTURES];
+        match usize::try_from(version).ok().and_then(|v| steps.get(v..)) {
+            Some([]) => {}
+            Some(missing) => conn.execute_batch(&format!("BEGIN; {} COMMIT;", missing.join(" ")))?,
+            None => return Err(Error::Settings("The library was made by a newer version of Kokum".into())),
         }
         let mut db = Self { conn };
         // Made by other rules, or not at all.
@@ -725,12 +744,96 @@ impl Db {
 
     pub fn playlists(&self) -> Result<Vec<Playlist>> {
         let mut statement = self.conn.prepare_cached(
-            "SELECT id, name, (SELECT count(*) FROM playlist_tracks WHERE playlist_id = playlists.id)
-             FROM playlists ORDER BY id",
+            "SELECT id, coalesce(own_name, name),
+                 (SELECT count(*) FROM playlist_tracks WHERE playlist_id = playlists.id),
+                 picture
+             FROM playlists WHERE NOT hidden ORDER BY id",
         )?;
-        let rows = statement
-            .query_map([], |r| Ok(Playlist { id: r.get(0)?, name: r.get(1)?, track_count: r.get(2)? }))?;
+        let rows = statement.query_map([], |r| {
+            Ok(Playlist { id: r.get(0)?, name: r.get(1)?, track_count: r.get(2)?, picture: r.get(3)? })
+        })?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// The source of a playlist that isn't Kokum's own, and its id there.
+    pub fn remote_playlist(&self, id: i64) -> Result<Option<(i64, String)>> {
+        let sql = "SELECT source_id, remote_id FROM playlists WHERE id = ? AND source_id IS NOT NULL";
+        let mut statement = self.conn.prepare_cached(sql)?;
+        Ok(statement.query_row([id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
+    }
+
+    /// After its server did the same.
+    pub fn playlist_renamed(&self, id: i64, name: &str) -> Result<()> {
+        self.conn
+            .execute("UPDATE playlists SET name = ?2, own_name = NULL WHERE id = ?1", params![id, name])?;
+        Ok(())
+    }
+
+    /// After its server did the same.
+    pub fn playlist_deleted(&self, id: i64) -> Result<()> {
+        self.conn.execute("DELETE FROM playlists WHERE id = ?", [id])?;
+        Ok(())
+    }
+
+    /// Only here: a server isn't told. With the server's own name, it follows the server again.
+    pub fn rename_playlist(&self, id: i64, name: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE playlists SET name = iif(source_id IS NULL, ?2, name),
+                 own_name = iif(source_id IS NULL, NULL, nullif(?2, name)) WHERE id = ?1",
+            params![id, name],
+        )?;
+        Ok(())
+    }
+
+    /// Deletes a playlist made in Kokum. A server's is only hidden, and stays so when it is synced.
+    pub fn remove_playlist(&self, id: i64) -> Result<()> {
+        self.conn.execute("UPDATE playlists SET hidden = 1 WHERE id = ? AND source_id IS NOT NULL", [id])?;
+        self.conn.execute("DELETE FROM playlists WHERE id = ? AND source_id IS NULL", [id])?;
+        Ok(())
+    }
+
+    /// How many playlists of servers are hidden.
+    pub fn hidden_playlists(&self) -> Result<u32> {
+        Ok(self.conn.query_row("SELECT count(*) FROM playlists WHERE hidden", [], |r| r.get(0))?)
+    }
+
+    pub fn show_hidden_playlists(&self) -> Result<()> {
+        self.conn.execute("UPDATE playlists SET hidden = 0 WHERE hidden", [])?;
+        Ok(())
+    }
+
+    // Pictures: artwork that the user chose
+
+    pub fn picture(&self, id: &str) -> Result<Option<Vec<u8>>> {
+        let mut statement = self.conn.prepare_cached("SELECT data FROM pictures WHERE id = ?")?;
+        Ok(statement.query_row([id], |r| r.get(0)).optional()?)
+    }
+
+    /// Without a picture it has its own artwork again.
+    pub fn set_playlist_picture(&mut self, id: i64, picture: Option<&[u8]>) -> Result<()> {
+        self.set_picture("playlists", id, picture)
+    }
+
+    pub fn set_station_picture(&mut self, id: i64, picture: Option<&[u8]>) -> Result<()> {
+        self.set_picture("stations", id, picture)
+    }
+
+    /// Triggers delete the old picture. `table` is a name from this file, never user input.
+    fn set_picture(&mut self, table: &str, id: i64, picture: Option<&[u8]>) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        let new = match picture {
+            Some(data) => {
+                tx.execute("INSERT INTO pictures (data) VALUES (?)", [data])?;
+                Some(tx.last_insert_rowid())
+            }
+            None => None,
+        };
+        if tx.execute(&format!("UPDATE {table} SET picture = ? WHERE id = ?"), params![new, id])? == 0 {
+            // Removed meanwhile; this also takes the picture back.
+            return Err(Error::NotFound(if table == "stations" { "station" } else { "playlist" }));
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// The first tracks of a playlist that have artwork and are from different albums.
@@ -754,9 +857,10 @@ impl Db {
     pub fn stations(&self) -> Result<Vec<Station>> {
         let mut statement = self
             .conn
-            .prepare_cached("SELECT id, name, url FROM stations ORDER BY name COLLATE NOCASE, id")?;
-        let rows =
-            statement.query_map([], |r| Ok(Station { id: r.get(0)?, name: r.get(1)?, url: r.get(2)? }))?;
+            .prepare_cached("SELECT id, name, url, picture FROM stations ORDER BY name COLLATE NOCASE, id")?;
+        let rows = statement.query_map([], |r| {
+            Ok(Station { id: r.get(0)?, name: r.get(1)?, url: r.get(2)?, picture: r.get(3)? })
+        })?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
@@ -767,6 +871,14 @@ impl Db {
             return Err(Error::Settings("This station is already in the list".into()));
         }
         Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn edit_station(&self, id: i64, name: &str, url: &str) -> Result<()> {
+        let sql = "UPDATE OR IGNORE stations SET name = ?2, url = ?3 WHERE id = ?1";
+        if self.conn.execute(sql, params![id, name, url])? == 0 {
+            return Err(Error::Settings("Another station has this address".into()));
+        }
+        Ok(())
     }
 
     pub fn remove_station(&self, id: i64) -> Result<()> {

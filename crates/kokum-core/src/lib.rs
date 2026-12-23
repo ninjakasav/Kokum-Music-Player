@@ -11,6 +11,6 @@ pub mod radio;
 pub mod secrets;
 
 pub use error::{Error, Result};
-pub use library::{Library, SyncReport};
+pub use library::{Library, PlaylistHome, SyncReport};
 pub use model::*;
 pub use provider::*;

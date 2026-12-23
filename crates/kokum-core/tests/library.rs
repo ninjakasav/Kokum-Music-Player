@@ -507,8 +507,12 @@ fn playlist_covers_come_from_different_albums() {
     assert_eq!(covers(short), ["2"]);
 }
 
-/// Undoes version 4.
-const WITHOUT_ARTISTS: &str = "DROP TABLE track_artists; DROP TABLE artist_names; DROP TABLE artists;
+/// Undoes versions 4 and 5.
+const WITHOUT_ARTISTS: &str = "DROP TRIGGER playlists_picture; DROP TRIGGER playlists_delete;
+    DROP TRIGGER stations_picture; DROP TRIGGER stations_delete; DROP TABLE pictures;
+    ALTER TABLE playlists DROP COLUMN own_name; ALTER TABLE playlists DROP COLUMN hidden;
+    ALTER TABLE playlists DROP COLUMN picture; ALTER TABLE stations DROP COLUMN picture;
+    DROP TABLE track_artists; DROP TABLE artist_names; DROP TABLE artists;
     DROP TABLE artist_rules; ALTER TABLE tracks DROP COLUMN artist_list;
     ALTER TABLE tracks DROP COLUMN album_artist_list;";
 
@@ -580,8 +584,129 @@ fn radio_stations() {
         stations.iter().map(|s| library.stream(&s.track()).unwrap().location.replace(&url, "")).collect();
     assert_eq!(locations, ["/named", "/hls.m3u8", "/live"]);
 
+    // The address is only checked, and has to be a new one, when it changes.
+    let hls_url = format!("{url}/hls.m3u8");
+    library.edit_station(hls, " Jazz ", &hls_url).unwrap();
+    assert!(library.edit_station(hls, "Jazz", &format!("{url}/page")).is_err());
+    assert!(library.edit_station(hls, "Jazz", &format!("{url}/live")).is_err());
+    let station =
+        |library: &Library| library.db().stations().unwrap().into_iter().find(|s| s.id == hls).unwrap();
+    assert_eq!((station(&library).name.as_str(), station(&library).url == hls_url), ("Jazz", true));
+    library.edit_station(hls, "", &format!("{url}/named")).unwrap();
+    assert_eq!(station(&library).name, "Coast FM");
+
+    // Its picture is its artwork.
+    let shown = |library: &Library| library.artwork(&station(library).track(), 160).unwrap();
+    assert_eq!(shown(&library), None);
+    library.db().set_station_picture(hls, Some(b"one")).unwrap();
+    let first = station(&library).track();
+    library.db().set_station_picture(hls, Some(b"two")).unwrap();
+    assert_eq!(shown(&library).as_deref(), Some(&b"two"[..]));
+    assert_eq!(library.artwork(&first, 160).unwrap(), None);
+    assert!(library.db().set_station_picture(999, Some(b"three")).is_err());
+
     library.db().remove_station(hls).unwrap();
     assert_eq!(library.db().stations().unwrap().len(), 2);
+}
+
+#[test]
+fn playlists_keep_what_the_user_changed() {
+    let mut db = Db::in_memory().unwrap();
+    let source = db.add_source("navidrome", "Server", &Settings::new()).unwrap();
+    let remote = |id: &str, name: &str| RemotePlaylist {
+        remote_id: id.into(),
+        name: name.into(),
+        track_ids: Vec::new(),
+    };
+    let names = |db: &Db| db.playlists().unwrap().into_iter().map(|p| p.name).collect::<Vec<_>>();
+    db.store_playlists(source, &[remote("1", "Mix"), remote("2", "Old")]).unwrap();
+    let own = db.create_playlist("Mine", &[]).unwrap();
+    let [mix, old, _] = db.playlists().unwrap().try_into().unwrap();
+    assert_eq!(db.remote_playlist(old.id).unwrap(), Some((source, "2".into())));
+    assert_eq!(db.remote_playlist(own).unwrap(), None);
+
+    db.rename_playlist(mix.id, "Road").unwrap();
+    db.rename_playlist(own, "Ours").unwrap();
+    db.set_playlist_picture(mix.id, Some(b"picture")).unwrap();
+    db.set_playlist_picture(own, Some(b"other")).unwrap();
+    db.remove_playlist(old.id).unwrap();
+    // The server knows nothing about it.
+    db.store_playlists(source, &[remote("1", "Mix 2"), remote("2", "Old")]).unwrap();
+    assert_eq!(names(&db), ["Road", "Ours"]);
+    let picture = db.playlists().unwrap()[0].picture.unwrap().to_string();
+    assert_eq!(db.picture(&picture).unwrap().as_deref(), Some(&b"picture"[..]));
+
+    assert_eq!(db.hidden_playlists().unwrap(), 1);
+    db.show_hidden_playlists().unwrap();
+    db.rename_playlist(mix.id, "Mix 2").unwrap();
+    db.store_playlists(source, &[remote("1", "Mix 3"), remote("2", "Old")]).unwrap();
+    assert_eq!(names(&db), ["Mix 3", "Old", "Ours"]);
+
+    // Pictures go with what they belong to.
+    let own_picture = db.playlists().unwrap()[2].picture.unwrap().to_string();
+    db.remove_playlist(own).unwrap();
+    db.remove_source(source).unwrap();
+    assert!(names(&db).is_empty());
+    assert_eq!((db.picture(&picture).unwrap(), db.picture(&own_picture).unwrap()), (None, None));
+}
+
+#[test]
+fn playlists_change_on_the_server_first() {
+    // Id and name; "shared" belongs to somebody else, and "stubborn" never changes.
+    let lists = Arc::new(Mutex::new(vec![("p1", "Mix"), ("p2", "Old"), ("shared", "S"), ("stubborn", "T")]));
+    let on_server = lists.clone();
+    let (url, _) = serve(move |r| {
+        let ok = |body: &str| {
+            let reply = format!(r#"{{"subsonic-response":{{"status":"ok"{body}}}}}"#);
+            (200, "application/json", reply)
+        };
+        let mut lists = on_server.lock().unwrap();
+        let has = |text: &str| r.line.contains(text);
+        if (has("updatePlaylist") || has("deletePlaylist")) && has("=shared") {
+            let failed = r#"{"subsonic-response":{"status":"failed","error":{"code":50,"message":"no"}}}"#;
+            return (200, "application/json", failed.into());
+        }
+        if has("updatePlaylist") && has("playlistId=p1") && has("name=Road%20%26%20Sea") {
+            lists[0].1 = "Road & Sea";
+        } else if has("deletePlaylist") && has("id=p2") {
+            lists.retain(|l| l.0 != "p2");
+        } else if has("getPlaylists") {
+            let all: Vec<_> =
+                lists.iter().map(|(id, name)| format!(r#"{{"id":"{id}","name":"{name}"}}"#)).collect();
+            return ok(&format!(r#","playlists":{{"playlist":[{}]}}"#, all.join(",")));
+        } else if has("getPlaylist.") {
+            return ok(r#","playlist":{"entry":[]}"#);
+        }
+        ok("")
+    });
+    let (library, _) = library();
+    let login = settings(&[("url", &url), ("username", "me"), ("password", "sesame")]);
+    let source = library.add_source("navidrome", "", &login).unwrap();
+    sync(&library, source).unwrap();
+    let names =
+        |library: &Library| library.db().playlists().unwrap().into_iter().map(|p| p.name).collect::<Vec<_>>();
+    let ids: Vec<_> = library.db().playlists().unwrap().into_iter().map(|p| p.id).collect();
+    assert_eq!(library.playlist_home(ids[0]).unwrap(), PlaylistHome::Server);
+
+    library.rename_playlist(ids[0], "Road & Sea").unwrap();
+    library.remove_playlist(ids[1]).unwrap();
+    for id in &ids[2..] {
+        assert!(matches!(library.rename_playlist(*id, "X"), Err(Error::Remote(_))));
+        assert!(matches!(library.remove_playlist(*id), Err(Error::Remote(_))));
+    }
+    assert_eq!(names(&library), ["Road & Sea", "S", "T"]);
+    assert_eq!(library.db().hidden_playlists().unwrap(), 0);
+    assert_eq!(lists.lock().unwrap().len(), 3);
+    sync(&library, source).unwrap();
+    assert_eq!(names(&library), ["Road & Sea", "S", "T"]);
+
+    // Kokum's own are none of the server's business.
+    let own = library.db().create_playlist("Mine", &[]).unwrap();
+    assert_eq!(library.playlist_home(own).unwrap(), PlaylistHome::Kokum);
+    library.rename_playlist(own, "Ours").unwrap();
+    assert_eq!(names(&library)[3], "Ours");
+    library.remove_playlist(own).unwrap();
+    assert_eq!(names(&library).len(), 3);
 }
 
 #[test]

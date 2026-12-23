@@ -20,6 +20,17 @@ pub struct SyncReport {
     pub complete: bool,
 }
 
+/// Where changes to a playlist go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlaylistHome {
+    /// It was made in Kokum.
+    Kokum,
+    /// To its server.
+    Server,
+    /// It is on a server that can't be told, so they stay here.
+    Copy,
+}
+
 pub struct Library {
     db: Mutex<Db>,
     registry: ProviderRegistry,
@@ -29,6 +40,8 @@ pub struct Library {
     /// Favorites changed here since the start, oldest first. What a server said before such a
     /// change must not undo it.
     favorite_changes: Mutex<Vec<(i64, bool)>>,
+    /// Counts the changes made to playlists on servers, for the same reason.
+    playlist_changes: Mutex<u64>,
 }
 
 impl Library {
@@ -40,6 +53,7 @@ impl Library {
             providers: Mutex::default(),
             syncing: Mutex::default(),
             favorite_changes: Mutex::default(),
+            playlist_changes: Mutex::default(),
         }
     }
 
@@ -165,10 +179,56 @@ impl Library {
         let complete = outcome == Scan::Complete;
         let removed = if complete { self.db().remove_unseen(id, scan)? } else { 0 };
         if provider.capabilities().playlists {
-            let playlists = provider.playlists()?;
-            self.db().store_playlists(id, &playlists)?;
+            loop {
+                let before = *self.playlist_changes.lock().unwrap();
+                let playlists = provider.playlists()?;
+                let changes = self.playlist_changes.lock().unwrap();
+                if *changes == before {
+                    self.db().store_playlists(id, &playlists)?;
+                    break;
+                }
+            }
         }
         Ok(SyncReport { found, removed, complete })
+    }
+
+    pub fn playlist_home(&self, id: i64) -> Result<PlaylistHome> {
+        Ok(match self.playlist_server(id)? {
+            None => PlaylistHome::Kokum,
+            Some((provider, _)) if provider.capabilities().edit_playlists => PlaylistHome::Server,
+            Some(_) => PlaylistHome::Copy,
+        })
+    }
+
+    fn playlist_server(&self, id: i64) -> Result<Option<(Arc<dyn LibraryProvider>, String)>> {
+        let remote = self.db().remote_playlist(id)?;
+        remote.map(|(source, remote_id)| Ok((self.provider(source)?, remote_id))).transpose()
+    }
+
+    /// Renames it on its server first, if that is possible, so the two can't disagree.
+    pub fn rename_playlist(&self, id: i64, name: &str) -> Result<()> {
+        match self.playlist_server(id)? {
+            Some((provider, remote_id)) if provider.capabilities().edit_playlists => {
+                provider.rename_playlist(&remote_id, name)?;
+                let mut changes = self.playlist_changes.lock().unwrap();
+                *changes += 1;
+                self.db().playlist_renamed(id, name)
+            }
+            _ => self.db().rename_playlist(id, name),
+        }
+    }
+
+    /// Deletes it, on its server first, or hides it when the server can't be told.
+    pub fn remove_playlist(&self, id: i64) -> Result<()> {
+        match self.playlist_server(id)? {
+            Some((provider, remote_id)) if provider.capabilities().edit_playlists => {
+                provider.delete_playlist(&remote_id)?;
+                let mut changes = self.playlist_changes.lock().unwrap();
+                *changes += 1;
+                self.db().playlist_deleted(id)
+            }
+            _ => self.db().remove_playlist(id),
+        }
     }
 
     /// Saves an internet radio station once something plays at its address. Without a name it gets
@@ -180,6 +240,21 @@ impl Library {
         self.db().add_station(name, &found.url)
     }
 
+    /// Changes a station. A new address is checked like that of a new station.
+    pub fn edit_station(&self, id: i64, name: &str, url: &str) -> Result<()> {
+        let stations = self.db().stations()?;
+        let old = stations.into_iter().find(|s| s.id == id).ok_or(Error::NotFound("station"))?;
+        let (url, own) = if url.trim() == old.url {
+            (old.url, None)
+        } else {
+            let found = radio::find(url)?;
+            (found.url, found.name)
+        };
+        let own = own.as_deref().or(radio::host(&url)).unwrap_or_default();
+        let name = if name.trim().is_empty() { own } else { name.trim() };
+        self.db().edit_station(id, name, &url)
+    }
+
     pub fn stream(&self, track: &LibraryTrack) -> Result<StreamSource> {
         if track.is_radio() {
             return Ok(StreamSource { location: radio::stream(&track.remote_id)?, headers: Vec::new() });
@@ -189,6 +264,7 @@ impl Library {
 
     pub fn artwork(&self, track: &LibraryTrack, size: u32) -> Result<Option<Vec<u8>>> {
         match &track.artwork_id {
+            Some(id) if track.source_id == radio::RADIO => self.db().picture(id),
             Some(id) => self.provider(track.source_id)?.artwork(id, size),
             None => Ok(None),
         }

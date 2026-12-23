@@ -20,6 +20,7 @@ kokum-core.workspace = true
 kokum-player.workspace = true
 log.workspace = true
 md5.workspace = true
+rfd.workspace = true
 slint.workspace = true
 
 [target.'cfg(not(windows))'.dependencies]

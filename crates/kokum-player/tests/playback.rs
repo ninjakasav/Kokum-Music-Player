@@ -257,7 +257,7 @@ fn station(seconds: usize) -> String {
 
 #[test]
 fn radio_stations_announce_songs_and_never_turn_into_another() {
-    let station = |id, url: String| Station { id, name: format!("Station {id}"), url }.track();
+    let station = |id, url: String| Station { id, name: format!("Station {id}"), url, picture: None }.track();
     let (player, events) = player();
     player.play(vec![station(1, self::station(3)), station(2, self::station(60))], 0);
     let mut titles = Vec::new();
@@ -283,7 +283,7 @@ fn radio_stations_announce_songs_and_never_turn_into_another() {
     assert_eq!(started(&until(&events, |e| matches!(e, Event::Started(_)))), [-1]);
 
     // One that isn't there is reported, not skipped.
-    let gone = Station { id: 3, name: "Gone".into(), url: "unresolvable".into() }.track();
+    let gone = Station { id: 3, name: "Gone".into(), url: "unresolvable".into(), picture: None }.track();
     player.play(vec![gone, station(4, self::station(60))], 0);
     let seen = until(&events, |e| *e == Event::Stopped);
     assert!(seen.iter().any(|e| matches!(e, Event::Failed { track, .. } if track.id == -3)));

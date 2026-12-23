@@ -111,6 +111,35 @@ impl SubsonicProvider {
         let response = self.agent.get(self.url(method, params)).call().map_err(http::error)?;
         parse(&http::bytes(response)?)
     }
+
+    fn playlist_list(&self) -> Result<Vec<Ref>> {
+        #[derive(Deserialize)]
+        struct Reply {
+            #[serde(default)]
+            playlists: List,
+        }
+        #[derive(Deserialize, Default)]
+        struct List {
+            #[serde(default)]
+            playlist: Vec<Ref>,
+        }
+        Ok(self.call::<Reply>("getPlaylists", &[])?.playlists.playlist)
+    }
+
+    fn change_playlist(&self, method: &str, params: &[(&str, &str)]) -> Result<()> {
+        self.call::<serde_json::Value>(method, params).map(drop).map_err(|e| match e {
+            // Such as a playlist that another user shares.
+            Error::Auth(reason) => {
+                Error::Remote(format!("this account can't change the playlist ({reason})"))
+            }
+            e => e,
+        })
+    }
+}
+
+/// Some servers accept a change without making it.
+fn not_kept() -> Error {
+    Error::Remote("the server accepted the change but didn't keep it".into())
 }
 
 fn parse<T: DeserializeOwned>(body: &[u8]) -> Result<T> {
@@ -230,7 +259,7 @@ struct Ref {
 
 impl LibraryProvider for SubsonicProvider {
     fn capabilities(&self) -> Capabilities {
-        Capabilities { favorites: true, playlists: true, playback_reports: true }
+        Capabilities { favorites: true, playlists: true, edit_playlists: true, playback_reports: true }
     }
 
     fn check(&self) -> Result<()> {
@@ -360,16 +389,6 @@ impl LibraryProvider for SubsonicProvider {
 
     fn playlists(&self) -> Result<Vec<RemotePlaylist>> {
         #[derive(Deserialize)]
-        struct Reply {
-            #[serde(default)]
-            playlists: List,
-        }
-        #[derive(Deserialize, Default)]
-        struct List {
-            #[serde(default)]
-            playlist: Vec<Ref>,
-        }
-        #[derive(Deserialize)]
         struct One {
             playlist: Entries,
         }
@@ -378,10 +397,7 @@ impl LibraryProvider for SubsonicProvider {
             #[serde(default)]
             entry: Vec<Ref>,
         }
-        let reply: Reply = self.call("getPlaylists", &[])?;
-        reply
-            .playlists
-            .playlist
+        self.playlist_list()?
             .into_iter()
             .map(|p| {
                 let one: One = self.call("getPlaylist", &[("id", &p.id)])?;
@@ -389,6 +405,21 @@ impl LibraryProvider for SubsonicProvider {
                 Ok(RemotePlaylist { remote_id: p.id, name: p.name, track_ids })
             })
             .collect()
+    }
+
+    fn rename_playlist(&self, remote_id: &str, name: &str) -> Result<()> {
+        self.change_playlist("updatePlaylist", &[("playlistId", remote_id), ("name", name)])?;
+        let kept = self.playlist_list()?.iter().any(|p| p.id == remote_id && p.name == name);
+        if kept { Ok(()) } else { Err(not_kept()) }
+    }
+
+    fn delete_playlist(&self, remote_id: &str) -> Result<()> {
+        match self.change_playlist("deletePlaylist", &[("id", remote_id)]) {
+            Err(Error::NotFound(_)) => return Ok(()),
+            other => other?,
+        }
+        let gone = self.playlist_list()?.iter().all(|p| p.id != remote_id);
+        if gone { Ok(()) } else { Err(not_kept()) }
     }
 
     fn favorites(&self) -> Result<Vec<String>> {

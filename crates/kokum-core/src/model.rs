@@ -59,6 +59,8 @@ pub struct Playlist {
     pub id: i64,
     pub name: String,
     pub track_count: u32,
+    /// The artwork that the user chose.
+    pub picture: Option<i64>,
 }
 
 /// An internet radio station.
@@ -68,6 +70,8 @@ pub struct Station {
     pub name: String,
     /// The stream, or a playlist file that leads to it.
     pub url: String,
+    /// The artwork that the user chose.
+    pub picture: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -5,8 +5,8 @@ use std::time::Duration;
 use crate::providers::http;
 use crate::{Error, LibraryTrack, Result, Station};
 
-/// The source id of stations when they play as tracks; real sources start at 1.
-const RADIO: i64 = 0;
+/// The source id of stations when they play as tracks, and of pictures; real sources start at 1.
+pub(crate) const RADIO: i64 = 0;
 /// Playlist files that lead to other playlist files.
 const HOPS: usize = 3;
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(8));
@@ -29,9 +29,15 @@ impl Station {
             remote_id: self.url.clone(),
             title: self.name.clone(),
             artist: "Internet radio".into(),
+            artwork_id: self.picture.map(|id| id.to_string()),
             ..LibraryTrack::default()
         }
     }
+}
+
+/// Something with this picture as its artwork, for playlists.
+pub fn picture(id: i64) -> LibraryTrack {
+    LibraryTrack { source_id: RADIO, artwork_id: Some(id.to_string()), ..LibraryTrack::default() }
 }
 
 /// What answered at a station's address.

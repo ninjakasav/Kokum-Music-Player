@@ -381,6 +381,21 @@ export component SourcesPage inherits Flickable {
                 }
             }
         }
+        if App.hidden-playlists > 0: HorizontalLayout {
+            spacing: 12px;
+            alignment: start;
+            Label {
+                text: App.hidden-playlists == 1 ? "1 playlist from a server was removed from Kokum."
+                    : App.hidden-playlists + " playlists from servers were removed from Kokum.";
+                color: Theme.text-dim;
+                overflow: clip;
+            }
+            TextLink {
+                text: "Bring back";
+                label: "Bring back removed playlists";
+                clicked => { App.show-hidden-playlists(); }
+            }
+        }
         Heading { text: "Add a source"; }
         HorizontalLayout {
             alignment: start;

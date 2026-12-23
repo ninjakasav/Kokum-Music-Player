@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
 use kokum_core::artists::{finder, plain};
-use kokum_core::{Group, LibraryTrack, Playlist};
+use kokum_core::{Group, LibraryTrack, Playlist, radio};
 use slint::{Color, Model, ModelNotify, ModelRc, ModelTracker, SharedString, VecModel};
 
 use crate::Item;
@@ -86,6 +86,8 @@ pub enum Rows {
     Groups(Vec<Group>),
     /// With the tracks whose covers make up the artwork.
     Playlists(Vec<(Playlist, Vec<LibraryTrack>)>),
+    /// As the tracks that play them.
+    Stations(Vec<LibraryTrack>),
 }
 
 impl Rows {
@@ -94,13 +96,14 @@ impl Rows {
             Rows::Tracks(t) => t.len(),
             Rows::Groups(g) => g.len(),
             Rows::Playlists(p) => p.len(),
+            Rows::Stations(s) => s.len(),
         }
     }
 
     /// The tracks that a row takes its artwork from.
     fn artwork(&self, row: usize) -> &[LibraryTrack] {
         match self {
-            Rows::Tracks(t) => t.get(row).map(std::slice::from_ref),
+            Rows::Tracks(t) | Rows::Stations(t) => t.get(row).map(std::slice::from_ref),
             Rows::Groups(g) => g.get(row).map(|g| std::slice::from_ref(&g.sample)),
             Rows::Playlists(p) => p.get(row).map(|(_, tracks)| tracks.as_slice()),
         }
@@ -135,7 +138,7 @@ impl ItemModel {
     pub fn tracks(&self) -> Vec<LibraryTrack> {
         match &*self.rows.borrow() {
             Rows::Tracks(t) => t.clone(),
-            Rows::Groups(_) | Rows::Playlists(_) => Vec::new(),
+            Rows::Groups(_) | Rows::Playlists(_) | Rows::Stations(_) => Vec::new(),
         }
     }
 
@@ -157,12 +160,15 @@ impl ItemModel {
             Rows::Playlists(playlists) => {
                 Rows::Playlists(playlists.iter().filter(|(p, _)| finds(&p.name)).cloned().collect())
             }
+            Rows::Stations(stations) => {
+                Rows::Stations(stations.iter().filter(|s| finds(&s.title)).cloned().collect())
+            }
         }
     }
 
     pub fn group(&self, row: usize) -> Option<Group> {
         match &*self.rows.borrow() {
-            Rows::Tracks(_) | Rows::Playlists(_) => None,
+            Rows::Tracks(_) | Rows::Playlists(_) | Rows::Stations(_) => None,
             Rows::Groups(g) => g.get(row).cloned(),
         }
     }
@@ -219,12 +225,21 @@ impl Model for ItemModel {
                     title: (&playlist.name).into(),
                     subtitle: count(playlist.track_count as usize).into(),
                     covers: ModelRc::new(VecModel::from(covers)),
+                    own_art: playlist.picture.is_some(),
                     top,
                     bottom,
                     ..Item::default()
                 });
             }
             Rows::Tracks(tracks) => track_item(tracks.get(row)?),
+            Rows::Stations(stations) => {
+                let station = stations.get(row)?;
+                Item {
+                    subtitle: radio::host(&station.remote_id).unwrap_or_default().into(),
+                    own_art: station.artwork_id.is_some(),
+                    ..track_item(station)
+                }
+            }
             Rows::Groups(groups) => {
                 let group = groups.get(row)?;
                 let (top, bottom) = gradient(&group.name);
