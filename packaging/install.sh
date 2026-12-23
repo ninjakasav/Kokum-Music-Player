@@ -11,7 +11,7 @@ root=${DESTDIR:-}$prefix
 binary=$root/bin/kokum
 entry=$root/share/applications/kokum.desktop
 icon=$root/share/icons/hicolor/scalable/apps/kokum.svg
-license=$root/share/licenses/kokum/LICENSE
+licenses=$root/share/licenses/kokum
 
 refresh() {
     [ -z "${DESTDIR:-}" ] || return 0
@@ -24,8 +24,8 @@ refresh() {
 
 case ${1:-} in
 --uninstall)
-    rm -f "$binary" "$entry" "$icon" "$license"
-    rmdir "${license%/*}" 2>/dev/null || true
+    rm -f "$binary" "$entry" "$icon" "$licenses/LICENSE" "$licenses/THIRD-PARTY-LICENSES.txt"
+    rmdir "$licenses" 2>/dev/null || true
     refresh
     echo "Kokum was removed from $prefix."
     exit
@@ -40,7 +40,8 @@ esac
 install -Dm755 "${KOKUM_BINARY:-$here/kokum}" "$binary"
 install -Dm644 "$here/kokum.svg" "$icon"
 install -Dm644 "$here/kokum.desktop" "$entry"
-install -Dm644 "$here/LICENSE" "$license"
+install -Dm644 "$here/LICENSE" "$licenses/LICENSE"
+install -Dm644 "$here/THIRD-PARTY-LICENSES.txt" "$licenses/THIRD-PARTY-LICENSES.txt"
 if [ "$prefix" != /usr ]; then
     # The menu may not search this folder for programs.
     sed -i "s|^Exec=.*|Exec=\"$prefix/bin/kokum\"|" "$entry"

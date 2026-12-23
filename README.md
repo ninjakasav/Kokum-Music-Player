@@ -207,6 +207,9 @@ isn't affected.
 | `kokum-player` | Queue and gapless playback on libmpv |
 | `kokum-app` | The Slint interface (`ui/`), the controller, artwork, keychain and media keys |
 
+After changing a dependency, run `scripts/notices.py`. It updates `THIRD-PARTY-LICENSES.txt`, and says so
+if a library comes without a license text.
+
 ### Adding a provider
 
 1. Implement `LibraryProvider` (`crates/kokum-core/src/provider.rs`). `check`, `scan`, `stream` and
@@ -226,3 +229,6 @@ Copyright (C) 2026 ninjakasav
 
 Kokum is free software: you can redistribute it and change it under the terms of version 3 of the
 [GNU General Public License](LICENSE). It comes without any warranty.
+
+The libraries that Kokum contains, and their licenses, are in
+[THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).

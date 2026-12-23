@@ -4,7 +4,8 @@
 #   scripts/build.sh            the archive, and the Arch package where makepkg exists
 #   scripts/build.sh archive    only the archive: the program with an installer
 #   scripts/build.sh arch       only the Arch package
-#   scripts/build.sh --check …  first runs the formatter's check, the linter and all tests
+#   scripts/build.sh --check …  first runs the formatter's check, the linter and all tests,
+#                               and checks that THIRD-PARTY-LICENSES.txt is current (needs Python)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -14,7 +15,7 @@ for arg in "$@"; do
     --check) check=1 ;;
     archive | arch) what=$arg ;;
     *)
-        sed -n '2,8s/^# \{0,1\}//p' "$0" >&2
+        sed -n '2,9s/^# \{0,1\}//p' "$0" >&2
         exit 2
         ;;
     esac
@@ -35,6 +36,7 @@ need fontconfig 2.12 "the fontconfig headers"
 
 if [[ $check ]]; then
     cargo fmt --check
+    scripts/notices.py --check
     cargo clippy --locked --workspace --all-targets -- -D warnings
     cargo test --locked --workspace
 fi
@@ -58,7 +60,7 @@ files=$CARGO_TARGET_DIR/$name
 rm -rf "$files"
 mkdir -p "$files" dist
 install -m755 "$CARGO_TARGET_DIR/release/kokum" packaging/install.sh "$files"
-install -m644 packaging/kokum.svg packaging/kokum.desktop README.md LICENSE "$files"
+install -m644 packaging/kokum.svg packaging/kokum.desktop README.md LICENSE THIRD-PARTY-LICENSES.txt "$files"
 
 if [[ $what != arch ]]; then
     tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$SOURCE_DATE_EPOCH" \
