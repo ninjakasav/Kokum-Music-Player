@@ -39,6 +39,14 @@ rand = "0.9"
 # File dialogs; on Linux through the desktop portal.
 rfd = "0.16"
 
+# Builds write less than half as much with these. Crash reports still name the file and line in Kokum's
+# own code; to step through it in a debugger, build with `--config profile.dev.debug=true`.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
