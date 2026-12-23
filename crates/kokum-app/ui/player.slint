@@ -106,11 +106,18 @@ export component NowPlaying inherits VerticalLayout {
         Rectangle {
             width: root.art-size;
             height: root.art-size;
-            border-radius: 16px;
-            drop-shadow-blur: 24px;
-            drop-shadow-offset-y: 8px;
-            drop-shadow-color: #00000066;
-            background: App.now.bottom;
+            // Casts the shadow. Smaller than the artwork, so that its own color stays hidden.
+            Rectangle {
+                x: 1px;
+                y: 1px;
+                width: parent.width - 2px;
+                height: parent.height - 2px;
+                border-radius: 15px;
+                drop-shadow-blur: 24px;
+                drop-shadow-offset-y: 8px;
+                drop-shadow-color: #00000066;
+                background: App.now.bottom;
+            }
             Art {
                 item: App.now;
                 radius: 16px;
