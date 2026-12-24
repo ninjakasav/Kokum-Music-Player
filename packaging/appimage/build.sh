@@ -53,7 +53,7 @@ checkout() { # URL TAG COMMIT FOLDER
 # Static, so that they end up inside libmpv, without the parts that it doesn't use.
 if [[ ! -f $libraries/lib/libavcodec.a ]]; then
     download "https://ffmpeg.org/releases/ffmpeg-$ffmpeg.tar.xz" "$work/ffmpeg.tar.xz" $ffmpeg_sha256
-    tar -xf "$work/ffmpeg.tar.xz" -C "$work"
+    tar -xf "$work/ffmpeg.tar.xz" --no-same-owner -C "$work"
     (
         cd "$work/ffmpeg-$ffmpeg"
         ./configure --prefix="$libraries" --enable-pic --disable-autodetect --disable-debug \
