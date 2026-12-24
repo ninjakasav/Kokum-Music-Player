@@ -14,7 +14,6 @@ export component IconButton inherits Rectangle {
     in property <color> fill: Theme.surface-4;
     in property <string> label;
     in property <string> caption;
-    in property <length> caption-size: 9px;
     in property <bool> enabled: true;
     callback clicked <=> area.clicked;
 
@@ -43,7 +42,7 @@ export component IconButton inherits Rectangle {
         }
         if root.caption != "": Label {
             text: root.caption;
-            font-size: root.caption-size;
+            font-size: 9px;
             overflow: clip;
         }
     }

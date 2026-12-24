@@ -59,6 +59,24 @@ component RoundButton inherits IconButton {
     enabled: App.has-track;
 }
 
+// Ten seconds back or forward: the number is inside the icon's arrow.
+component JumpButton inherits RoundButton {
+    width: 48px;
+    icon-size: 34px;
+    enabled: App.has-track && !App.live;
+    Label {
+        // The arrow's circle is a little below the middle of the icon.
+        y: 1.7px;
+        width: 100%;
+        height: 100%;
+        horizontal-alignment: center;
+        text: "10";
+        font-size: 11px;
+        font-weight: 600;
+        overflow: clip;
+    }
+}
+
 // Moves with the music, behind the player's controls.
 export component Visualizer inherits Rectangle {
     // Brighter where nothing is in front of it.
@@ -198,14 +216,9 @@ export component NowPlaying inherits VerticalLayout {
         }
         VerticalLayout {
             alignment: center;
-            RoundButton {
-                width: 48px;
+            JumpButton {
                 icon: @image-url("icons/rewind.svg");
-                icon-size: 17px;
-                caption-size: 11px;
-                caption: "10";
                 label: "Back 10 seconds";
-                enabled: App.has-track && !App.live;
                 clicked => { App.seek-by(-10000); }
             }
         }
@@ -248,14 +261,9 @@ export component NowPlaying inherits VerticalLayout {
         }
         VerticalLayout {
             alignment: center;
-            RoundButton {
-                width: 48px;
+            JumpButton {
                 icon: @image-url("icons/forward.svg");
-                icon-size: 17px;
-                caption-size: 11px;
-                caption: "10";
                 label: "Forward 10 seconds";
-                enabled: App.has-track && !App.live;
                 clicked => { App.seek-by(10000); }
             }
         }
