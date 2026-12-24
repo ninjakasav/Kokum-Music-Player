@@ -93,7 +93,7 @@ They are for 64-bit Intel and AMD computers. Pick the one for your system:
 ### Debian and Ubuntu
 
 ```sh
-sudo apt install ./kokum_0.3.2-1_amd64.deb
+sudo apt install ./kokum_0.3.3-1_amd64.deb
 ```
 
 To remove it: `sudo apt remove kokum`
@@ -101,7 +101,7 @@ To remove it: `sudo apt remove kokum`
 ### Fedora
 
 ```sh
-sudo dnf install ./kokum-0.3.2-1.x86_64.rpm
+sudo dnf install ./kokum-0.3.3-1.x86_64.rpm
 ```
 
 To remove it: `sudo dnf remove kokum`
@@ -109,7 +109,7 @@ To remove it: `sudo dnf remove kokum`
 ### openSUSE
 
 ```sh
-sudo zypper install --allow-unsigned-rpm ./kokum-0.3.2-1.x86_64.rpm
+sudo zypper install --allow-unsigned-rpm ./kokum-0.3.3-1.x86_64.rpm
 ```
 
 To remove it: `sudo zypper remove kokum`
@@ -117,7 +117,7 @@ To remove it: `sudo zypper remove kokum`
 ### Arch Linux
 
 ```sh
-sudo pacman -U kokum-0.3.2-1-x86_64.pkg.tar.zst
+sudo pacman -U kokum-0.3.3-1-x86_64.pkg.tar.zst
 ```
 
 To remove it: `sudo pacman -R kokum`
@@ -127,8 +127,8 @@ To remove it: `sudo pacman -R kokum`
 One file that runs without being installed, on systems with glibc 2.36 or newer:
 
 ```sh
-chmod +x kokum-0.3.2-x86_64.AppImage
-./kokum-0.3.2-x86_64.AppImage
+chmod +x kokum-0.3.3-x86_64.AppImage
+./kokum-0.3.3-x86_64.AppImage
 ```
 
 It uses the same library and settings as the packages above. It adds no menu entry; tools such as
@@ -137,7 +137,7 @@ Gear Lever can do that. To remove it, delete the file.
 ### Flatpak
 
 ```sh
-flatpak install --user ./kokum-0.3.2-x86_64.flatpak
+flatpak install --user ./kokum-0.3.3-x86_64.flatpak
 flatpak run io.github.ninjakasav.Kokum
 ```
 
@@ -157,8 +157,8 @@ To remove it: `flatpak uninstall --user io.github.ninjakasav.Kokum`
 Install mpv's library (libmpv, from mpv 0.38 or newer) with your package manager, then:
 
 ```sh
-tar -xzf kokum-0.3.2-linux-x86_64.tar.gz
-cd kokum-0.3.2-linux-x86_64
+tar -xzf kokum-0.3.3-linux-x86_64.tar.gz
+cd kokum-0.3.3-linux-x86_64
 ./install.sh
 ```
 
