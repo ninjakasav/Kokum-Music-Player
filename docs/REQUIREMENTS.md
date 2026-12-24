@@ -66,7 +66,7 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 | U1 | Full window (1440x900) and mini player (359x513) per the design, frameless. | done |
 | U2 | Home: queue, recently played, most played, recently added, similar, random. | done |
 | U3 | Tracks, albums, artists, genres, favorites, playlists and search, in virtualised lists. | done |
-| U4 | Settings page with tabs: general, appearance, artists, and library sources (add, sync, remove, status). Not in the design file; follows its style. | done |
+| U4 | Settings page with tabs: general, appearance, artists, library sources (add, sync, remove, status), and about (version, license, links). Not in the design file; follows its style. | done |
 | U5 | Backdrop from the current cover, blurred once per track rather than live. | done |
 | U6 | Visualizer behind the player: waves, bars or off, in the cover's colors and in time with the sound. Remembered. Costs nothing while paused or off. | done, tried on Linux; not on Windows yet (mpv can't be given the pipe there) |
 | U7 | Lists show as a list, a compact list or a grid; remembered separately for tracks and for albums, artists and genres. | done |
@@ -83,6 +83,7 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 | U18 | Playlists and radio stations have a menu on the right mouse button: rename or edit, choose or remove artwork, remove. Artwork stays in Kokum. What was removed only in Kokum can be brought back in the settings. | done; file dialog tried on KDE |
 | U19 | Tracks have a menu on the right mouse button, in every list: favorite, play next, play last, add to a new or existing playlist, and remove from the open playlist. | done |
 | U20 | A new playlist can be made at any time, empty, with the queue, or with one track. | done |
+| U21 | Tracks, albums, artists and favorites can be shown in a random order, each on its own. It stays the same until it is turned on again, or Kokum restarts. A search in Tracks still has the best matches first. | done |
 | U21 | Library sources shows for each source how its playlists sync, the result of the last playlist sync, and a note about its limits. | done |
 | U22 | Albums, playlists and favorites play in their own order, then end. A track played from any other list begins a queue made by Autoplay, which goes on: tracks of the same language, style and era, and of the same tempo and mood where tags tell. The user's own additions come first. | done |
 

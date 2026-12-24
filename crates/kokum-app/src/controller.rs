@@ -141,6 +141,8 @@ pub struct Controller {
     list: RefCell<Rc<ItemModel>>,
     /// What it shows, if it has tracks.
     list_query: RefCell<Option<TrackQuery>>,
+    /// The pages in a random order, each with the seed of that order.
+    random: RefCell<Vec<(Page, u64)>>,
     /// The Home section that fills the page.
     expanded: RefCell<Rc<ItemModel>>,
     recent_albums: RefCell<Rc<ItemModel>>,
@@ -249,6 +251,7 @@ pub fn start(
         queue: RefCell::default(),
         autoplay: RefCell::default(),
         list_query: RefCell::default(),
+        random: RefCell::default(),
         listening: RefCell::default(),
         form: RefCell::default(),
         syncing: RefCell::default(),
@@ -279,6 +282,7 @@ pub fn start(
     controller.show_providers();
     controller.player.set_volume(ui.global::<App>().get_volume());
     controller.start_visualizer(ui);
+    controller.with_app(|app| app.set_version(env!("CARGO_PKG_VERSION").into()));
     controller.restore_layout();
     controller.restore_settings();
     controller.refresh_stations();
@@ -334,6 +338,8 @@ impl Controller {
             }};
         }
         on!(on_navigate, |c, page| c.navigate(page));
+        on!(on_toggle_random, |c| c.toggle_random());
+        on!(on_toggle_most_played, |c| c.toggle_most_played());
         on!(on_open_playlist, |c, id| c.open_playlist(id));
         on!(on_see_all, |c, section| c.see_all(section as usize));
         on!(on_open_group, |c, row| c.open_group(row as usize));
@@ -493,6 +499,37 @@ impl Controller {
         }
     }
 
+    fn page(&self) -> Option<Page> {
+        self.ui.upgrade().map(|ui| ui.global::<App>().get_page())
+    }
+
+    /// The seed of the page's random order, if it has one.
+    fn seed(&self) -> Option<u64> {
+        let page = self.page()?;
+        self.random.borrow().iter().find(|(p, _)| *p == page).map(|(_, seed)| *seed)
+    }
+
+    /// Every time it is turned on, the order is a new one.
+    pub fn toggle_random(&self) {
+        let Some(page) = self.page() else { return };
+        let was_on = self.seed().is_some();
+        self.random.borrow_mut().retain(|(p, _)| *p != page);
+        if !was_on {
+            self.random.borrow_mut().push((page, rand::random()));
+        }
+        self.navigate(page);
+    }
+
+    fn toggle_most_played(&self) {
+        let Some(page) = self.page() else { return };
+        self.with_app(|app| {
+            let was_on = app.get_most_played_first() && !app.get_random();
+            app.set_most_played_first(!was_on);
+        });
+        self.random.borrow_mut().retain(|(p, _)| *p != page);
+        self.navigate(page);
+    }
+
     fn title(&self, title: &str) {
         self.with_app(|app| app.set_list_title(title.into()));
     }
@@ -502,7 +539,7 @@ impl Controller {
         let limit = matches!(query, TrackQuery::Random | TrackQuery::Similar(_) | TrackQuery::Search(_));
         let by_plays = self.ui.upgrade().is_some_and(|ui| {
             let app = ui.global::<App>();
-            app.get_sort_by_plays() && matches!(app.get_page(), Page::Tracks | Page::Favorites)
+            app.get_most_played_first() && matches!(app.get_page(), Page::Tracks | Page::Favorites)
         });
         let shown = Some(query.clone());
         self.show_list(title, shown, move |library| {
@@ -529,6 +566,17 @@ impl Controller {
         let version = self.list_version.get() + 1;
         self.list_version.set(version);
         self.title(title);
+        let seed = self.seed();
+        self.with_app(|app| app.set_random(seed.is_some()));
+        // The best matches of a search stay on top.
+        let seed = seed.filter(|_| !matches!(query, Some(TrackQuery::Search(_))));
+        let rows = move |library: &Library| {
+            let mut rows = rows(library)?;
+            if let Some(seed) = seed {
+                rows.shuffle(seed);
+            }
+            Ok(rows)
+        };
         self.query(rows, move |c, rows| {
             if c.list_version.get() == version {
                 *c.whole_list.borrow_mut() = ItemModel::new(rows, &c.artwork);

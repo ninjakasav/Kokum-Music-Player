@@ -230,6 +230,49 @@ component ArtistsTab inherits VerticalLayout {
     }
 }
 
+component AboutTab inherits VerticalLayout {
+    alignment: start;
+    spacing: 28px;
+    HorizontalLayout {
+        alignment: start;
+        spacing: 16px;
+        Image {
+            source: @image-url("../../../packaging/kokum.svg");
+            width: 64px;
+            height: 64px;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            Label {
+                text: "Kokum";
+                font-size: 20px;
+                font-weight: 600;
+            }
+            Label {
+                text: "Version " + App.version;
+                color: Theme.text-dim;
+            }
+        }
+    }
+    Setting {
+        title: "Free software";
+        note: "Kokum comes under the GNU General Public License, version 3, without any warranty.";
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            for link in [
+                { text: "Project page", path: "" },
+                { text: "Releases", path: "/releases" },
+                { text: "Report a problem", path: "/issues" },
+            ]: PillButton {
+                text: link.text;
+                clicked => { Platform.open-url("https://github.com/ninjakasav/Kokum-Music-Player" + link.path); }
+            }
+        }
+    }
+}
+
 component Tab inherits Rectangle {
     in property <string> text;
     in property <bool> active;
@@ -269,6 +312,7 @@ export component SettingsPage inherits VerticalLayout {
                 { text: "Appearance", tab: SettingsTab.appearance },
                 { text: "Artists", tab: SettingsTab.artists },
                 { text: "Library sources", tab: SettingsTab.sources },
+                { text: "About", tab: SettingsTab.about },
             ]: Tab {
                 text: entry.text;
                 active: App.settings-tab == entry.tab;
@@ -284,4 +328,5 @@ export component SettingsPage inherits VerticalLayout {
     if App.settings-tab == SettingsTab.appearance: AppearanceTab { vertical-stretch: 1; }
     if App.settings-tab == SettingsTab.artists: ArtistsTab { vertical-stretch: 1; }
     if App.settings-tab == SettingsTab.sources: SourcesPage { vertical-stretch: 1; }
+    if App.settings-tab == SettingsTab.about: AboutTab { vertical-stretch: 1; }
 }

@@ -57,6 +57,7 @@ Kokum is a native program written in Rust, with [Slint](https://slint.dev) for t
 
 - A mini player, and a visualizer with waves or bars that moves with the music
 - Tracks, albums, artists and genres as a list, a compact list or a grid
+- Tracks, albums, artists and favorites in a random order, for when you can't decide
 - Playlists and stations with your own artwork, from a right click
 - Home sections you can expand or hide, any accent color, and a tray icon
 
@@ -208,6 +209,7 @@ Some things that are easy to miss:
 - The **+** next to Playlists makes a new one, empty or with the tracks in the queue.
 - **Right-click** a playlist or radio station to rename, edit or remove it, or to choose its artwork.
 - **Click** the cover in the player to open its album, or an artist's name to open the artist.
+- **Random order** gives a page a new order each time you turn it on. Favorites also play in that order.
 - **Search** looks through the page you are on: artists on Artists, albums on Albums, and so on.
 - The **arrow** at the top of the player switches to the mini player and back.
 - The **wave button** below the play controls changes the visualizer or turns it off.

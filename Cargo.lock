@@ -2909,6 +2909,7 @@ dependencies = [
  "libc",
  "log",
  "md5",
+ "rand 0.9.5",
  "rfd",
  "slint",
  "slint-build",

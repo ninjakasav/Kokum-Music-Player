@@ -219,7 +219,33 @@ component LeftSidebar inherits Rectangle {
     }
 }
 
+// Changes the order of a page's list.
+component OrderButton inherits VerticalLayout {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> narrow;
+    in property <bool> active;
+    callback clicked();
+    alignment: center;
+    if !root.narrow: PillButton {
+        text: root.text;
+        active: root.active;
+        clicked => { root.clicked(); }
+    }
+    if root.narrow: IconButton {
+        icon: root.icon;
+        label: root.text;
+        fill: root.active ? Theme.accent-soft : Theme.surface-3;
+        tint: root.active ? Theme.accent : Theme.text;
+        clicked => { root.clicked(); }
+    }
+}
+
 component Center inherits Rectangle {
+    property <bool> ordered: App.page == Page.tracks || App.page == Page.favorites
+        || App.page == Page.albums || App.page == Page.artists;
+    // The window has little room.
+    in property <bool> narrow;
     VerticalLayout {
         padding: 12px;
         padding-left: 16px;
@@ -235,20 +261,25 @@ component Center inherits Rectangle {
             }
             Label {
                 text: App.list-title;
+                // The names of pages are short, and there is always room for them.
+                min-width: root.ordered ? self.preferred-width : 0px;
                 font-size: 24px;
                 font-weight: 600;
                 horizontal-stretch: 1;
             }
-            if App.page == Page.tracks || App.page == Page.favorites: VerticalLayout {
-                alignment: center;
-                PillButton {
-                    text: "Most played first";
-                    active: App.sort-by-plays;
-                    clicked => {
-                        App.sort-by-plays = !App.sort-by-plays;
-                        App.navigate(App.page);
-                    }
-                }
+            if App.page == Page.tracks || App.page == Page.favorites: OrderButton {
+                text: "Most played first";
+                icon: @image-url("icons/bars.svg");
+                narrow: root.narrow;
+                active: App.most-played-first && !App.random;
+                clicked => { App.toggle-most-played(); }
+            }
+            if root.ordered: OrderButton {
+                text: "Random order";
+                icon: @image-url("icons/shuffle.svg");
+                narrow: root.narrow;
+                active: App.random;
+                clicked => { App.toggle-random(); }
             }
             if App.page != Page.home && App.page != Page.settings: ViewSwitch {
                 view: App.list-is-groups ? App.groups-view : App.tracks-view;
@@ -258,7 +289,10 @@ component Center inherits Rectangle {
                 }
             }
             TextField {
-                width: 240px;
+                min-width: 130px;
+                preferred-width: 240px;
+                max-width: 240px;
+                horizontal-stretch: 0;
                 placeholder: App.page == Page.artists ? "Search artists"
                     : App.page == Page.albums ? "Search albums"
                     : App.page == Page.genres ? "Search genres"
@@ -418,7 +452,10 @@ export component MainWindow inherits Window {
                 HorizontalLayout {
                     LeftSidebar { }
                     Separator { }
-                    Center { horizontal-stretch: 1; }
+                    Center {
+                        horizontal-stretch: 1;
+                        narrow: root.width < 1280px;
+                    }
                     Separator { }
                     RightSidebar { }
                 }

@@ -216,8 +216,18 @@ pub fn present(page: Option<&str>) {
             "artist-settings" => c.open_settings(SettingsTab::Artists),
             "playlist" => c.open_playlist(1),
             "favorites" => c.navigate(Page::Favorites),
+            "random-albums" | "random-tracks" | "random-artists" | "random-favorites" => {
+                c.navigate(match page.as_str() {
+                    "random-albums" => Page::Albums,
+                    "random-tracks" => Page::Tracks,
+                    "random-artists" => Page::Artists,
+                    _ => Page::Favorites,
+                });
+                c.toggle_random();
+            }
             "sources" => c.open_settings(SettingsTab::Sources),
             "settings" => c.open_settings(SettingsTab::General),
+            "about" => c.open_settings(SettingsTab::About),
             "appearance" => c.open_settings(SettingsTab::Appearance),
             "some-sections" => [0, 2, 4].into_iter().for_each(|s| c.toggle_section(s)),
             "no-sections" | "empty-queue" => (0..5).for_each(|s| c.toggle_section(s)),

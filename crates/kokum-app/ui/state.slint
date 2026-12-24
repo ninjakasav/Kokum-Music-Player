@@ -73,7 +73,7 @@ export struct ArtistRule {
     note: string,
 }
 
-export enum SettingsTab { general, appearance, artists, sources }
+export enum SettingsTab { general, appearance, artists, sources, about }
 
 // What closing the window does.
 export enum CloseAction { quit, minimize, tray }
@@ -130,8 +130,10 @@ export global App {
     in property <[Item]> list;
     // The list holds albums, artists or genres rather than tracks.
     in property <bool> list-is-groups;
-    // For the Tracks and Favorites pages, which are otherwise sorted by title.
-    in-out property <bool> sort-by-plays;
+    // For the Tracks and Favorites pages, which are otherwise sorted by title. A random order goes first.
+    in-out property <bool> most-played-first;
+    // The page's list is in a random order.
+    in property <bool> random;
     in property <bool> library-empty;
 
     // One artist's page; its tracks or albums are in the list.
@@ -221,6 +223,8 @@ export global App {
     in-out property <bool> split-artists: true;
     in-out property <bool> merge-artists: true;
     in property <[ArtistRule]> artist-rules;
+    // Such as "0.3.0".
+    in property <string> version;
 
     // Sources
     in property <[SourceItem]> sources;
@@ -230,6 +234,8 @@ export global App {
     in property <bool> adding;
 
     callback navigate(Page);
+    callback toggle-random();
+    callback toggle-most-played();
     callback open-playlist(int);
     callback see-all(int);
     callback open-group(int);

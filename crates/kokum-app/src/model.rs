@@ -1,6 +1,7 @@
 //! List models. Rows are built when Slint asks for them, so long lists cost little.
 
 use std::cell::RefCell;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::{Rc, Weak};
 
 use kokum_core::artists::{finder, plain};
@@ -91,6 +92,21 @@ pub enum Rows {
 }
 
 impl Rows {
+    /// A random order, always the same one for a `seed`: what is added or removed later doesn't move the
+    /// other rows. Playlists and stations have an order of their own.
+    pub fn shuffle(&mut self, seed: u64) {
+        fn place(row: impl Hash) -> u64 {
+            let mut hasher = DefaultHasher::new();
+            row.hash(&mut hasher);
+            hasher.finish()
+        }
+        match self {
+            Rows::Tracks(tracks) => tracks.sort_by_cached_key(|t| place((seed, t.id))),
+            Rows::Groups(groups) => groups.sort_by_cached_key(|g| place((seed, &g.name, &g.artist))),
+            Rows::Playlists(_) | Rows::Stations(_) => {}
+        }
+    }
+
     fn len(&self) -> usize {
         match self {
             Rows::Tracks(t) => t.len(),
@@ -319,6 +335,22 @@ mod tests {
             key: String::new(),
             sample: track(1),
         };
+        let names = |rows: &Rows| match rows {
+            Rows::Groups(groups) => groups.iter().map(|g| g.name.clone()).collect::<Vec<_>>(),
+            _ => panic!(),
+        };
+        let shuffled = |letters: &str, seed| {
+            let mut rows = Rows::Groups(letters.chars().map(|c| group(&c.to_string())).collect());
+            rows.shuffle(seed);
+            names(&rows)
+        };
+        let all = shuffled("abcdefghijkl", 7);
+        assert_ne!(all, shuffled("abcdefghijkl", 8));
+        assert!(!all.is_sorted());
+        // One less, and in another order before.
+        let fewer: Vec<_> = all.into_iter().filter(|n| n != "e").collect();
+        assert_eq!(shuffled("lkjihgfdcba", 7), fewer);
+
         let artists =
             ItemModel::new(Rows::Groups(vec![group("Kakkar"), group("K.K."), group("Shaan")]), &artwork);
         let Rows::Groups(found) = artists.search("kk") else { panic!() };
