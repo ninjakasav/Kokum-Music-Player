@@ -16,7 +16,8 @@ pub struct Media(MediaControls);
 impl Media {
     /// `None` when the system has no media controls, such as without a D-Bus session.
     pub fn new() -> Option<Self> {
-        let config = PlatformConfig { dbus_name: "kokum", display_name: "Kokum", hwnd: None };
+        let config =
+            PlatformConfig { dbus_name: crate::identity::app_id(), display_name: "Kokum", hwnd: None };
         let result = MediaControls::new(config).and_then(|mut controls| {
             controls.attach(|event| post(move |c| handle(c, event)))?;
             Ok(controls)

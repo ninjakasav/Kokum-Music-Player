@@ -1,14 +1,24 @@
+use std::sync::Arc;
+
 use keyring::Entry;
 use kokum_core::secrets::SecretStore;
 use kokum_core::{Error, Result};
+
+use crate::identity;
 
 /// The operating system's keychain: Secret Service, macOS Keychain or Windows Credential Manager.
 /// Holds the name that the secrets are filed under.
 pub struct Keychain(&'static str);
 
 /// The app was first called Kokam: secrets saved under that name are moved when they are needed.
-pub fn keychain() -> impl SecretStore {
-    Moving { to: Keychain("kokum"), from: Keychain("kokam") }
+pub fn keychain() -> Arc<dyn SecretStore> {
+    let store = Keychain(identity::app_id());
+    // A Flatpak has its own library but shares the keychain, where both would use the same keys.
+    if identity::sandboxed() {
+        Arc::new(store)
+    } else {
+        Arc::new(Moving { to: store, from: Keychain("kokam") })
+    }
 }
 
 fn failed(e: keyring::Error) -> Error {

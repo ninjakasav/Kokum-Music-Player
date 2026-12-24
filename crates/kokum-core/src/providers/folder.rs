@@ -68,6 +68,15 @@ struct FolderProvider {
     place: Place,
 }
 
+/// In a Flatpak, a folder that is there can still be out of reach.
+fn sandbox_hint() -> &'static str {
+    if cfg!(target_os = "linux") && Path::new("/.flatpak-info").exists() {
+        ". This Flatpak may only see your Music folder and mounted drives; Flatseal can allow more"
+    } else {
+        ""
+    }
+}
+
 impl FolderProvider {
     fn build(settings: &Settings, place: Place) -> Result<Arc<dyn LibraryProvider>> {
         let root = PathBuf::from(settings.get("path").map_or("", String::as_str));
@@ -91,10 +100,12 @@ impl LibraryProvider for FolderProvider {
     fn check(&self) -> Result<()> {
         match std::fs::read_dir(&self.root) {
             Ok(_) => Ok(()),
-            Err(e) if self.place == Place::Network => {
-                Err(Error::Offline(format!("{} ({e}). Is the share mounted?", self.root.display())))
-            }
-            Err(e) => Err(Error::Offline(format!("{} ({e})", self.root.display()))),
+            Err(e) if self.place == Place::Network => Err(Error::Offline(format!(
+                "{} ({e}). Is the share mounted?{}",
+                self.root.display(),
+                sandbox_hint()
+            ))),
+            Err(e) => Err(Error::Offline(format!("{} ({e}){}", self.root.display(), sandbox_hint()))),
         }
     }
 

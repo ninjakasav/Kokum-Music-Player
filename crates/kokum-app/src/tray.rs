@@ -30,8 +30,9 @@ const LIMIT: std::time::Duration = std::time::Duration::from_millis(500);
 pub fn show_running() -> bool {
     let ask = || -> Result<(), dbus::Error> {
         // The name comes from the media controls.
+        let name = format!("org.mpris.MediaPlayer2.{}", crate::identity::app_id());
         dbus::blocking::Connection::new_session()?
-            .with_proxy("org.mpris.MediaPlayer2.kokum", "/org/mpris/MediaPlayer2", LIMIT)
+            .with_proxy(name, "/org/mpris/MediaPlayer2", LIMIT)
             .method_call("org.mpris.MediaPlayer2", "Raise", ())
     };
     match ask() {

@@ -16,7 +16,9 @@ pub enum Anchor {
 impl Anchor {
     pub fn detect() -> Self {
         let set = |name| std::env::var(name).unwrap_or_default();
-        Self::of(cfg!(target_os = "linux"), &set("WAYLAND_DISPLAY"), &set("XDG_CURRENT_DESKTOP"))
+        // A sandbox may not run scripts in the window manager.
+        let desktop = if crate::identity::sandboxed() { String::new() } else { set("XDG_CURRENT_DESKTOP") };
+        Self::of(cfg!(target_os = "linux"), &set("WAYLAND_DISPLAY"), &desktop)
     }
 
     fn of(linux: bool, wayland: &str, desktop: &str) -> Self {

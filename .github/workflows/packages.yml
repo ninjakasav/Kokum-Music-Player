@@ -81,6 +81,94 @@ jobs:
           path: dist/kokum-*.pkg.tar.zst
           if-no-files-found: error
 
+  appimage:
+    name: AppImage
+    runs-on: ubuntu-latest
+    # Even older than above. The script builds its own mpv.
+    container: debian:12
+    timeout-minutes: 60
+    steps:
+      - name: Install git
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install tools and libraries
+        run: packaging/appimage/build.sh tools
+      - name: Build
+        run: |
+          git config --global --add safe.directory '*'
+          packaging/appimage/build.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: appimage
+          path: dist/kokum-*.AppImage
+          if-no-files-found: error
+
+  flatpak:
+    name: Flatpak
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-26.08
+      # flatpak-builder makes its own sandbox inside.
+      options: --privileged
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/flatpak/state
+          key: flatpak-${{ hashFiles('packaging/flatpak/*.yml', 'Cargo.lock') }}
+          restore-keys: flatpak-
+      - name: Build
+        run: |
+          # The container has no id for its message bus, and can't mount rofiles-fuse.
+          dbus-uuidgen > /etc/machine-id
+          scripts/flatpak.sh --disable-rofiles-fuse
+      - name: Install it and show the demo on a virtual screen
+        run: |
+          flatpak install --user --noninteractive ./dist/kokum-*.flatpak
+          id=io.github.ninjakasav.Kokum
+          flatpak run $id --help
+          mkdir -p ~/.var/app/$id/cache
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 60 xvfb-run -a -s '-screen 0 1600x1000x24' \
+            dbus-run-session flatpak run $id --screenshot "$HOME/.var/app/$id/cache/demo.png"
+          test -s ~/.var/app/$id/cache/demo.png
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flatpak
+          path: dist/kokum-*.flatpak
+          if-no-files-found: error
+
+  try-appimage:
+    name: Try the AppImage on ${{ matrix.system }}
+    needs: appimage
+    runs-on: ubuntu-latest
+    container: ${{ matrix.system }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # What every desktop has: the fonts' library, X11's and OpenGL.
+          - system: debian:12
+            install: apt-get update && apt-get install -y libegl1 libfontconfig1 libgl1-mesa-dri libx11-xcb1 libxcursor1 libxi6 libxkbcommon-x11-0 xauth xvfb
+          - system: ubuntu:24.04
+            install: apt-get update && apt-get install -y libegl1 libfontconfig1 libgl1-mesa-dri libx11-xcb1 libxcursor1 libxi6 libxkbcommon-x11-0 xauth xvfb
+          - system: fedora:latest
+            install: dnf install -y fontconfig libX11-xcb libXcursor libXi libxkbcommon-x11 mesa-dri-drivers mesa-libEGL xorg-x11-server-Xvfb
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: appimage
+      - run: ${{ matrix.install }}
+      # Containers can't mount it.
+      - name: Show the demo on a virtual screen
+        run: |
+          chmod +x kokum-*.AppImage
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          ./kokum-*.AppImage --help
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 60 xvfb-run -a -s '-screen 0 1600x1000x24' ./kokum-*.AppImage --screenshot demo.png
+          test -s demo.png
+
   try:
     name: Try on ${{ matrix.system }}
     needs: linux

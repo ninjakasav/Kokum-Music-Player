@@ -5,6 +5,7 @@ mod art;
 mod autoplay;
 mod controller;
 mod demo;
+mod identity;
 #[cfg_attr(windows, path = "media_none.rs")]
 mod media;
 mod model;
@@ -85,12 +86,12 @@ fn main() -> anyhow::Result<()> {
         std::fs::create_dir_all(dirs.data_dir())?;
         covers = Some(dirs.cache_dir().join("covers"));
         let db = Db::open(&dirs.data_dir().join("library.db"))?;
-        Library::new(db, registry, Arc::new(secrets::keychain()))
+        Library::new(db, registry, secrets::keychain())
     };
 
     let ui = MainWindow::new()?;
     // The desktop finds the icon through the menu entry of this name.
-    slint::set_xdg_app_id("kokum")?;
+    slint::set_xdg_app_id(identity::app_id())?;
     controller::start(&ui, Arc::new(library), covers, args.demo)?;
     if args.demo {
         demo::present(args.page.as_deref());

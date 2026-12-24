@@ -1,0 +1,104 @@
+# Built by scripts/flatpak.sh, which also makes cargo-sources.json from Cargo.lock.
+id: io.github.ninjakasav.Kokum
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: kokum
+
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --socket=pulseaudio
+  # Music servers and internet radio.
+  - --share=network
+  # Local and network folders. Kokum never changes music files.
+  - --filesystem=xdg-music:ro
+  - --filesystem=/media:ro
+  - --filesystem=/run/media:ro
+  - --filesystem=/mnt:ro
+  # The passwords of the servers.
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.kde.StatusNotifierWatcher
+
+cleanup:
+  - /include
+  - /lib/pkgconfig
+  - /share/man
+  - '*.a'
+  - '*.la'
+
+modules:
+  # mpv doesn't build without these two, though Kokum shows neither subtitles nor video.
+  - name: libass
+    config-opts:
+      - --disable-static
+      - --enable-shared
+      - --disable-libunibreak
+      - --disable-asm
+    sources:
+      - type: archive
+        url: https://github.com/libass/libass/releases/download/0.17.5/libass-0.17.5.tar.xz
+        sha256: 2dca25c0e0c837ddf00b52011b3f82cac1e4ddd3ad018227806b0c2288864acc
+
+  - name: libplacebo
+    buildsystem: meson
+    config-opts:
+      - --buildtype=release
+      - -Dauto_features=disabled
+      - -Ddemos=false
+    sources:
+      - type: git
+        url: https://github.com/haasn/libplacebo.git
+        tag: v7.387.0
+        commit: 275f7dea27924cdd34ab2e6c20e448b6bc4fab65
+
+  - name: mpv
+    buildsystem: meson
+    config-opts:
+      - --buildtype=release
+      - -Dauto_features=disabled
+      # Plays the sounds of the demo.
+      - -Dlibavdevice=enabled
+      - -Dcplayer=false
+      - -Dlibmpv=true
+      - -Dbuild-date=false
+      - -Dgl=disabled
+      - -Diconv=enabled
+      - -Dzlib=enabled
+      - -Dpulse=enabled
+    sources:
+      - type: git
+        url: https://github.com/mpv-player/mpv.git
+        tag: v0.42.0
+        commit: b0841e8c4d156b8403dc1876c4cbd9011eb583f3
+
+  - name: kokum
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      env:
+        CARGO_HOME: /run/build/kokum/cargo
+        CARGO_TARGET_DIR: /run/build/kokum/build
+        # Where the linker finds libmpv.
+        LIBRARY_PATH: /app/lib
+    build-commands:
+      - cargo build --release --locked --offline --package kokum-app
+      - install -Dm755 build/release/kokum -t /app/bin
+      - sed -i "s/^\(Icon\|StartupWMClass\)=.*/\1=$FLATPAK_ID/" packaging/kokum.desktop
+      - install -Dm644 packaging/kokum.desktop /app/share/applications/$FLATPAK_ID.desktop
+      - install -Dm644 packaging/kokum.svg /app/share/icons/hicolor/scalable/apps/$FLATPAK_ID.svg
+      - install -Dm644 packaging/flatpak/$FLATPAK_ID.metainfo.xml -t /app/share/metainfo
+      - install -Dm644 LICENSE THIRD-PARTY-LICENSES.txt -t /app/share/licenses/$FLATPAK_ID
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - .git
+          - .flatpak-builder
+          - dist
+          - target
+      - cargo-sources.json

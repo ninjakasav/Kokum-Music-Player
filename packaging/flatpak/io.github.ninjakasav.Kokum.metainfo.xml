@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.ninjakasav.Kokum</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <name>Kokum</name>
+  <summary>Play your own music, from folders and servers</summary>
+  <developer id="io.github.ninjakasav">
+    <name>ninjakasav</name>
+  </developer>
+  <description>
+    <p>Kokum is a light, fast music player for your own music. It shows local folders, network folders, and Navidrome, Subsonic and Jellyfin servers as one library.</p>
+    <ul>
+      <li>Gapless playback, queue, shuffle, repeat and media keys</li>
+      <li>Autoplay, which goes on with tracks that match the one you picked</li>
+      <li>Playlists that mix your sources and sync with your servers</li>
+      <li>Internet radio</li>
+      <li>Favorites that go both ways between Kokum and your server</li>
+      <li>Artists listed one by one, with different spellings of a name merged</li>
+      <li>A mini player, a visualizer, and list and grid views</li>
+    </ul>
+    <p>Kokum can read your Music folder and mounted drives. To use another folder, allow it in the app's permissions first.</p>
+  </description>
+  <launchable type="desktop-id">io.github.ninjakasav.Kokum.desktop</launchable>
+  <url type="homepage">https://github.com/ninjakasav/Kokum-Music-Player</url>
+  <url type="bugtracker">https://github.com/ninjakasav/Kokum-Music-Player/issues</url>
+  <url type="vcs-browser">https://github.com/ninjakasav/Kokum-Music-Player</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Home, with the queue and the player</caption>
+      <image>https://raw.githubusercontent.com/ninjakasav/Kokum-Music-Player/main/docs/screenshot.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Albums as a grid</caption>
+      <image>https://raw.githubusercontent.com/ninjakasav/Kokum-Music-Player/main/docs/albums.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The mini player</caption>
+      <image>https://raw.githubusercontent.com/ninjakasav/Kokum-Music-Player/main/docs/mini.png</image>
+    </screenshot>
+  </screenshots>
+  <branding>
+    <color type="primary" scheme_preference="light">#f3b6dc</color>
+    <color type="primary" scheme_preference="dark">#4a2340</color>
+  </branding>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.3.1" date="2026-12-24">
+      <url type="details">https://github.com/ninjakasav/Kokum-Music-Player/releases/tag/v0.3.1</url>
+    </release>
+    <release version="0.3.0" date="2026-12-24">
+      <url type="details">https://github.com/ninjakasav/Kokum-Music-Player/releases/tag/v0.3.0</url>
+    </release>
+    <release version="0.2.0" date="2026-12-23">
+      <url type="details">https://github.com/ninjakasav/Kokum-Music-Player/releases/tag/v0.2.0</url>
+    </release>
+    <release version="0.1.2" date="2026-12-23">
+      <url type="details">https://github.com/ninjakasav/Kokum-Music-Player/releases/tag/v0.1.2</url>
+    </release>
+    <release version="0.1.1" date="2026-12-23">
+      <url type="details">https://github.com/ninjakasav/Kokum-Music-Player/releases/tag/v0.1.1</url>
+    </release>
+    <release version="0.1.0" date="2026-12-23">
+      <url type="details">https://github.com/ninjakasav/Kokum-Music-Player/releases/tag/v0.1.0</url>
+    </release>
+  </releases>
+</component>

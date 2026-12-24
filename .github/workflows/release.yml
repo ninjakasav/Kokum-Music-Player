@@ -18,6 +18,8 @@ jobs:
       - run: |
           version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
           [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "::error::Cargo.toml says $version"; exit 1; }
+          grep -q "<release version=\"$version\"" packaging/flatpak/*.metainfo.xml ||
+            { echo "::error::The Flatpak's metainfo.xml doesn't list $version"; exit 1; }
 
   packages:
     needs: version
@@ -33,7 +35,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: files
-          pattern: '{linux,arch}'
+          pattern: '{linux,arch,appimage,flatpak}'
           merge-multiple: true
       - run: |
           cd files

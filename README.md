@@ -82,11 +82,13 @@ They are for 64-bit Intel and AMD computers. Pick the one for your system:
 | Debian, Ubuntu and relatives | `.deb` | Debian 13, Ubuntu 26.04 |
 | Fedora, openSUSE | `.rpm` | The current Fedora, openSUSE Tumbleweed |
 | Arch Linux | `.pkg.tar.zst` | Arch Linux |
+| Older systems, or without installing | `.AppImage` | Debian 12, Ubuntu 24.04, the current Fedora |
+| Any system with Flatpak | `.flatpak` | Arch Linux |
 | Anything else | `.tar.gz` | |
 
 > [!NOTE]
-> All but the Arch package need glibc 2.39 and **mpv 0.38**, or newer. Debian 12 and Ubuntu 24.04
-> are too old for them.
+> The `.deb`, `.rpm` and `.tar.gz` need glibc 2.39 and **mpv 0.38**, or newer. Debian 12 and Ubuntu
+> 24.04 are too old for them: use the AppImage or the Flatpak there, which bring their own mpv.
 
 ### Debian and Ubuntu
 
@@ -119,6 +121,36 @@ sudo pacman -U kokum-0.3.1-1-x86_64.pkg.tar.zst
 ```
 
 To remove it: `sudo pacman -R kokum`
+
+### AppImage
+
+One file that runs without being installed, on systems with glibc 2.36 or newer:
+
+```sh
+chmod +x kokum-0.3.1-x86_64.AppImage
+./kokum-0.3.1-x86_64.AppImage
+```
+
+It uses the same library and settings as the packages above. It adds no menu entry; tools such as
+Gear Lever can do that. To remove it, delete the file.
+
+### Flatpak
+
+```sh
+flatpak install --user ./kokum-0.3.1-x86_64.flatpak
+flatpak run io.github.ninjakasav.Kokum
+```
+
+Flatpak downloads the runtime from [Flathub](https://flathub.org) if you don't have it. Kokum itself isn't
+on Flathub, so install new versions the same way.
+
+The Flatpak runs in a sandbox, so some things are different:
+
+- It has its own library and settings, in `~/.var/app/io.github.ninjakasav.Kokum`.
+- It can only read your Music folder and drives under `/media`, `/run/media` and `/mnt`. To allow
+  another folder: `flatpak override --user --filesystem=/your/folder:ro io.github.ninjakasav.Kokum`
+
+To remove it: `flatpak uninstall --user io.github.ninjakasav.Kokum`
 
 ### Other distributions
 
@@ -158,6 +190,9 @@ scripts/build.sh
 
 The results are in `dist/`: the archive with its installer, and the packages that your system has the
 tools for (`makepkg`, `dpkg-dev` or `rpmbuild`). Install them as above.
+
+Two more scripts download all they need and build in a container or sandbox: `scripts/appimage.sh` (needs
+podman) and `scripts/flatpak.sh` (needs flatpak and flatpak-builder).
 
 ## First steps
 
@@ -284,7 +319,8 @@ GitHub checks every push, and builds all packages when something about packaging
 
 ### Making a release
 
-1. Raise `version` in `Cargo.toml`, and in the file names in this README. Run `cargo update --workspace`.
+1. Raise `version` in `Cargo.toml`, and in the file names in this README. Run `cargo update --workspace`,
+   and add the version to the Flatpak's `metainfo.xml` in `packaging/flatpak`.
 2. Commit, then push a tag with the same version: `git tag -a v0.4.0 -m "Kokum 0.4.0"` and
    `git push origin main v0.4.0`.
 3. GitHub builds the packages and makes a **draft** release. Write its notes and publish it.
