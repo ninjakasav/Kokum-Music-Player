@@ -112,14 +112,22 @@ component AppearanceTab inherits VerticalLayout {
     spacing: 28px;
     Setting {
         title: "Accent color";
-        note: "For buttons, links and whatever is selected or playing.";
+        note: "For buttons, links and whatever is selected or playing. Automatic takes the color of the album art that stands out most from the window.";
         HorizontalLayout {
             alignment: start;
             spacing: 8px;
+            VerticalLayout {
+                alignment: center;
+                PillButton {
+                    text: "Automatic";
+                    active: App.accent-auto;
+                    clicked => { App.set-auto-accent(); }
+                }
+            }
             for preset in App.accents: Swatch {
                 shade: preset.shade;
                 name: preset.name;
-                chosen: preset.code == App.accent-code;
+                chosen: !App.accent-auto && preset.code == App.accent-code;
                 clicked => { App.set-accent(preset.code); }
             }
         }

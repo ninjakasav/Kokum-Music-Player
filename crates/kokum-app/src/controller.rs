@@ -55,7 +55,11 @@ const GROUPS_VIEW: &str = "groups-view";
 const CLOSE_ACTION: &str = "close-action";
 const START_ACTION: &str = "start-action";
 const SHOW_TRAY: &str = "show-tray";
-const ACCENT: &str = "accent";
+/// "auto" or a color.
+const ACCENT: &str = "accent-color";
+const AUTO: &str = "auto";
+/// Only a color, before there was "auto".
+const OLD_ACCENT: &str = "accent";
 const HIDDEN_SECTIONS: &str = "hidden-sections";
 /// The sections of Home, and what the preferences call them.
 const SECTIONS: [(&str, &str); 5] = [
@@ -161,6 +165,9 @@ pub struct Controller {
     queue: RefCell<Vec<LibraryTrack>>,
     autoplay: RefCell<Autoplay>,
     listening: RefCell<Listening>,
+    /// The accent color comes from the cover.
+    auto_accent: Cell<bool>,
+    cover_accent: Cell<Option<accent::Rgb>>,
     form: RefCell<Settings>,
     syncing: RefCell<HashSet<i64>>,
     /// Sources whose playlists are being synced, once per request.
@@ -254,6 +261,8 @@ pub fn start(
         list_query: RefCell::default(),
         orders: RefCell::default(),
         listening: RefCell::default(),
+        auto_accent: Cell::default(),
+        cover_accent: Cell::default(),
         form: RefCell::default(),
         syncing: RefCell::default(),
         playlist_syncs: RefCell::default(),
@@ -384,6 +393,7 @@ impl Controller {
         on!(on_open_settings, |c, tab| c.open_settings(tab));
         on!(on_save_window_options, |c| c.save_window_options());
         on!(on_set_accent, |c, code| c.set_accent(&code));
+        on!(on_set_auto_accent, |c| c.set_auto_accent());
         on!(on_set_field, |c, key, value| c.form.borrow_mut().insert(key.into(), value.into()));
         on!(on_clear_source_form, |c| c.clear_form());
         on!(on_add_source, |c, kind, name| c.add_source(kind.into(), name.into()));
@@ -1653,9 +1663,15 @@ impl Controller {
             app.set_accents(ModelRc::new(VecModel::from_iter(presets)));
         });
         self.show_sections(hidden_sections(&self.saved(HIDDEN_SECTIONS).unwrap_or_default()));
-        let saved = self.saved(ACCENT).and_then(|code| accent::parse(&code));
-        if let Some(color) = saved.or(accent::parse(accent::PRESETS[0].1)) {
-            self.show_accent(color);
+        // Violet was what everyone had, so only another color was somebody's choice.
+        let old = || self.saved(OLD_ACCENT).filter(|code| code != accent::PRESETS[0].1);
+        match self.saved(ACCENT).or_else(old).and_then(|code| accent::parse(&code)) {
+            Some(color) => self.show_accent(color),
+            None => {
+                self.auto_accent.set(true);
+                self.with_app(|app| app.set_accent_auto(true));
+                self.follow_cover();
+            }
         }
     }
 
@@ -1702,10 +1718,28 @@ impl Controller {
     fn set_accent(&self, code: &str) {
         match accent::parse(code) {
             Some(color) => {
+                self.auto_accent.set(false);
+                self.with_app(|app| app.set_accent_auto(false));
                 self.show_accent(color);
                 self.save(vec![(ACCENT, accent::code(color))]);
             }
             None => self.with_app(|app| app.set_accent_error("A color looks like #7c6cff".into())),
+        }
+    }
+
+    pub fn set_auto_accent(&self) {
+        self.auto_accent.set(true);
+        self.with_app(|app| app.set_accent_auto(true));
+        self.follow_cover();
+        self.save(vec![(ACCENT, AUTO.into())]);
+    }
+
+    /// Without a cover, or one without colors, it is the design's color.
+    fn follow_cover(&self) {
+        if self.auto_accent.get()
+            && let Some(color) = self.cover_accent.get().or_else(|| accent::parse(accent::PRESETS[0].1))
+        {
+            self.show_accent(color);
         }
     }
 
@@ -1987,6 +2021,8 @@ impl Controller {
 
     fn clear_player(&self) {
         *self.listening.borrow_mut() = Listening::default();
+        self.cover_accent.set(None);
+        self.follow_cover();
         self.with_app(|app| {
             app.set_has_track(false);
             app.set_live(false);
@@ -2072,6 +2108,8 @@ impl Controller {
         if self.listening.borrow().track.as_ref().map(|t| t.id) != Some(id) {
             return;
         }
+        self.cover_accent.set(cover.as_ref().and_then(|c| c.accent));
+        self.follow_cover();
         self.with_app(|app| {
             app.set_has_backdrop(cover.is_some());
             let now = app.get_now();

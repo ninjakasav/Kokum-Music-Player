@@ -223,6 +223,8 @@ export global App {
     in-out property <bool> show-tray: true;
     in property <bool> tray-available: true;
     in property <[Accent]> accents;
+    // The color comes from the cover.
+    in property <bool> accent-auto: true;
     // Such as "#7c6cff".
     in property <string> accent-code;
     in-out property <string> accent-text;
@@ -295,6 +297,7 @@ export global App {
     callback open-settings(SettingsTab);
     callback save-window-options();
     callback set-accent(code: string);
+    callback set-auto-accent();
     callback toggle-section(int);
     callback save-artist-options();
     callback remove-artist-rule(name: string);

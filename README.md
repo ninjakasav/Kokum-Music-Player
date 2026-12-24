@@ -59,7 +59,8 @@ Kokum is a native program written in Rust, with [Slint](https://slint.dev) for t
 - Tracks, albums, artists and genres as a list, a compact list or a grid
 - Tracks, albums, artists and favorites sorted your way, or shuffled for when you can't decide
 - Playlists and stations with your own artwork, from a right click
-- Home sections you can expand or hide, any accent color, and a tray icon
+- An accent color that follows the album art, or any color you like
+- Home sections you can expand or hide, and a tray icon
 
 ![Albums as a grid](docs/albums.png)
 

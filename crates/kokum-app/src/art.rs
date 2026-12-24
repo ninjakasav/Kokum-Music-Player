@@ -13,6 +13,8 @@ use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, RgbaImage};
 use kokum_core::{Error, Library, LibraryTrack};
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 
+use crate::accent;
+
 pub type Pixels = SharedPixelBuffer<Rgba8Pixel>;
 
 /// Lists and cards.
@@ -390,6 +392,8 @@ pub struct Cover {
     pub backdrop: Pixels,
     /// The visualizer's, from top to bottom.
     pub colors: [[u8; 3]; 2],
+    /// The one that stands out from the window, if the cover has colors.
+    pub accent: Option<[u8; 3]>,
 }
 
 pub fn cover(library: &Library, disk: &Disk, track: &LibraryTrack) -> Option<Cover> {
@@ -397,8 +401,10 @@ pub fn cover(library: &Library, disk: &Disk, track: &LibraryTrack) -> Option<Cov
     // Blurring a tiny copy and scaling it up looks the same as a large blur, at almost no cost.
     let tiny = imageops::resize(&cover, 24, 24, FilterType::Triangle);
     let soft = imageops::blur(&tiny, 2.5);
+    // Less tiny, so that small details keep their color.
+    let accent = accent::of_cover(&imageops::resize(&cover, 64, 64, FilterType::Triangle), &soft);
     let backdrop = DynamicImage::ImageRgba8(soft).resize_exact(256, 256, FilterType::CatmullRom).into_rgba8();
-    Some(Cover { image: pixels(&cover), backdrop: pixels(&backdrop), colors: colors(&tiny) })
+    Some(Cover { image: pixels(&cover), backdrop: pixels(&backdrop), colors: colors(&tiny), accent })
 }
 
 /// The cover's most vivid color, and another vivid one that differs from it.
