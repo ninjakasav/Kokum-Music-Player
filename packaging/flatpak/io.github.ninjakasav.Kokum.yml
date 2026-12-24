@@ -23,6 +23,8 @@ finish-args:
   # The passwords of the servers.
   - --talk-name=org.freedesktop.secrets
   - --talk-name=org.kde.StatusNotifierWatcher
+  # Whether Plasma is logging out.
+  - --talk-name=org.kde.ksmserver
 
 cleanup:
   - /include

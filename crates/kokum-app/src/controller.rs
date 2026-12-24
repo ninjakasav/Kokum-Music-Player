@@ -36,7 +36,7 @@ use crate::{
     Page, ProviderItem, RepeatMode, Section, SectionChoice, SettingsTab, SourceItem, StartAction, Theme,
     TrackAction, Tray, ViewMode, VisualizerMode,
 };
-use crate::{accent, tray};
+use crate::{accent, session, tray};
 
 /// Tracks a Home section queues when one of them is played; four are shown.
 const SECTION: u32 = 50;
@@ -387,10 +387,10 @@ impl Controller {
         on!(on_minimize, |c| c.minimize());
         on!(on_close, |c| c.close());
         let weak = Rc::downgrade(self);
-        // From the taskbar or the keyboard.
+        // From the taskbar or the keyboard, or because the session ends.
         ui.window().on_close_requested(move || {
             if let Some(c) = weak.upgrade() {
-                c.close();
+                if session::is_ending() { drop(slint::quit_event_loop()) } else { c.close() }
             }
             CloseRequestResponse::KeepWindowShown
         });

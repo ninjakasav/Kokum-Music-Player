@@ -73,7 +73,7 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 | U8 | Every Home section, the queue included, expands to fill the page. | done |
 | U9 | Collapsible sidebar lists: playlists, radio stations and recent albums. Remembered. | done |
 | U10 | Accent color: presets or any hex value. Text and icons in it are lightened or darkened as needed to stay readable. | done |
-| U11 | Closing the window quits, minimizes, or keeps Kokum in the tray; it starts in a window, minimized, or in the tray. Without a tray it minimizes instead. | done, tried on KDE |
+| U11 | Closing the window quits, minimizes, or keeps Kokum in the tray; it starts in a window, minimized, or in the tray. Without a tray it minimizes instead. When the session ends it always quits, so it never holds up a logout. | done, tried on KDE |
 | U12 | Tray icon: a click shows or hides the window; the menu has the song, play/pause, next, previous, settings and quit. | done, tried on KDE; GNOME needs an extension; not tried on Windows and macOS |
 | U13 | Starting Kokum again shows the running one. | done on Linux; not on Windows |
 | U14 | An artist's page has the tracks that credit the artist, and the albums they are credited or appear on. | done |

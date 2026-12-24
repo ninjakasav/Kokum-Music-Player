@@ -12,6 +12,7 @@ mod model;
 mod place;
 mod pointer;
 mod secrets;
+mod session;
 mod tray;
 mod visual;
 
@@ -107,8 +108,12 @@ fn main() -> anyhow::Result<()> {
         });
     }
     controller::open_window()?;
+    if let Err(e) = session::quit_on_signals() {
+        log::warn!("signals end Kokum at once: {e}");
+    }
     // Not until the last window closes: it may only be hidden in the tray.
     let result = slint::run_event_loop_until_quit();
+    session::exit_soon();
     controller::stop();
     Ok(result?)
 }

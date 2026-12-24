@@ -2906,6 +2906,7 @@ dependencies = [
  "keyring",
  "kokum-core",
  "kokum-player",
+ "libc",
  "log",
  "md5",
  "rfd",
