@@ -46,6 +46,17 @@ pub struct Engine {
     on_event: Box<dyn FnMut(Event) + Send>,
 }
 
+impl Drop for Engine {
+    fn drop(&mut self) {
+        // libmpv2 frees the callback before it closes mpv, which may still call it until then.
+        // SAFETY: the handle is valid for as long as `mpv`. mpv never calls the old callback once this
+        // has returned.
+        unsafe {
+            libmpv2_sys::mpv_set_wakeup_callback(self.mpv.ctx.as_ptr(), None, std::ptr::null_mut());
+        }
+    }
+}
+
 impl Engine {
     pub fn new(
         options: &Options,

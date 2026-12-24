@@ -334,3 +334,24 @@ fn radio_stations_announce_songs_and_never_turn_into_another() {
     assert!(seen.iter().any(|e| matches!(e, Event::Failed { track, .. } if track.id == -3)));
     assert!(!started(&seen).contains(&-4));
 }
+
+/// mpv must not call back into a player that is gone. That crashed now and then.
+#[test]
+fn closes_while_mpv_is_busy() {
+    let sound = LibraryTrack {
+        remote_id: "av://lavfi:anoisesrc=d=0.05".into(),
+        ..Station { id: 1, name: String::new(), url: String::new(), picture: None }.track()
+    };
+    std::thread::scope(|scope| {
+        for thread in 0..12 {
+            let sound = &sound;
+            scope.spawn(move || {
+                for i in 0..60 {
+                    let (player, _events) = player();
+                    player.play(vec![sound.clone()], 0);
+                    std::thread::sleep(Duration::from_micros((i * 1370 + thread * 991) % 90_000));
+                }
+            });
+        }
+    });
+}
