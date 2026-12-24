@@ -2911,6 +2911,8 @@ dependencies = [
  "md5",
  "rand 0.9.5",
  "rfd",
+ "serde",
+ "serde_json",
  "slint",
  "slint-build",
  "souvlaki",

@@ -23,6 +23,8 @@ log.workspace = true
 md5.workspace = true
 rand.workspace = true
 rfd.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 slint.workspace = true
 
 [target.'cfg(not(windows))'.dependencies]

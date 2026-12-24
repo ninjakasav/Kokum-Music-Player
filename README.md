@@ -43,6 +43,7 @@ Kokum is a native program written in Rust, with [Slint](https://slint.dev) for t
 - FLAC, ALAC, MP3, AAC, Opus, Vorbis, WAV and more, without gaps between tracks
 - **Autoplay**: play any track, and similar ones from all your sources follow
 - Queue, shuffle, repeat, 10-second jumps, media keys and your desktop's media controls
+- Picks up where you left off: the queue, the track and the volume survive a restart
 - Internet radio: add a station by its address (a stream, HLS, or an M3U or PLS file) and see the song
   it announces
 

@@ -1177,5 +1177,11 @@ fn tracks_are_sorted_both_ways() {
     // Only some of them.
     let mut found = db.tracks(&TrackQuery::Search("zed".into()), None).unwrap();
     db.sort_tracks(&mut found, TrackSort::Album, false).unwrap();
-    assert_eq!(found.into_iter().map(|t| t.title).collect::<String>(), "Ba");
+    assert_eq!(found.iter().map(|t| t.title.as_str()).collect::<String>(), "Ba");
+
+    // A saved queue finds its tracks and stations again.
+    let station = db.add_station("FM", "https://fm.example/live").unwrap();
+    let again = db.tracks_by_id(&[found[1].id, -station, 999, found[0].id, -999, found[1].id]).unwrap();
+    let again: Vec<_> = again.iter().map(|t| t.as_ref().map(|t| t.title.as_str())).collect();
+    assert_eq!(again, [Some("a"), Some("FM"), None, Some("B"), None, Some("a")]);
 }

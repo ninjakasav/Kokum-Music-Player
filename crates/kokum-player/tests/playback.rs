@@ -9,7 +9,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use kokum_core::{LibraryTrack, Station, StreamSource};
-use kokum_player::{Event, Options, Player, Repeat};
+use kokum_player::{Event, Options, Player, Repeat, Snapshot};
 
 fn track(dir: &Path, id: i64, ms: u64) -> LibraryTrack {
     let path = dir.join(format!("{id}.wav"));
@@ -354,4 +354,41 @@ fn closes_while_mpv_is_busy() {
             });
         }
     });
+}
+
+#[test]
+fn a_restored_queue_waits_and_goes_on_where_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let tracks: Vec<_> = (1..=3).map(|id| track(dir.path(), id, 6000)).collect();
+    let some = |tracks: &[LibraryTrack]| tracks.iter().cloned().map(Some).collect::<Vec<_>>();
+    let (player, events) = player();
+    let snapshot = Snapshot { tracks: vec![1, 2, 3], order: vec![2, 0, 1], position: 1, shuffle: true };
+    player.restore(snapshot.clone(), some(&tracks), 3000);
+    let seen = until(&events, |e| matches!(e, Event::Restored { .. }));
+    assert_eq!(seen[1..], [Event::Changed(snapshot), Event::Restored { track: tracks[0].clone(), ms: 3000 }]);
+    let Event::Queue { upcoming } = &seen[0] else { panic!("{seen:?}") };
+    assert_eq!(upcoming.iter().map(|t| t.id).collect::<Vec<_>>(), [1, 2]);
+    // Nothing plays.
+    assert!(events.recv_timeout(Duration::from_millis(400)).is_err());
+
+    // It can be moved before it plays; clicking twice doesn't lose the place.
+    player.seek_by(1000);
+    until(&events, |e| *e == Event::Position { ms: 4000, duration_ms: 6000 });
+    player.toggle();
+    player.set_paused(false);
+    let seen = until(&events, |e| matches!(e, Event::Position { ms, .. } if *ms > 4000));
+    assert_eq!(started(&seen).last(), Some(&1));
+    for event in &seen {
+        if let Event::Position { ms, .. } = event {
+            assert!(*ms >= 4000, "{seen:?}");
+        }
+    }
+    // The next one begins at its start, and the one before is still there.
+    player.next();
+    let seen = until(&events, |e| matches!(e, Event::Position { ms, .. } if (1..3000).contains(ms)));
+    assert_eq!(started(&seen), [2]);
+    player.jump(0);
+    until(&events, |e| matches!(e, Event::Started(t) if t.id == 2));
+    player.previous();
+    until(&events, |e| matches!(e, Event::Started(t) if t.id == 1));
 }

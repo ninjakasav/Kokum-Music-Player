@@ -35,6 +35,8 @@ pub struct Engine {
     loaded: bool,
     /// Where to go once it is.
     pending_seek: Option<u64>,
+    /// The current track was restored, and goes on from here once it is played.
+    resume: Option<u64>,
     paused: bool,
     /// The last one reported.
     stream_title: String,
@@ -101,6 +103,7 @@ impl Engine {
             started: false,
             loaded: false,
             pending_seek: None,
+            resume: None,
             paused: false,
             stream_title: String::new(),
             meter: None,
@@ -147,6 +150,14 @@ impl Engine {
                 self.queue.set(tracks, index);
                 self.failures = 0;
                 if self.queue.len() == 0 { self.stop() } else { self.start(self.queue.position()) }
+            }
+            Command::Restore { snapshot, tracks, ms } => {
+                let same = self.queue.restore(snapshot, tracks);
+                let Some(track) = self.queue.current().cloned() else { return };
+                let ms = if same && !track.is_radio() { ms } else { 0 };
+                self.resume = Some(ms);
+                self.report_queue();
+                (self.on_event)(Event::Restored { track, ms });
             }
             Command::Add { tracks, next } => {
                 self.queue.add(tracks, next);
@@ -228,7 +239,13 @@ impl Engine {
     fn restart(&mut self) {
         if self.queue.len() > 0 {
             self.failures = 0;
-            self.start(self.queue.position());
+            let position = self.queue.position();
+            // Perhaps asked for twice, before it has begun.
+            let resume = self.resume.or(self.pending_seek);
+            self.start(position);
+            if self.entry.is_some() && self.queue.position() == position {
+                self.pending_seek = resume;
+            }
         }
     }
 
@@ -240,6 +257,7 @@ impl Engine {
         self.entry = None;
         self.preloaded = None;
         self.pending_seek = None;
+        self.resume = None;
         while let Some(track) = self.queue.current().cloned() {
             let result = (self.resolve)(&track).and_then(|source| {
                 self.load(&source, "replace", track.is_radio()).map_err(|e| e.to_string())
@@ -318,6 +336,7 @@ impl Engine {
         self.started = false;
         self.entry = None;
         self.preloaded = None;
+        self.resume = None;
         self.try_mpv("stop", self.mpv.command("stop", &[]));
         (self.on_event)(Event::Stopped);
     }
@@ -329,6 +348,12 @@ impl Engine {
     }
 
     fn seek(&mut self, ms: u64) {
+        if self.resume.is_some() && !self.live() {
+            let duration_ms = self.duration_ms();
+            self.resume = Some(ms.min(duration_ms));
+            (self.on_event)(Event::Position { ms: ms.min(duration_ms), duration_ms });
+            return;
+        }
         if self.entry.is_some() && !self.live() {
             if !self.loaded {
                 self.pending_seek = Some(ms);
@@ -389,7 +414,7 @@ impl Engine {
         if let Some(track) = self.queue.current().cloned() {
             let duration_ms = track.duration_ms;
             (self.on_event)(Event::Started(track));
-            (self.on_event)(Event::Position { ms: 0, duration_ms });
+            (self.on_event)(Event::Position { ms: self.pending_seek.unwrap_or(0), duration_ms });
         }
         self.report_queue();
         self.preload();
@@ -431,6 +456,7 @@ impl Engine {
     fn report_queue(&mut self) {
         let upcoming = self.queue.upcoming(UPCOMING);
         (self.on_event)(Event::Queue { upcoming });
+        (self.on_event)(Event::Changed(self.queue.snapshot()));
     }
 
     fn report_position(&mut self) {
@@ -460,6 +486,9 @@ impl Engine {
     }
 
     fn position_ms(&self) -> u64 {
+        if let Some(ms) = self.resume {
+            return ms;
+        }
         (self.mpv.get_property::<f64>("time-pos").unwrap_or(0.0).max(0.0) * 1000.0) as u64
     }
 

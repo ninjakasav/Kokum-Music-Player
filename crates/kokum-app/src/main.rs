@@ -12,6 +12,7 @@ mod model;
 mod order;
 mod place;
 mod pointer;
+mod saved;
 mod secrets;
 mod session;
 mod tray;

@@ -1,6 +1,8 @@
 use kokum_core::LibraryTrack;
 use rand::seq::SliceRandom;
 
+use crate::Snapshot;
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Repeat {
     #[default]
@@ -34,6 +36,32 @@ impl Queue {
         if self.shuffle {
             self.set_shuffle(true);
         }
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            tracks: self.tracks.iter().map(|t| t.id).collect(),
+            order: self.order.clone(),
+            position: self.position,
+            shuffle: self.shuffle,
+        }
+    }
+
+    /// Returns whether the current track is still the same one.
+    pub fn restore(&mut self, snapshot: Snapshot, tracks: Vec<Option<LibraryTrack>>) -> bool {
+        self.shuffle = snapshot.shuffle;
+        let gone: Vec<_> = tracks.iter().map(Option::is_none).collect();
+        self.tracks = tracks.into_iter().map(Option::unwrap_or_default).collect();
+        let mut places = snapshot.order.clone();
+        places.sort_unstable();
+        let valid = places.into_iter().eq(0..self.tracks.len());
+        self.order = if valid { snapshot.order } else { (0..self.tracks.len()).collect() };
+        self.position = snapshot.position.min(self.tracks.len().saturating_sub(1));
+        let current_gone = self.remove(&gone);
+        if self.position >= self.len() {
+            self.position = 0;
+        }
+        valid && !current_gone
     }
 
     /// Puts tracks after the current one, or at the end.
@@ -192,6 +220,32 @@ mod tests {
         let plain = order(&queue);
         assert_eq!(plain[queue.position()..][..2], [current, 10]);
         assert_eq!(plain.last(), Some(&11));
+    }
+
+    #[test]
+    fn a_snapshot_brings_the_queue_back() {
+        let mut queue = Queue::default();
+        queue.set((1..=5).map(track).collect(), 2);
+        queue.set_shuffle(true);
+        queue.move_to(2);
+        let snapshot = queue.snapshot();
+        let (before, current) = (order(&queue), queue.current().unwrap().id);
+        let find = |gone: i64| (1..=5).map(|id| (id != gone).then(|| track(id))).collect::<Vec<_>>();
+
+        let mut again = Queue::default();
+        assert!(again.restore(snapshot.clone(), find(0)));
+        assert_eq!((order(&again), again.snapshot()), (before.clone(), snapshot.clone()));
+        // Another track is gone, then the current one.
+        assert!(again.restore(snapshot.clone(), find(before[0])));
+        assert_eq!((order(&again), again.current().unwrap().id), (before[1..].to_vec(), current));
+        assert!(!again.restore(snapshot.clone(), find(current)));
+        assert_eq!(again.current().unwrap().id, before[3]);
+        // All of them, or nonsense.
+        assert!(!again.restore(snapshot.clone(), vec![None; 5]));
+        assert!(again.current().is_none());
+        let broken = Snapshot { order: vec![0, 0, 9], position: 70, ..snapshot };
+        assert!(!again.restore(broken, find(0)));
+        assert_eq!(order(&again), [1, 2, 3, 4, 5]);
     }
 
     #[test]

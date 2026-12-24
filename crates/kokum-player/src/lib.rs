@@ -26,6 +26,13 @@ pub enum Event {
     Queue {
         upcoming: Vec<LibraryTrack>,
     },
+    /// What to give to [`Player::restore`] to get this queue again. Follows every [`Event::Queue`].
+    Changed(Snapshot),
+    /// The track that waits to be played, after [`Player::restore`].
+    Restored {
+        track: LibraryTrack,
+        ms: u64,
+    },
     /// A track began.
     Started(LibraryTrack),
     /// Sent a few times per second while playing, and after a seek.
@@ -48,7 +55,24 @@ pub enum Event {
     },
 }
 
+/// A queue without its tracks' details.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Snapshot {
+    /// The tracks' ids, in the order without shuffling.
+    pub tracks: Vec<i64>,
+    /// Indices into `tracks`, in the order they play in.
+    pub order: Vec<usize>,
+    /// Index into `order`.
+    pub position: usize,
+    pub shuffle: bool,
+}
+
 pub(crate) enum Command {
+    Restore {
+        snapshot: Snapshot,
+        tracks: Vec<Option<LibraryTrack>>,
+        ms: u64,
+    },
     Play {
         tracks: Vec<LibraryTrack>,
         index: usize,
@@ -119,6 +143,11 @@ impl Player {
 
     pub fn play(&self, tracks: Vec<LibraryTrack>, index: usize) {
         self.send(Command::Play { tracks, index });
+    }
+    /// Brings back a queue without playing it, or opening anything: the current track goes on from
+    /// `ms` once it is played. `tracks` are those of the snapshot; `None` if one is gone.
+    pub fn restore(&self, snapshot: Snapshot, tracks: Vec<Option<LibraryTrack>>, ms: u64) {
+        self.send(Command::Restore { snapshot, tracks, ms });
     }
     /// Puts tracks after the current one, or at the end of the queue. Doesn't start playback.
     pub fn add(&self, tracks: Vec<LibraryTrack>, next: bool) {

@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use kokum_core::{LibraryTrack, TrackQuery};
+use serde::{Deserialize, Serialize};
 
 /// With fewer tracks to come, more are added.
 const AHEAD: usize = 5;
@@ -31,6 +32,15 @@ pub struct Autoplay {
     added: HashSet<i64>,
 }
 
+/// What it needs to go on after a restart of Kokum. Empty for a queue that it doesn't make.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Saved {
+    on: bool,
+    chosen: Vec<i64>,
+    added: Vec<i64>,
+}
+
 #[derive(Debug, PartialEq)]
 pub struct Request {
     /// Newest first.
@@ -54,6 +64,23 @@ impl Autoplay {
         self.chosen.clear();
         self.offered.clear();
         self.added.clear();
+    }
+
+    pub fn save(&self) -> Saved {
+        if !self.on {
+            return Saved::default();
+        }
+        let mut added: Vec<_> = self.added.iter().copied().collect();
+        added.sort_unstable();
+        // Only the newest of them are ever looked at.
+        let old = self.chosen.len().saturating_sub(REMEMBERED);
+        Saved { on: true, chosen: self.chosen[old..].to_vec(), added }
+    }
+
+    pub fn restore(&mut self, saved: Saved) {
+        self.restart(saved.on);
+        self.chosen = saved.chosen;
+        self.added = saved.added.into_iter().collect();
     }
 
     /// `skipped` is a track that the user left early.
@@ -158,6 +185,22 @@ mod tests {
         assert_eq!(auto.request(&queue(&[9]), false).unwrap().seeds, [9]);
         auto.pending = true;
         assert_eq!(auto.request(&queue(&[9]), false), None);
+    }
+
+    #[test]
+    fn it_goes_on_after_a_restart() {
+        let mut auto = Autoplay::default();
+        auto.restart(true);
+        auto.started(1, None);
+        auto.offered(&queue(&[2, 3]));
+        auto.queue_changed(&queue(&[1, 2, 3]));
+        let mut again = Autoplay::default();
+        again.restore(auto.save());
+        assert_eq!(again.waiting(&queue(&[1, 2, 3])), [2, 3]);
+        assert_eq!(again.request(&queue(&[1, 2, 3]), false).unwrap().seeds, [1]);
+        auto.restart(false);
+        auto.started(1, None);
+        assert_eq!(auto.save(), Saved::default());
     }
 
     #[test]

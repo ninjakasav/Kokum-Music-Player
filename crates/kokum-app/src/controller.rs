@@ -16,7 +16,7 @@ use kokum_core::{
     Error, FieldKind, Group, GroupBy, Library, LibraryTrack, PlaybackReport, Playlist, PlaylistServers,
     PlaylistSync, Result, Settings, Station, TrackQuery, radio,
 };
-use kokum_player::{BANDS, Event, Levels, Options, Player, Repeat};
+use kokum_player::{BANDS, Event, Levels, Options, Player, Repeat, Snapshot};
 use slint::platform::{PointerEventButton, WindowEvent};
 use slint::winit_030::winit::event::WindowEvent as WinitEvent;
 use slint::winit_030::{EventResult, WinitWindowAccessor};
@@ -31,6 +31,7 @@ use crate::model::{ItemModel, Rows, count, time, track_item};
 use crate::order::Order;
 use crate::place::{self, Anchor};
 use crate::pointer::Pointer;
+use crate::saved::{self, Place};
 use crate::visual::{self, Visual};
 use crate::{
     Accent, App, ArtistRule, ArtistTab, CloseAction, Dialog, Entry, EntryAction, FieldItem, Item, MainWindow,
@@ -60,6 +61,10 @@ const ACCENT: &str = "accent-color";
 const AUTO: &str = "auto";
 /// Only a color, before there was "auto".
 const OLD_ACCENT: &str = "accent";
+const VOLUME: &str = "volume";
+const REPEAT: &str = "repeat";
+const QUEUE: &str = "queue";
+const PLACE: &str = "queue-place";
 const HIDDEN_SECTIONS: &str = "hidden-sections";
 /// The sections of Home, and what the preferences call them.
 const SECTIONS: [(&str, &str); 5] = [
@@ -97,6 +102,14 @@ pub fn post(f: impl FnOnce(&Rc<Controller>) + Send + 'static) {
     });
 }
 
+fn repeat_name(mode: RepeatMode) -> &'static str {
+    match mode {
+        RepeatMode::Off => "off",
+        RepeatMode::All => "all",
+        RepeatMode::One => "one",
+    }
+}
+
 fn hidden_names(hidden: Hidden) -> String {
     let names = SECTIONS.iter().zip(hidden).filter(|(_, hidden)| *hidden).map(|((_, name), _)| *name);
     names.collect::<Vec<_>>().join(" ")
@@ -130,6 +143,8 @@ struct Listening {
     position_ms: u64,
     heard_ms: u64,
     counted: bool,
+    /// The queue is over, and would begin its last track again.
+    ended: bool,
 }
 
 pub struct Controller {
@@ -165,6 +180,12 @@ pub struct Controller {
     queue: RefCell<Vec<LibraryTrack>>,
     autoplay: RefCell<Autoplay>,
     listening: RefCell<Listening>,
+    /// The player's queue, once there was one.
+    snapshot: RefCell<Option<Snapshot>>,
+    /// What was last saved of it, and the place in it.
+    saved_queue: RefCell<(String, String)>,
+    /// Waits until the volume stays the same.
+    volume_timer: slint::Timer,
     /// The accent color comes from the cover.
     auto_accent: Cell<bool>,
     cover_accent: Cell<Option<accent::Rgb>>,
@@ -261,6 +282,9 @@ pub fn start(
         list_query: RefCell::default(),
         orders: RefCell::default(),
         listening: RefCell::default(),
+        snapshot: RefCell::default(),
+        saved_queue: RefCell::default(),
+        volume_timer: slint::Timer::default(),
         auto_accent: Cell::default(),
         cover_accent: Cell::default(),
         form: RefCell::default(),
@@ -290,11 +314,11 @@ pub fn start(
     CONTROLLER.set(Some(controller.clone()));
     controller.connect(ui);
     controller.show_providers();
-    controller.player.set_volume(ui.global::<App>().get_volume());
     controller.start_visualizer(ui);
     controller.with_app(|app| app.set_version(env!("CARGO_PKG_VERSION").into()));
     controller.restore_layout();
     controller.restore_settings();
+    controller.restore_playback();
     controller.refresh_stations();
     controller.navigate(Page::Home);
     controller.library_changed();
@@ -315,6 +339,7 @@ pub fn open_window() -> anyhow::Result<()> {
 /// Ends playback; call it after the event loop.
 pub fn stop() {
     if let Some(controller) = CONTROLLER.take() {
+        controller.save_now();
         controller.tray.take();
         // Ending them properly takes up to a second, in which a new Kokum would find this one.
         std::mem::forget(controller.media.take());
@@ -384,7 +409,7 @@ impl Controller {
         on!(on_previous, |c| c.player.previous());
         on!(on_seek, |c, ms| c.player.seek(ms.max(0.0) as u64));
         on!(on_seek_by, |c, ms| c.player.seek_by(ms.into()));
-        on!(on_set_volume, |c, volume| c.player.set_volume(volume));
+        on!(on_set_volume, |c, volume| c.set_volume(volume));
         on!(on_toggle_shuffle, |c| c.toggle_shuffle());
         on!(on_cycle_repeat, |c| c.cycle_repeat());
         on!(on_toggle_favorite, |c| c.toggle_favorite());
@@ -1118,8 +1143,131 @@ impl Controller {
             };
             app.set_repeat(mode);
             self.player.set_repeat(repeat);
+            self.save(vec![(REPEAT, repeat_name(mode).into())]);
         });
         self.extend_queue();
+    }
+
+    fn set_volume(&self, volume: f32) {
+        self.player.set_volume(volume);
+        self.volume_timer.start(slint::TimerMode::SingleShot, Duration::from_secs(1), || {
+            post(|c| c.save(vec![(VOLUME, c.volume())]));
+        });
+    }
+
+    fn volume(&self) -> String {
+        self.ui.upgrade().map_or(1.0, |ui| ui.global::<App>().get_volume()).to_string()
+    }
+
+    // After a restart
+
+    fn restore_playback(&self) {
+        self.with_app(|app| {
+            let volume = self.saved(VOLUME).and_then(|v| v.parse().ok()).filter(|v| (0.0..=1.0).contains(v));
+            if let Some(volume) = volume {
+                app.set_volume(volume);
+            }
+            self.player.set_volume(app.get_volume());
+            let (mode, repeat) = match self.saved(REPEAT).as_deref() {
+                Some("all") => (RepeatMode::All, Repeat::All),
+                Some("one") => (RepeatMode::One, Repeat::One),
+                _ => (RepeatMode::Off, Repeat::Off),
+            };
+            app.set_repeat(mode);
+            self.player.set_repeat(repeat);
+        });
+        self.query(
+            |library| {
+                let db = library.db();
+                let Some(text) = db.preference(QUEUE)? else { return Ok(None) };
+                let queue: saved::Queue = match serde_json::from_str(&text) {
+                    Ok(queue) => queue,
+                    Err(e) => {
+                        log::warn!("the last queue can't be read: {e}");
+                        return Ok(None);
+                    }
+                };
+                let place = db.preference(PLACE)?.and_then(|p| Place::parse(&p)).unwrap_or_default();
+                let tracks = db.tracks_by_id(&queue.tracks)?;
+                Ok(Some((queue, place, tracks)))
+            },
+            |c, found| {
+                let Some((queue, place, tracks)) = found else { return };
+                // The user was faster.
+                if c.snapshot.borrow().is_some() {
+                    return;
+                }
+                c.with_app(|app| app.set_shuffle(queue.shuffle));
+                c.player.restore(queue.snapshot(place), tracks, place.ms);
+                c.autoplay.borrow_mut().restore(queue.autoplay);
+            },
+        );
+    }
+
+    /// Shows the track that waits to be played.
+    fn restored(&self, track: LibraryTrack, ms: u64) {
+        self.with_app(|app| {
+            app.set_now(self.item_now(&track));
+            app.set_live(track.is_radio());
+            app.set_has_track(true);
+            app.set_playing(false);
+        });
+        if let Some(media) = &mut *self.media.borrow_mut() {
+            media.track(&track);
+        }
+        *self.listening.borrow_mut() =
+            Listening { track: Some(track.clone()), position_ms: ms, ..Listening::default() };
+        self.position(ms, track.duration_ms);
+        self.update_media(Some(false));
+        self.load_cover(track);
+        if self.page() == Some(Page::Home) {
+            self.refresh_home(false);
+        }
+    }
+
+    /// What has changed of the queue and the place in it since this was last called.
+    fn unsaved(&self) -> Vec<(&'static str, String)> {
+        let snapshot = self.snapshot.borrow();
+        let Some(snapshot) = &*snapshot else { return Vec::new() };
+        let listening = self.listening.borrow();
+        // It is just being restored.
+        if listening.track.is_none() && !snapshot.tracks.is_empty() {
+            return Vec::new();
+        }
+        let ms = if listening.ended { 0 } else { listening.position_ms };
+        let place = Place { position: snapshot.position, ms }.text();
+        let queue = saved::Queue::new(snapshot, self.autoplay.borrow().save());
+        let queue = serde_json::to_string(&queue).unwrap_or_default();
+        let mut saved = self.saved_queue.borrow_mut();
+        let mut values = Vec::new();
+        if saved.0 != queue {
+            saved.0.clone_from(&queue);
+            values.push((QUEUE, queue));
+        }
+        if saved.1 != place {
+            saved.1.clone_from(&place);
+            values.push((PLACE, place));
+        }
+        values
+    }
+
+    fn save_queue(&self) {
+        let values = self.unsaved();
+        if !values.is_empty() {
+            self.save(values);
+        }
+    }
+
+    /// Before Kokum ends, when nothing else would get to it.
+    fn save_now(&self) {
+        let mut values = self.unsaved();
+        if self.volume_timer.running() {
+            values.push((VOLUME, self.volume()));
+        }
+        let db = self.library.db();
+        if let Err(e) = values.iter().try_for_each(|(key, value)| db.set_preference(key, value)) {
+            log::warn!("the queue wasn't saved: {e}");
+        }
     }
 
     // Radio
@@ -1995,14 +2143,24 @@ impl Controller {
                 *self.queue.borrow_mut() = upcoming;
                 self.extend_queue();
             }
+            Event::Changed(snapshot) => {
+                *self.snapshot.borrow_mut() = Some(snapshot);
+                self.save_queue();
+            }
+            Event::Restored { track, ms } => self.restored(self.current_station(track), ms),
             Event::Started(track) => self.track_started(self.current_station(track)),
             Event::Position { ms, duration_ms } => self.position(ms, duration_ms),
             Event::Levels(levels) => self.show_levels(&levels),
             Event::Paused(paused) => {
                 self.with_app(|app| app.set_playing(!paused && app.get_has_track()));
                 self.update_media(Some(!paused));
+                if paused {
+                    self.save_queue();
+                }
             }
             Event::Stopped => {
+                self.listening.borrow_mut().ended = true;
+                self.save_queue();
                 self.with_app(|app| app.set_playing(false));
                 self.update_media(None);
             }

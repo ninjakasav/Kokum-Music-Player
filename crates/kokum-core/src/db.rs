@@ -406,6 +406,21 @@ impl Db {
             .ok_or(Error::NotFound("track"))
     }
 
+    /// The tracks and radio stations with these ids; `None` for those that are gone.
+    pub fn tracks_by_id(&self, ids: &[i64]) -> Result<Vec<Option<LibraryTrack>>> {
+        let stations: Vec<_> = if ids.iter().any(|id| *id < 0) {
+            self.stations()?.iter().map(Station::track).collect()
+        } else {
+            Vec::new()
+        };
+        let mut statement = self.conn.prepare(&format!("SELECT {COLUMNS} FROM tracks t WHERE id = ?"))?;
+        let find = |id: &i64| match id {
+            ..0 => Ok(stations.iter().find(|s| s.id == *id).cloned()),
+            _ => Ok(statement.query_row([id], track).optional()?),
+        };
+        ids.iter().map(find).collect()
+    }
+
     /// The query for the album that a track is on, if it is on one.
     pub fn album_of(&self, id: i64) -> Result<Option<TrackQuery>> {
         let mut statement = self

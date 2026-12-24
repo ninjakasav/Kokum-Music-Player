@@ -58,6 +58,7 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 | P6 | Media keys and system media controls. | partial: Linux and macOS; Windows needs the window handle |
 | P7 | Output device selection. | todo |
 | P8 | Internet radio: stations are added by address (a stream, HLS, or an M3U/PLS file). They play live, without seeking, show the song they announce, and never count as plays. | done; tried with a local test station |
+| P9 | The queue, the track and the place in it, volume, shuffle and repeat are the same after a restart. Kokum starts paused, and opens nothing until play is pressed. | done |
 
 ## 3. Interface
 
