@@ -204,6 +204,9 @@ export component PillButton inherits Rectangle {
     in property <bool> active;
     in property <bool> primary;
     in property <bool> enabled: true;
+    // Before and after the text.
+    in property <image> icon;
+    in property <image> end-icon;
     callback clicked <=> area.clicked;
 
     height: 32px;
@@ -214,16 +217,30 @@ export component PillButton inherits Rectangle {
     accessible-role: button;
     accessible-label: root.text;
     accessible-action-default => { area.clicked(); }
+    property <color> tint: root.primary ? Theme.on-accent : root.active ? Theme.accent : Theme.text;
     HorizontalLayout {
         padding-left: 14px;
         padding-right: 14px;
+        spacing: 7px;
+        if root.icon.width > 0: Image {
+            source: root.icon;
+            width: 12px;
+            image-fit: contain;
+            colorize: root.tint;
+        }
         Label {
             text: root.text;
             font-size: 12px;
             font-weight: 500;
             horizontal-alignment: center;
             overflow: clip;
-            color: root.primary ? Theme.on-accent : root.active ? Theme.accent : Theme.text;
+            color: root.tint;
+        }
+        if root.end-icon.width > 0: Image {
+            source: root.end-icon;
+            width: 9px;
+            image-fit: contain;
+            colorize: root.tint;
         }
     }
     area := TouchArea { enabled: root.enabled; }

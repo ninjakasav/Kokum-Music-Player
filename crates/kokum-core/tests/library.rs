@@ -1130,3 +1130,52 @@ fn credits_keep_their_order() {
     assert_eq!(second.artists, ["Pritam", "Arijit Singh"]);
     assert_eq!(db.album_of(second.id).unwrap(), None);
 }
+
+#[test]
+fn tracks_are_sorted_both_ways() {
+    let (library, _) = library();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().to_str().unwrap();
+    let id = library.add_source("local-folder", "", &settings(&[("path", path)])).unwrap();
+    let mut db = library.db();
+    let track = |title: &str, artist: &str, album: &str, no, year, plays, added_at| {
+        ScanItem::Track(Box::new(Track {
+            remote_id: title.into(),
+            title: title.into(),
+            artist: artist.into(),
+            album: album.into(),
+            track_no: Some(no),
+            year,
+            play_count: Some(plays),
+            added_at,
+            ..Track::default()
+        }))
+    };
+    let scan = db.begin_scan(id).unwrap();
+    let items = [
+        track("a", "Zed", "Low", 2, Some(1977), 5, 30),
+        track("B", "zed", "Low", 1, Some(1977), 0, 20),
+        track("c", "Abe", "high", 1, None, 5, 10),
+        track("D", "", "", 1, Some(2001), 1, 40),
+    ];
+    db.store(id, scan, &items).unwrap();
+    let sorted = |by, descending| {
+        let mut tracks = db.tracks(&TrackQuery::All, None).unwrap();
+        db.sort_tracks(&mut tracks, by, descending).unwrap();
+        tracks.into_iter().map(|t| t.title).collect::<String>()
+    };
+    let both = |by| (sorted(by, false), sorted(by, true));
+    let expect = |a: &str, b: &str| (a.to_owned(), b.to_owned());
+    assert_eq!(both(TrackSort::Title), expect("aBcD", "DcBa"));
+    // An album keeps its own order, and what is unknown stays last.
+    assert_eq!(both(TrackSort::Artist), expect("cBaD", "BacD"));
+    assert_eq!(both(TrackSort::Album), expect("cBaD", "BacD"));
+    assert_eq!(both(TrackSort::Year), expect("BaDc", "DBac"));
+    // Equal ones by title.
+    assert_eq!(both(TrackSort::Plays), expect("BDac", "acDB"));
+    assert_eq!(both(TrackSort::Added), expect("cBaD", "DaBc"));
+    // Only some of them.
+    let mut found = db.tracks(&TrackQuery::Search("zed".into()), None).unwrap();
+    db.sort_tracks(&mut found, TrackSort::Album, false).unwrap();
+    assert_eq!(found.into_iter().map(|t| t.title).collect::<String>(), "Ba");
+}

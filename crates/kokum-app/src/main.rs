@@ -9,6 +9,7 @@ mod identity;
 #[cfg_attr(windows, path = "media_none.rs")]
 mod media;
 mod model;
+mod order;
 mod place;
 mod pointer;
 mod secrets;

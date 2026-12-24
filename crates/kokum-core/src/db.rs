@@ -12,7 +12,9 @@ use rusqlite::{Connection, OptionalExtension, Params, Row, params};
 
 use crate::artists::{self, Names, Splitter};
 use crate::provider::{KnownTracks, ScanItem, Settings};
-use crate::{ArtistRule, Error, Group, GroupBy, LibraryTrack, PlaylistSync, Result, Station, TrackQuery};
+use crate::{
+    ArtistRule, Error, Group, GroupBy, LibraryTrack, PlaylistSync, Result, Station, TrackQuery, TrackSort,
+};
 
 pub use playlists::PlaylistChange;
 
@@ -470,6 +472,29 @@ impl Db {
                 [id],
             ),
         }
+    }
+
+    /// Only what they are sorted by is turned around: albums stay in their own order. Tracks without
+    /// it come last in both directions.
+    pub fn sort_tracks(&self, tracks: &mut [LibraryTrack], by: TrackSort, descending: bool) -> Result<()> {
+        const ON_ALBUM: &str = "album COLLATE NOCASE, album_artist COLLATE NOCASE, disc_no, track_no";
+        let way = if descending { "DESC" } else { "ASC" };
+        let order = match by {
+            TrackSort::Title => format!("title COLLATE NOCASE {way}"),
+            TrackSort::Artist => format!("artist = '', artist COLLATE NOCASE {way}, year, {ON_ALBUM}"),
+            TrackSort::Album => format!(
+                "album = '', album COLLATE NOCASE {way}, album_artist COLLATE NOCASE, disc_no, track_no"
+            ),
+            TrackSort::Year => format!("ifnull(year, 0) = 0, year {way}, {ON_ALBUM}"),
+            TrackSort::Plays => format!("play_count {way}"),
+            TrackSort::Added => format!("added_at {way}, {ON_ALBUM}"),
+        };
+        let sql = format!("SELECT id FROM tracks ORDER BY {order}, title COLLATE NOCASE, id");
+        let mut statement = self.conn.prepare_cached(&sql)?;
+        let ids = statement.query_map([], |r| r.get(0))?.collect::<Result<Vec<i64>, _>>()?;
+        let places: HashMap<_, _> = ids.into_iter().zip(0usize..).collect();
+        tracks.sort_by_key(|t| places.get(&t.id).copied().unwrap_or(usize::MAX));
+        Ok(())
     }
 
     /// `filter` and `order` are SQL from this file, never user input.

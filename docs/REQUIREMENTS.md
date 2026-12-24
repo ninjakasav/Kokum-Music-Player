@@ -83,9 +83,9 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 | U18 | Playlists and radio stations have a menu on the right mouse button: rename or edit, choose or remove artwork, remove. Artwork stays in Kokum. What was removed only in Kokum can be brought back in the settings. | done; file dialog tried on KDE |
 | U19 | Tracks have a menu on the right mouse button, in every list: favorite, play next, play last, add to a new or existing playlist, and remove from the open playlist. | done |
 | U20 | A new playlist can be made at any time, empty, with the queue, or with one track. | done |
-| U21 | Tracks, albums, artists and favorites can be shown in a random order, each on its own. It stays the same until it is turned on again, or Kokum restarts. A search in Tracks still has the best matches first. | done |
 | U21 | Library sources shows for each source how its playlists sync, the result of the last playlist sync, and a note about its limits. | done |
 | U22 | Albums, playlists and favorites play in their own order, then end. A track played from any other list begins a queue made by Autoplay, which goes on: tracks of the same language, style and era, and of the same tempo and mood where tags tell. The user's own additions come first. | done |
+| U23 | Tracks, favorites, albums and artists can be sorted from a menu that shows the direction of each choice; choosing the same again turns it around. Shuffle gives them a new random order with every click, until a sorting is chosen. Each page has its own, until Kokum restarts. A search in Tracks has the best matches first, unless another sorting than by title is chosen. | done |
 
 ## 4. Quality
 

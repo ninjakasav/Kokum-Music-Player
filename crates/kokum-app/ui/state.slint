@@ -73,6 +73,12 @@ export struct ArtistRule {
     note: string,
 }
 
+export struct SortOption {
+    name: string,
+    descending: bool,
+    chosen: bool,
+}
+
 export enum SettingsTab { general, appearance, artists, sources, about }
 
 // What closing the window does.
@@ -130,10 +136,12 @@ export global App {
     in property <[Item]> list;
     // The list holds albums, artists or genres rather than tracks.
     in property <bool> list-is-groups;
-    // For the Tracks and Favorites pages, which are otherwise sorted by title. A random order goes first.
-    in-out property <bool> most-played-first;
-    // The page's list is in a random order.
-    in property <bool> random;
+    // What the page's list can be sorted by; none if its order can't be changed.
+    in property <[SortOption]> sort-options;
+    // The chosen one of them.
+    in property <SortOption> sorted-by;
+    // The page's list is shuffled instead.
+    in property <bool> shuffled;
     in property <bool> library-empty;
 
     // One artist's page; its tracks or albums are in the list.
@@ -234,8 +242,8 @@ export global App {
     in property <bool> adding;
 
     callback navigate(Page);
-    callback toggle-random();
-    callback toggle-most-played();
+    callback shuffle-list();
+    callback sort-list(int);
     callback open-playlist(int);
     callback see-all(int);
     callback open-group(int);

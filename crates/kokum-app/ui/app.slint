@@ -1,4 +1,4 @@
-import { App, Dialog, Entry, EntryAction, Item, Page, Theme, ViewMode } from "state.slint";
+import { App, Dialog, Entry, EntryAction, Item, Page, SortOption, Theme, ViewMode } from "state.slint";
 import {
     Art, ChevronButton, IconButton, Label, MediaRow, NavItem, PillButton, TextField, ViewSwitch
 } from "widgets.slint";
@@ -222,22 +222,94 @@ component LeftSidebar inherits Rectangle {
 // Changes the order of a page's list.
 component OrderButton inherits VerticalLayout {
     in property <string> text;
+    in property <string> label: root.text;
     in property <image> icon;
+    in property <image> end-icon;
     in property <bool> narrow;
     in property <bool> active;
     callback clicked();
     alignment: center;
     if !root.narrow: PillButton {
         text: root.text;
+        icon: root.icon;
+        end-icon: root.end-icon;
         active: root.active;
+        accessible-label: root.label;
         clicked => { root.clicked(); }
     }
     if root.narrow: IconButton {
         icon: root.icon;
-        label: root.text;
+        label: root.label;
         fill: root.active ? Theme.accent-soft : Theme.surface-3;
         tint: root.active ? Theme.accent : Theme.text;
         clicked => { root.clicked(); }
+    }
+}
+
+// What the page's list is sorted by, and which way.
+component SortMenu inherits Rectangle {
+    in property <bool> narrow;
+    function arrow(descending: bool) -> image {
+        descending ? @image-url("icons/arrow-down.svg") : @image-url("icons/arrow-up.svg")
+    }
+    function way(option: SortOption) -> string {
+        option.name + (option.descending ? ", descending" : ", ascending")
+    }
+    horizontal-stretch: 0;
+    HorizontalLayout {
+        OrderButton {
+            text: App.sorted-by.name;
+            label: "Sort by: " + root.way(App.sorted-by);
+            icon: root.arrow(App.sorted-by.descending);
+            end-icon: @image-url("icons/chevron-down.svg");
+            narrow: root.narrow;
+            active: !App.shuffled;
+            clicked => { menu.show(); }
+        }
+    }
+    // Stays open, so that the direction can be changed with a second click.
+    menu := PopupWindow {
+        x: root.width - self.width;
+        y: root.height + 2px;
+        width: 176px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: #2a2433;
+            border-radius: 12px;
+            border-width: 1px;
+            border-color: Theme.surface-5;
+            VerticalLayout {
+                padding: 6px;
+                spacing: 2px;
+                for option[i] in App.sort-options: Rectangle {
+                    property <bool> current: option.chosen && !App.shuffled;
+                    height: 32px;
+                    border-radius: 8px;
+                    background: self.current ? Theme.accent-soft : area.has-hover ? Theme.surface-3 : transparent;
+                    accessible-role: button;
+                    accessible-label: root.way(option);
+                    accessible-action-default => { area.clicked(); }
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        Label {
+                            text: option.name;
+                            font-size: 12px;
+                            font-weight: 500;
+                            horizontal-stretch: 1;
+                            color: current ? Theme.accent : Theme.text;
+                        }
+                        Image {
+                            source: root.arrow(option.descending);
+                            width: 11px;
+                            image-fit: contain;
+                            colorize: current ? Theme.accent : Theme.text-dim;
+                        }
+                    }
+                    area := TouchArea { clicked => { App.sort-list(i); } }
+                }
+            }
+        }
     }
 }
 
@@ -267,19 +339,13 @@ component Center inherits Rectangle {
                 font-weight: 600;
                 horizontal-stretch: 1;
             }
-            if App.page == Page.tracks || App.page == Page.favorites: OrderButton {
-                text: "Most played first";
-                icon: @image-url("icons/bars.svg");
-                narrow: root.narrow;
-                active: App.most-played-first && !App.random;
-                clicked => { App.toggle-most-played(); }
-            }
+            if root.ordered: SortMenu { narrow: root.narrow; }
             if root.ordered: OrderButton {
-                text: "Random order";
+                text: "Shuffle";
                 icon: @image-url("icons/shuffle.svg");
                 narrow: root.narrow;
-                active: App.random;
-                clicked => { App.toggle-random(); }
+                active: App.shuffled;
+                clicked => { App.shuffle-list(); }
             }
             if App.page != Page.home && App.page != Page.settings: ViewSwitch {
                 view: App.list-is-groups ? App.groups-view : App.tracks-view;

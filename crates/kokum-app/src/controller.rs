@@ -28,6 +28,7 @@ use crate::art::{self, Artwork};
 use crate::autoplay::{self, Autoplay};
 use crate::media::Media;
 use crate::model::{ItemModel, Rows, count, time, track_item};
+use crate::order::Order;
 use crate::place::{self, Anchor};
 use crate::pointer::Pointer;
 use crate::visual::{self, Visual};
@@ -141,8 +142,8 @@ pub struct Controller {
     list: RefCell<Rc<ItemModel>>,
     /// What it shows, if it has tracks.
     list_query: RefCell<Option<TrackQuery>>,
-    /// The pages in a random order, each with the seed of that order.
-    random: RefCell<Vec<(Page, u64)>>,
+    /// Of the pages where it was changed.
+    orders: RefCell<Vec<(Page, Order)>>,
     /// The Home section that fills the page.
     expanded: RefCell<Rc<ItemModel>>,
     recent_albums: RefCell<Rc<ItemModel>>,
@@ -251,7 +252,7 @@ pub fn start(
         queue: RefCell::default(),
         autoplay: RefCell::default(),
         list_query: RefCell::default(),
-        random: RefCell::default(),
+        orders: RefCell::default(),
         listening: RefCell::default(),
         form: RefCell::default(),
         syncing: RefCell::default(),
@@ -338,8 +339,8 @@ impl Controller {
             }};
         }
         on!(on_navigate, |c, page| c.navigate(page));
-        on!(on_toggle_random, |c| c.toggle_random());
-        on!(on_toggle_most_played, |c| c.toggle_most_played());
+        on!(on_shuffle_list, |c| c.shuffle_list());
+        on!(on_sort_list, |c, choice| c.sort_list(choice as usize));
         on!(on_open_playlist, |c, id| c.open_playlist(id));
         on!(on_see_all, |c, section| c.see_all(section as usize));
         on!(on_open_group, |c, row| c.open_group(row as usize));
@@ -503,31 +504,30 @@ impl Controller {
         self.ui.upgrade().map(|ui| ui.global::<App>().get_page())
     }
 
-    /// The seed of the page's random order, if it has one.
-    fn seed(&self) -> Option<u64> {
+    /// The order of the page's list, if it can be changed.
+    fn order(&self) -> Option<Order> {
         let page = self.page()?;
-        self.random.borrow().iter().find(|(p, _)| *p == page).map(|(_, seed)| *seed)
+        let orders = self.orders.borrow();
+        orders.iter().find(|(p, _)| *p == page).map(|(_, order)| order.clone()).or_else(|| Order::of(page))
     }
 
-    /// Every time it is turned on, the order is a new one.
-    pub fn toggle_random(&self) {
-        let Some(page) = self.page() else { return };
-        let was_on = self.seed().is_some();
-        self.random.borrow_mut().retain(|(p, _)| *p != page);
-        if !was_on {
-            self.random.borrow_mut().push((page, rand::random()));
-        }
+    fn change_order(&self, change: impl FnOnce(&mut Order)) {
+        let (Some(page), Some(mut order)) = (self.page(), self.order()) else { return };
+        change(&mut order);
+        let mut orders = self.orders.borrow_mut();
+        orders.retain(|(p, _)| *p != page);
+        orders.push((page, order));
+        drop(orders);
         self.navigate(page);
     }
 
-    fn toggle_most_played(&self) {
-        let Some(page) = self.page() else { return };
-        self.with_app(|app| {
-            let was_on = app.get_most_played_first() && !app.get_random();
-            app.set_most_played_first(!was_on);
-        });
-        self.random.borrow_mut().retain(|(p, _)| *p != page);
-        self.navigate(page);
+    /// Every time in another order.
+    pub fn shuffle_list(&self) {
+        self.change_order(Order::shuffle);
+    }
+
+    pub fn sort_list(&self, choice: usize) {
+        self.change_order(|order| order.choose(choice));
     }
 
     fn title(&self, title: &str) {
@@ -537,18 +537,9 @@ impl Controller {
     fn show_tracks(&self, title: &str, query: TrackQuery) {
         // Random and similar lists have no natural end.
         let limit = matches!(query, TrackQuery::Random | TrackQuery::Similar(_) | TrackQuery::Search(_));
-        let by_plays = self.ui.upgrade().is_some_and(|ui| {
-            let app = ui.global::<App>();
-            app.get_most_played_first() && matches!(app.get_page(), Page::Tracks | Page::Favorites)
-        });
         let shown = Some(query.clone());
         self.show_list(title, shown, move |library| {
-            let mut tracks = library.db().tracks(&query, limit.then_some(500))?;
-            if by_plays {
-                // Equal counts stay sorted by title.
-                tracks.sort_by_key(|t| std::cmp::Reverse(t.play_count));
-            }
-            Ok(Rows::Tracks(tracks))
+            Ok(Rows::Tracks(library.db().tracks(&query, limit.then_some(500))?))
         });
     }
 
@@ -566,14 +557,18 @@ impl Controller {
         let version = self.list_version.get() + 1;
         self.list_version.set(version);
         self.title(title);
-        let seed = self.seed();
-        self.with_app(|app| app.set_random(seed.is_some()));
-        // The best matches of a search stay on top.
-        let seed = seed.filter(|_| !matches!(query, Some(TrackQuery::Search(_))));
+        let order = self.order();
+        self.with_app(|app| {
+            app.set_shuffled(order.as_ref().is_some_and(Order::is_shuffled));
+            let options = order.as_ref().map(Order::options).unwrap_or_default();
+            app.set_sorted_by(options.iter().find(|o| o.chosen).cloned().unwrap_or_default());
+            app.set_sort_options(ModelRc::new(VecModel::from(options)));
+        });
+        let found = matches!(query, Some(TrackQuery::Search(_)));
         let rows = move |library: &Library| {
             let mut rows = rows(library)?;
-            if let Some(seed) = seed {
-                rows.shuffle(seed);
+            if let Some(order) = order {
+                order.apply(&mut rows, found, library)?;
             }
             Ok(rows)
         };

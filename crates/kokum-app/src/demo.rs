@@ -216,14 +216,14 @@ pub fn present(page: Option<&str>) {
             "artist-settings" => c.open_settings(SettingsTab::Artists),
             "playlist" => c.open_playlist(1),
             "favorites" => c.navigate(Page::Favorites),
-            "random-albums" | "random-tracks" | "random-artists" | "random-favorites" => {
+            "shuffled-albums" | "shuffled-tracks" | "shuffled-artists" | "shuffled-favorites" => {
                 c.navigate(match page.as_str() {
-                    "random-albums" => Page::Albums,
-                    "random-tracks" => Page::Tracks,
-                    "random-artists" => Page::Artists,
+                    "shuffled-albums" => Page::Albums,
+                    "shuffled-tracks" => Page::Tracks,
+                    "shuffled-artists" => Page::Artists,
                     _ => Page::Favorites,
                 });
-                c.toggle_random();
+                c.shuffle_list();
             }
             "sources" => c.open_settings(SettingsTab::Sources),
             "settings" => c.open_settings(SettingsTab::General),

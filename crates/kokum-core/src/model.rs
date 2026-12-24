@@ -134,6 +134,17 @@ pub enum GroupBy {
     Genre,
 }
 
+/// What tracks can be sorted by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrackSort {
+    Title,
+    Artist,
+    Album,
+    Year,
+    Plays,
+    Added,
+}
+
 /// An album, artist or genre.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Group {
