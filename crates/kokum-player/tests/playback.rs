@@ -184,6 +184,19 @@ fn added_tracks_play_next_or_last() {
     assert_eq!(started(&until(&events, |e| *e == Event::Stopped)), [3, 2, 4]);
 }
 
+#[test]
+fn a_queue_is_extended_only_at_the_expected_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let (player, events) = player();
+    let tracks: Vec<_> = (1..=5).map(|id| track(dir.path(), id, 400)).collect();
+    player.play(tracks[..2].to_vec(), 0);
+    until(&events, |e| matches!(e, Event::Started(_)));
+    player.extend(vec![tracks[4].clone()], 1);
+    player.extend(tracks[2..4].to_vec(), 2);
+    player.remove_upcoming(vec![1, 3]);
+    assert_eq!(started(&until(&events, |e| *e == Event::Stopped)), [2, 4]);
+}
+
 /// A tone that begins after a second of silence.
 fn late_tone(dir: &Path, channels: u16) -> LibraryTrack {
     let mut track = track(dir, 90 + i64::from(channels), 100);

@@ -1,5 +1,6 @@
 //! The SQLite index over every source.
 
+mod autoplay;
 mod merge;
 mod playlists;
 
@@ -212,7 +213,7 @@ impl Db {
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        let steps = [SCHEMA, PREFERENCES, STATIONS, ARTISTS, PICTURES, playlists::MASTERS];
+        let steps = [SCHEMA, PREFERENCES, STATIONS, ARTISTS, PICTURES, playlists::MASTERS, autoplay::TRAITS];
         match usize::try_from(version).ok().and_then(|v| steps.get(v..)) {
             Some([]) => {}
             Some(missing) => conn.execute_batch(&format!("BEGIN; {} COMMIT;", missing.join(" ")))?,
@@ -317,13 +318,16 @@ impl Db {
             let mut upsert = tx.prepare_cached(
                 "INSERT INTO tracks (source_id, remote_id, title, artist, album, album_artist, genre, year,
                      track_no, disc_no, duration_ms, added_at, artwork_id, favorite, version, scan,
-                     play_count, played_at, artist_list, album_artist_list)
+                     play_count, played_at, artist_list, album_artist_list,
+                     genres, moods, language, isrc, tempo, gain, released)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, coalesce(?14, 0), ?15, ?16,
-                     coalesce(?17, 0), ?18, ?19, ?20)
+                     coalesce(?17, 0), ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27)
                  ON CONFLICT (source_id, remote_id) DO UPDATE SET
                      title = ?3, artist = ?4, album = ?5, album_artist = ?6, genre = ?7, year = ?8,
                      track_no = ?9, disc_no = ?10, duration_ms = ?11, artwork_id = ?13,
                      artist_list = ?19, album_artist_list = ?20,
+                     genres = ?21, moods = ?22, language = ?23, isrc = ?24, tempo = ?25, gain = ?26,
+                     released = ?27,
                      favorite = coalesce(?14, favorite), version = ?15, scan = ?16,
                      -- The higher count: a play the server hasn't heard of isn't forgotten.
                      play_count = max(play_count, coalesce(?17, 0)),
@@ -361,7 +365,14 @@ impl Db {
                             t.play_count,
                             t.played_at,
                             artist_list(&t.artists),
-                            artist_list(album_artists)
+                            artist_list(album_artists),
+                            lines(&t.traits.genres),
+                            lines(&t.traits.moods),
+                            t.traits.language.trim(),
+                            t.traits.isrc.trim(),
+                            t.traits.tempo.filter(|t| *t > 0.0),
+                            t.traits.gain,
+                            t.traits.released
                         ])?;
                     }
                 }
@@ -878,6 +889,10 @@ struct Stats {
 fn artist_list(artists: &[String]) -> String {
     let clean = artists.iter().map(|a| a.split_whitespace().collect::<Vec<_>>().join(" "));
     clean.filter(|a| !a.is_empty()).collect::<Vec<_>>().join(&artists::LISTED.to_string())
+}
+
+fn lines(texts: &[String]) -> String {
+    texts.iter().map(|t| t.trim()).filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n")
 }
 
 fn track(r: &Row) -> rusqlite::Result<LibraryTrack> {

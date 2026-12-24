@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::autoplay::Catalog;
 use crate::db::{Db, PlaylistChange, Source};
 use crate::provider::*;
 use crate::secrets::SecretStore;
@@ -101,6 +102,15 @@ impl Library {
             }
         }
         Ok(())
+    }
+
+    /// Up to `count` tracks to follow the `seeds`, the latest of a queue, newest first. None of the
+    /// `heard` ones is among them.
+    pub fn autoplay(&self, seeds: &[i64], heard: &[i64], count: usize) -> Result<Vec<LibraryTrack>> {
+        let songs = self.db().songs()?;
+        let picked = Catalog::new(&songs).follow(seeds, heard, count, now(), &mut rand::rng());
+        let db = self.db();
+        picked.into_iter().map(|id| db.track(id)).collect()
     }
 
     fn source(&self, id: i64) -> Result<Source> {

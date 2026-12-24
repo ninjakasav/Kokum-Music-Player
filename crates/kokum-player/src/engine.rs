@@ -143,6 +143,17 @@ impl Engine {
                 self.report_queue();
                 self.preload();
             }
+            Command::Extend { tracks, after } => {
+                // Otherwise the queue has changed, and these don't go with it.
+                if self.queue.last().is_some_and(|t| t.id == after) {
+                    self.handle(Command::Add { tracks, next: false });
+                }
+            }
+            Command::RemoveUpcoming(ids) => {
+                self.queue.remove_upcoming(&ids);
+                self.report_queue();
+                self.preload();
+            }
             Command::Jump(offset) => {
                 let position = self.queue.position() + offset;
                 if self.queue.at(position).is_some() {

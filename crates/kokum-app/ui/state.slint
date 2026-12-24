@@ -149,6 +149,9 @@ export global App {
     // The title of the Home section that fills the page, if any.
     in property <string> expanded;
     out property <string> queue-title: "Now Playing Queue";
+    // The tracks at the end of the queue that Autoplay added.
+    in property <int> autoplay-count;
+    out property <string> autoplay-note: root.autoplay-count == 0 ? "" : root.autoplay-count == 1 ? "1 added by Autoplay" : root.autoplay-count + " added by Autoplay";
     // The items of an expanded section; the queue has its own.
     in property <[Item]> expanded-items;
     // Every section is hidden, so the queue has all of Home.

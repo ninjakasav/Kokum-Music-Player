@@ -51,10 +51,30 @@ impl Queue {
         self.tracks.splice(index..index, tracks);
     }
 
-    /// Takes out a source's tracks. Returns whether the current track was one of them; the position
-    /// is then that of the track that came after it.
+    /// The track that plays last.
+    pub fn last(&self) -> Option<&LibraryTrack> {
+        self.at(self.order.len().checked_sub(1)?)
+    }
+
+    /// Takes out a source's tracks; see [`remove`](Self::remove).
     pub fn remove_source(&mut self, source_id: i64) -> bool {
-        let gone = |i: usize| self.tracks[i].source_id == source_id;
+        let gone: Vec<_> = self.tracks.iter().map(|t| t.source_id == source_id).collect();
+        self.remove(&gone)
+    }
+
+    /// Takes these tracks out of what is still to come.
+    pub fn remove_upcoming(&mut self, ids: &[i64]) {
+        let mut gone = vec![false; self.tracks.len()];
+        for &i in self.order.iter().skip(self.position + 1) {
+            gone[i] = ids.contains(&self.tracks[i].id);
+        }
+        self.remove(&gone);
+    }
+
+    /// Returns whether the current track was one of them; the position is then that of the track
+    /// that came after it.
+    fn remove(&mut self, gone: &[bool]) -> bool {
+        let gone = |i: usize| gone[i];
         let current_gone = self.order.get(self.position).is_some_and(|&i| gone(i));
         let before = self.order.iter().take(self.position).filter(|&&i| gone(i)).count();
         // Where each kept track ends up.
@@ -67,7 +87,8 @@ impl Queue {
             })
             .collect();
         self.order = self.order.iter().filter_map(|&i| moved[i]).collect();
-        self.tracks.retain(|t| t.source_id != source_id);
+        let mut places = 0..;
+        self.tracks.retain(|_| places.next().is_some_and(|i| !gone(i)));
         self.position -= before;
         current_gone
     }
@@ -171,5 +192,17 @@ mod tests {
         let plain = order(&queue);
         assert_eq!(plain[queue.position()..][..2], [current, 10]);
         assert_eq!(plain.last(), Some(&11));
+    }
+
+    #[test]
+    fn only_upcoming_tracks_are_removed() {
+        let mut queue = Queue::default();
+        queue.set([5, 1, 2, 5, 3, 6].map(track).into(), 2);
+        queue.remove_upcoming(&[5, 6, 2]);
+        assert_eq!(order(&queue), [5, 1, 2, 3]);
+        assert_eq!((queue.current().unwrap().id, queue.last().unwrap().id), (2, 3));
+        queue.set_shuffle(true);
+        queue.remove_upcoming(&[5, 1, 2, 3]);
+        assert_eq!(order(&queue), [2]);
     }
 }

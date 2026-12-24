@@ -41,6 +41,7 @@ Kokum is a native program written in Rust, with [Slint](https://slint.dev) for t
 ### Playback
 
 - FLAC, ALAC, MP3, AAC, Opus, Vorbis, WAV and more, without gaps between tracks
+- **Autoplay**: play any track, and similar ones from all your sources follow
 - Queue, shuffle, repeat, 10-second jumps, media keys and your desktop's media controls
 - Internet radio: add a station by its address (a stream, HLS, or an M3U or PLS file) and see the song
   it announces
@@ -175,6 +176,23 @@ Some things that are easy to miss:
 - **Search** looks through the page you are on: artists on Artists, albums on Albums, and so on.
 - The **arrow** at the top of the player switches to the mini player and back.
 - The **wave button** below the play controls changes the visualizer or turns it off.
+
+### Autoplay
+
+An album, a playlist and your favorites play in their own order, and then the music ends. Anywhere else (in
+Tracks, on Home, in a genre, at an artist or in the search) the track you play is only the beginning: Kokum
+makes a queue of tracks that go with it, and adds more before it ends. It looks at:
+
+| Quality | Where it comes from |
+|---|---|
+| Language | The language tag, the country in the ISRC, the genre or the title's letters. Without them, the album's or the artists' other tracks. |
+| Style | The genres of the artists' whole work, and the artists they work with |
+| Era | The year. An older release of the same song counts more than a compilation's year. |
+| Tempo, mood, loudness | Their tags, if the tracks have any |
+
+Tracks with little information aren't left out, and wrong tags on single tracks matter little. What you
+skip within 20 seconds, Autoplay no longer follows, and it avoids what you heard lately. It works on your
+computer: nothing is sent anywhere, and Kokum doesn't analyze the sound.
 
 ### Playlists and servers
 

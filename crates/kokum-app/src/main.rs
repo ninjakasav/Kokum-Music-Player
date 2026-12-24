@@ -2,6 +2,7 @@
 
 mod accent;
 mod art;
+mod autoplay;
 mod controller;
 mod demo;
 #[cfg_attr(windows, path = "media_none.rs")]

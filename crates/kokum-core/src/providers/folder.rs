@@ -13,7 +13,7 @@ use walkdir::WalkDir;
 
 use crate::PlaylistSync;
 use crate::provider::*;
-use crate::{Error, Result, Track};
+use crate::{Error, Result, Track, Traits};
 
 const EXTENSIONS: &[&str] =
     &["aac", "aif", "aiff", "ape", "flac", "m4a", "mp3", "mpc", "oga", "ogg", "opus", "wav", "wma", "wv"];
@@ -218,6 +218,17 @@ fn read_track(path: &Path, remote_id: &str) -> Track {
         track.year = tag.date().map(|d| i32::from(d.year));
         track.track_no = tag.track();
         track.disc_no = tag.disk();
+        let first = |key| tag.get_string(key).unwrap_or("").trim();
+        let number = |key| first(key).split_whitespace().next()?.replace(',', ".").parse::<f32>().ok();
+        track.traits = Traits {
+            genres: listed(ItemKey::Genre),
+            moods: listed(ItemKey::Mood),
+            language: first(ItemKey::Language).into(),
+            isrc: first(ItemKey::Isrc).into(),
+            tempo: number(ItemKey::Bpm).or_else(|| number(ItemKey::IntegerBpm)),
+            gain: number(ItemKey::ReplayGainTrackGain),
+            released: first(ItemKey::OriginalReleaseDate).get(..4).and_then(|y| y.parse().ok()),
+        };
     }
     track
 }

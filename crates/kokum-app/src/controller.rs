@@ -25,6 +25,7 @@ use slint::{
 };
 
 use crate::art::{self, Artwork};
+use crate::autoplay::{self, Autoplay};
 use crate::media::Media;
 use crate::model::{ItemModel, Rows, count, time, track_item};
 use crate::place::{self, Anchor};
@@ -41,6 +42,8 @@ use crate::{accent, tray};
 const SECTION: u32 = 50;
 /// A play counts after half the track or four minutes, as scrobblers do.
 const PLAYED_MS: u64 = 4 * 60 * 1000;
+/// Whoever leaves a track earlier doesn't want more like it.
+const SKIPPED_MS: u64 = 20 * 1000;
 /// How often the servers' favorites are fetched.
 const FAVORITES_EVERY: Duration = Duration::from_secs(60);
 /// The preferences' names.
@@ -136,6 +139,8 @@ pub struct Controller {
     /// The page's list, and what the search leaves of it.
     whole_list: RefCell<Rc<ItemModel>>,
     list: RefCell<Rc<ItemModel>>,
+    /// What it shows, if it has tracks.
+    list_query: RefCell<Option<TrackQuery>>,
     /// The Home section that fills the page.
     expanded: RefCell<Rc<ItemModel>>,
     recent_albums: RefCell<Rc<ItemModel>>,
@@ -151,6 +156,7 @@ pub struct Controller {
     /// The desktop's file dialog is open.
     choosing: Cell<bool>,
     queue: RefCell<Vec<LibraryTrack>>,
+    autoplay: RefCell<Autoplay>,
     listening: RefCell<Listening>,
     form: RefCell<Settings>,
     syncing: RefCell<HashSet<i64>>,
@@ -241,6 +247,8 @@ pub fn start(
         sections: RefCell::default(),
         hidden_sections: Cell::default(),
         queue: RefCell::default(),
+        autoplay: RefCell::default(),
+        list_query: RefCell::default(),
         listening: RefCell::default(),
         form: RefCell::default(),
         syncing: RefCell::default(),
@@ -496,7 +504,8 @@ impl Controller {
             let app = ui.global::<App>();
             app.get_sort_by_plays() && matches!(app.get_page(), Page::Tracks | Page::Favorites)
         });
-        self.show_list(title, false, move |library| {
+        let shown = Some(query.clone());
+        self.show_list(title, shown, move |library| {
             let mut tracks = library.db().tracks(&query, limit.then_some(500))?;
             if by_plays {
                 // Equal counts stay sorted by title.
@@ -507,13 +516,14 @@ impl Controller {
     }
 
     fn show_groups(&self, title: &str, by: GroupBy) {
-        self.show_list(title, true, move |library| Ok(Rows::Groups(library.db().groups(by)?)));
+        self.show_list(title, None, move |library| Ok(Rows::Groups(library.db().groups(by)?)));
     }
 
     fn show_list(
         &self,
         title: &str,
-        groups: bool,
+        // Without one it shows groups.
+        query: Option<TrackQuery>,
         rows: impl FnOnce(&Library) -> Result<Rows> + Send + 'static,
     ) {
         let version = self.list_version.get() + 1;
@@ -522,7 +532,8 @@ impl Controller {
         self.query(rows, move |c, rows| {
             if c.list_version.get() == version {
                 *c.whole_list.borrow_mut() = ItemModel::new(rows, &c.artwork);
-                c.with_app(|app| app.set_list_is_groups(groups));
+                c.with_app(|app| app.set_list_is_groups(query.is_none()));
+                *c.list_query.borrow_mut() = query;
                 c.search_list();
             }
         });
@@ -585,7 +596,7 @@ impl Controller {
         self.with_app(|app| app.set_artist_tab(tab));
         match tab {
             ArtistTab::Tracks => self.show_tracks(&artist.name, TrackQuery::Artist(artist.key)),
-            ArtistTab::Albums => self.show_list(&artist.name, true, move |library| {
+            ArtistTab::Albums => self.show_list(&artist.name, None, move |library| {
                 Ok(Rows::Groups(library.db().artist_albums(&artist.key)?))
             }),
         }
@@ -942,17 +953,73 @@ impl Controller {
 
     /// See `App.play` for the meaning of `section`.
     fn play(&self, section: i32, index: usize) {
-        let tracks = match section {
+        let mut has_an_order = false;
+        let mut tracks = match section {
             -1 => return self.player.jump(index),
-            -2 => self.list.borrow().tracks(),
+            -2 => {
+                has_an_order = self.list_query.borrow().as_ref().is_some_and(autoplay::has_an_order);
+                self.list.borrow().tracks()
+            }
             -3 => self.expanded.borrow().tracks(),
             _ => match self.sections.borrow().get(section as usize) {
                 Some(section) => section.model.tracks(),
                 None => return,
             },
         };
-        if index < tracks.len() {
+        if index >= tracks.len() {
+            return;
+        }
+        self.autoplay.borrow_mut().restart(!has_an_order);
+        if has_an_order {
             self.player.play(tracks, index);
+        } else {
+            // Autoplay finds the rest as soon as it plays.
+            self.player.play(vec![tracks.swap_remove(index)], 0);
+        }
+    }
+
+    // Autoplay
+
+    /// Looks for more tracks if the queue is about to end.
+    fn extend_queue(&self) {
+        // A queue that waits for its first track isn't about to end.
+        if self.listening.borrow().track.is_none() {
+            return;
+        }
+        let Some(request) = self.autoplay.borrow().request(&self.queue.borrow(), self.repeats()) else {
+            return;
+        };
+        self.autoplay.borrow_mut().pending = true;
+        let after = request.after;
+        self.spawn(
+            move |library| library.autoplay(&request.seeds, &request.heard, request.count),
+            move |c, found| {
+                c.autoplay.borrow_mut().pending = false;
+                if c.queue.borrow().last().map(|t| t.id) != Some(after) {
+                    // It has changed meanwhile.
+                    return c.extend_queue();
+                }
+                match found {
+                    Ok(tracks) if tracks.is_empty() || !c.autoplay.borrow().is_on() => {}
+                    Ok(tracks) => {
+                        c.autoplay.borrow_mut().offered(&tracks);
+                        c.player.extend(tracks, after);
+                    }
+                    Err(e) => log::warn!("Autoplay found nothing: {e}"),
+                }
+            },
+        );
+    }
+
+    fn repeats(&self) -> bool {
+        self.ui.upgrade().is_some_and(|ui| ui.global::<App>().get_repeat() != RepeatMode::Off)
+    }
+
+    /// Takes out what Autoplay added and nobody has heard yet.
+    fn drop_autoplay(&self) {
+        let waiting = self.autoplay.borrow().waiting(&self.queue.borrow());
+        if !waiting.is_empty() {
+            self.player.remove_upcoming(waiting);
         }
     }
 
@@ -969,6 +1036,11 @@ impl Controller {
                     let next = action == TrackAction::PlayNext;
                     let place = if next { "plays next" } else { "is at the end of the queue" };
                     c.message(&format!("\u{201c}{}\u{201d} {place}", track.title));
+                    if !next && !c.repeats() {
+                        // The user's own tracks come before those, and others follow.
+                        c.drop_autoplay();
+                    }
+                    c.autoplay.borrow_mut().adopt(track.id);
                     c.player.add(vec![track], next);
                 }
                 TrackAction::RemoveFromPlaylist => c.remove_from_playlist(track),
@@ -994,6 +1066,7 @@ impl Controller {
             app.set_repeat(mode);
             self.player.set_repeat(repeat);
         });
+        self.extend_queue();
     }
 
     // Radio
@@ -1041,6 +1114,7 @@ impl Controller {
     fn play_station(&self, index: usize) {
         let tracks: Vec<_> = self.stations.borrow().iter().map(Station::track).collect();
         if index < tracks.len() {
+            self.autoplay.borrow_mut().restart(false);
             self.player.play(tracks, index);
         }
     }
@@ -1838,7 +1912,11 @@ impl Controller {
                 }
                 let model = ItemModel::new(Rows::Tracks(upcoming.clone()), &self.artwork);
                 self.with_app(|app| app.set_queue(model.into()));
+                self.autoplay.borrow_mut().queue_changed(&upcoming);
+                let added = self.autoplay.borrow().waiting(&upcoming).len();
+                self.with_app(|app| app.set_autoplay_count(added as i32));
                 *self.queue.borrow_mut() = upcoming;
+                self.extend_queue();
             }
             Event::Started(track) => self.track_started(self.current_station(track)),
             Event::Position { ms, duration_ms } => self.position(ms, duration_ms),
@@ -1910,6 +1988,11 @@ impl Controller {
         });
         if let Some(media) = &mut *self.media.borrow_mut() {
             media.track(&track);
+        }
+        if !track.is_radio() {
+            let last = self.listening.borrow();
+            let skipped = last.track.as_ref().filter(|_| !last.counted && last.heard_ms < SKIPPED_MS);
+            self.autoplay.borrow_mut().started(track.id, skipped.map(|t| t.id));
         }
         *self.listening.borrow_mut() = Listening { track: Some(track.clone()), ..Listening::default() };
         self.update_media(Some(true));

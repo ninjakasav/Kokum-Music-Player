@@ -58,6 +58,12 @@ pub(crate) enum Command {
         tracks: Vec<LibraryTrack>,
         next: bool,
     },
+    /// Puts tracks at the end while the track with this id is the last one.
+    Extend {
+        tracks: Vec<LibraryTrack>,
+        after: i64,
+    },
+    RemoveUpcoming(Vec<i64>),
     /// Plays the nth upcoming track; 0 is the current one.
     Jump(usize),
     Toggle,
@@ -117,6 +123,15 @@ impl Player {
     /// Puts tracks after the current one, or at the end of the queue. Doesn't start playback.
     pub fn add(&self, tracks: Vec<LibraryTrack>, next: bool) {
         self.send(Command::Add { tracks, next });
+    }
+    /// Puts tracks at the end of the queue, unless its last track is no longer the one with the id
+    /// `after`.
+    pub fn extend(&self, tracks: Vec<LibraryTrack>, after: i64) {
+        self.send(Command::Extend { tracks, after });
+    }
+    /// Takes tracks out of the queue that haven't been played yet.
+    pub fn remove_upcoming(&self, ids: Vec<i64>) {
+        self.send(Command::RemoveUpcoming(ids));
     }
     pub fn jump(&self, upcoming: usize) {
         self.send(Command::Jump(upcoming));

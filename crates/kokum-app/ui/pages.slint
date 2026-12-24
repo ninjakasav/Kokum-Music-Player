@@ -27,6 +27,11 @@ component Carousel inherits VerticalLayout {
             text: App.queue-title;
             horizontal-stretch: 1;
         }
+        if App.autoplay-note != "": Label {
+            text: App.autoplay-note;
+            color: Theme.text-faint;
+            font-size: 12px;
+        }
         if App.queue.length > 0: TextLink {
             text: "Expand";
             label: "Expand: " + App.queue-title;
@@ -230,6 +235,11 @@ export component ExpandedSection inherits VerticalLayout {
         Heading {
             text: root.queue ? App.queue-title : App.expanded;
             horizontal-stretch: 1;
+        }
+        if root.queue && App.autoplay-note != "": Label {
+            text: App.autoplay-note;
+            color: Theme.text-faint;
+            font-size: 12px;
         }
         if !App.queue-only: TextLink {
             text: "Collapse";

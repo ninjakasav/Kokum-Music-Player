@@ -174,8 +174,10 @@ fn subsonic_reply(line: &str) -> (u16, &'static str, String) {
         )
     };
     let songs = r#"[{"id":"s1","title":"Tide","artist":"Maren","album":"Low","genre":"Ambient","year":2023,
-        "duration":245,"created":"2024-02-29T12:30:15Z","coverArt":"c1","starred":"2024-03-01T00:00:00Z","playCount":7,"played":"2024-03-02T00:00:00Z"},
-        {"id":2,"title":"Rain","artist":"KODA with Maren","artists":[{"id":"k","name":"KODA"},{"id":"m","name":"Maren"}],"album":"Low","duration":10,"isVideo":false}]"#;
+        "duration":245,"created":"2024-02-29T12:30:15Z","coverArt":"c1","starred":"2024-03-01T00:00:00Z","playCount":7,"played":"2024-03-02T00:00:00Z",
+        "bpm":92,"moods":["Calm"],"isrc":["USRC17607839"],"genres":[{"name":"Ambient"},{"name":"Drone"}],"replayGain":{"trackGain":-6.5}},
+        {"id":2,"title":"Rain","artist":"KODA with Maren","artists":[{"id":"k","name":"KODA"},{"id":"m","name":"Maren"}],"album":"Low","duration":10,"isVideo":false,
+        "bpm":0,"moods":null,"isrc":"","replayGain":{"trackGain":0},"genres":"odd"}]"#;
     let method = line.split("/rest/").nth(1).unwrap().split('.').next().unwrap();
     match method {
         _ if !line.contains("u=me&t=") => {
@@ -203,6 +205,27 @@ fn navidrome_and_subsonic() {
         assert!(library.db().sources().unwrap().is_empty());
 
         let good = settings(&[("url", &url), ("username", "me"), ("password", "sesame")]);
+        let provider = (library.registry().get(kind).unwrap().build)(&good).unwrap();
+        let mut traits = Vec::new();
+        let mut sink = |item| {
+            if let ScanItem::Track(track) = item {
+                traits.push(track.traits);
+            }
+            Ok(())
+        };
+        provider.scan(&KnownTracks::new(), &mut sink).unwrap();
+        let known = Traits {
+            genres: vec!["Ambient".into(), "Drone".into()],
+            moods: vec!["Calm".into()],
+            isrc: "USRC17607839".into(),
+            tempo: Some(92.0),
+            gain: Some(-6.5),
+            ..Traits::default()
+        };
+        // The second track has these fields, too, but nothing useful in them.
+        let nothing = Traits { genres: vec!["odd".into()], tempo: Some(0.0), ..Traits::default() };
+        assert_eq!(traits, [known, nothing]);
+
         let id = library.add_source(kind, "Home server", &good).unwrap();
         assert_eq!(sync(&library, id).unwrap().found, 2);
         assert!(log.lock().unwrap().iter().any(|l| l.contains(listing)), "{kind}");
@@ -230,6 +253,9 @@ fn navidrome_and_subsonic() {
         let playlist = library.db().playlists().unwrap().remove(0);
         assert_eq!((playlist.name.as_str(), playlist.track_count), ("Mix", 2));
         assert_eq!(titles(&library, TrackQuery::Playlist(playlist.id)), ["Rain", "Tide"]);
+
+        let next = library.autoplay(&[tide.id], &[tide.id], 5).unwrap();
+        assert_eq!(next.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["Rain"]);
 
         // The server's plays count here too.
         assert_eq!(tide.play_count, 7);
@@ -887,6 +913,10 @@ fn long_playlists_change_in_parts() {
 
 /// Takes a library back to the tables of version 5.
 const VERSION_5: &str = "
+    ALTER TABLE tracks DROP COLUMN genres; ALTER TABLE tracks DROP COLUMN moods;
+    ALTER TABLE tracks DROP COLUMN language; ALTER TABLE tracks DROP COLUMN isrc;
+    ALTER TABLE tracks DROP COLUMN tempo; ALTER TABLE tracks DROP COLUMN gain;
+    ALTER TABLE tracks DROP COLUMN released;
     DROP TABLE playlist_versions; DROP TABLE playlist_entries; DROP TABLE playlists;
          ALTER TABLE sources DROP COLUMN playlist_sync;
          ALTER TABLE sources DROP COLUMN playlists_synced_at;

@@ -3,11 +3,12 @@
 use std::sync::Arc;
 
 use serde::{Deserialize, Deserializer, de::DeserializeOwned};
+use serde_json::Value;
 use ureq::Agent;
 
 use super::http::{self, PAGE};
 use crate::provider::*;
-use crate::{Error, PlaylistSync, RemotePlaylist, Result, Track};
+use crate::{Error, PlaylistSync, RemotePlaylist, Result, Track, Traits};
 
 const FIELDS: &[Field] = &[
     Field {
@@ -156,7 +157,7 @@ impl SubsonicProvider {
     }
 
     fn change_playlist(&self, method: &str, params: &[(&str, &str)]) -> Result<()> {
-        self.call::<serde_json::Value>(method, params).map(drop).map_err(|e| match e {
+        self.call::<Value>(method, params).map(drop).map_err(|e| match e {
             // Such as a playlist that another user shares.
             Error::Auth(reason) => {
                 Error::Remote(format!("this account can't change the playlist ({reason})"))
@@ -245,6 +246,23 @@ struct Song {
     /// When it was last played; only from OpenSubsonic servers.
     played: Option<String>,
     is_video: bool,
+    /// The rest is only from OpenSubsonic servers.
+    genres: Value,
+    moods: Value,
+    isrc: Value,
+    bpm: Value,
+    replay_gain: Value,
+}
+
+/// The texts in a list, bare or as names, or a single one. These fields are extras, so an unusual
+/// server must not make the sync fail.
+fn texts(value: &Value) -> Vec<String> {
+    match value {
+        Value::String(text) => vec![text.clone()],
+        Value::Array(list) => list.iter().flat_map(texts).collect(),
+        Value::Object(named) => named.get("name").map(texts).unwrap_or_default(),
+        _ => Vec::new(),
+    }
 }
 
 #[derive(Deserialize, Default)]
@@ -274,6 +292,15 @@ impl From<Song> for Track {
             play_count: s.play_count,
             played_at: s.played.as_deref().and_then(http::unix_time),
             version: None,
+            traits: Traits {
+                genres: texts(&s.genres),
+                moods: texts(&s.moods),
+                isrc: texts(&s.isrc).into_iter().next().unwrap_or_default(),
+                tempo: s.bpm.as_f64().map(|t| t as f32),
+                // Servers say 0 when they don't know.
+                gain: s.replay_gain["trackGain"].as_f64().filter(|g| *g != 0.0).map(|g| g as f32),
+                ..Traits::default()
+            },
         }
     }
 }
@@ -301,7 +328,7 @@ impl LibraryProvider for SubsonicProvider {
     }
 
     fn check(&self) -> Result<()> {
-        self.call::<serde_json::Value>("ping", &[]).map(drop)
+        self.call::<Value>("ping", &[]).map(drop)
     }
 
     fn scan(&self, _known: &KnownTracks, sink: &mut ScanSink) -> Result<Scan> {
@@ -419,7 +446,7 @@ impl LibraryProvider for SubsonicProvider {
         if is_image {
             return Ok(Some(body));
         }
-        match parse::<serde_json::Value>(&body) {
+        match parse::<Value>(&body) {
             Err(Error::NotFound(_)) | Ok(_) => Ok(None),
             Err(e) => Err(e),
         }
@@ -517,11 +544,11 @@ impl LibraryProvider for SubsonicProvider {
 
     fn set_favorite(&self, remote_id: &str, favorite: bool) -> Result<()> {
         let method = if favorite { "star" } else { "unstar" };
-        self.call::<serde_json::Value>(method, &[("id", remote_id)]).map(drop)
+        self.call::<Value>(method, &[("id", remote_id)]).map(drop)
     }
 
     fn report_playback(&self, remote_id: &str, report: PlaybackReport) -> Result<()> {
         let submission = if report == PlaybackReport::Played { "true" } else { "false" };
-        self.call::<serde_json::Value>("scrobble", &[("id", remote_id), ("submission", submission)]).map(drop)
+        self.call::<Value>("scrobble", &[("id", remote_id), ("submission", submission)]).map(drop)
     }
 }

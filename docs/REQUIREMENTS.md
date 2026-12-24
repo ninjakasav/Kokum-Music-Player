@@ -44,6 +44,7 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 | L15 | Spellings of one name (case, accents, spaces, dots, hyphens, "&"/"and") are one artist. Can be turned off. Other names are merged or kept separate by hand; that is remembered and can be undone. Files and servers are never changed. | done |
 | L16 | Playlists are kept in Kokum and can have tracks of any source. Each source has a version of its own with only its tracks. | done |
 | L17 | Playlists sync for each source on its own: both ways, only from the server, or not at all. Changes on both sides are merged; one server's failure doesn't affect the others. Tracks that the library misses for a while are never taken out of a playlist. | done; making and filling one tried on a real Navidrome, the rest with mock servers |
+| L18 | Providers report tempo, mood, language, ISRC, loudness, all genres and the first release, where they have them. No feature needs them. | done |
 
 ## 2. Playback
 
@@ -83,6 +84,7 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 | U19 | Tracks have a menu on the right mouse button, in every list: favorite, play next, play last, add to a new or existing playlist, and remove from the open playlist. | done |
 | U20 | A new playlist can be made at any time, empty, with the queue, or with one track. | done |
 | U21 | Library sources shows for each source how its playlists sync, the result of the last playlist sync, and a note about its limits. | done |
+| U22 | Albums, playlists and favorites play in their own order, then end. A track played from any other list begins a queue made by Autoplay, which goes on: tracks of the same language, style and era, and of the same tempo and mood where tags tell. The user's own additions come first. | done |
 
 ## 4. Quality
 

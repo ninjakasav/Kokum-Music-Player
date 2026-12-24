@@ -8,7 +8,7 @@ use ureq::Agent;
 
 use super::http::{self, PAGE};
 use crate::provider::*;
-use crate::{Error, PlaylistSync, RemotePlaylist, Result, Track};
+use crate::{Error, PlaylistSync, RemotePlaylist, Result, Track, Traits};
 
 pub fn descriptor() -> ProviderDescriptor {
     ProviderDescriptor {
@@ -185,6 +185,8 @@ struct Item {
     date_created: Option<String>,
     #[serde(default)]
     user_data: Option<UserData>,
+    #[serde(default)]
+    normalization_gain: Option<f32>,
 }
 
 #[derive(Deserialize)]
@@ -221,7 +223,7 @@ impl From<Item> for Track {
             album: i.album.unwrap_or_default(),
             album_artist: i.album_artist.unwrap_or_default(),
             album_artists: i.album_artists.into_iter().map(|a| a.name).collect(),
-            genre: i.genres.into_iter().next().unwrap_or_default(),
+            genre: i.genres.first().cloned().unwrap_or_default(),
             year: i.production_year,
             track_no: i.index_number,
             disc_no: i.parent_index_number,
@@ -232,6 +234,8 @@ impl From<Item> for Track {
             play_count: user.play_count,
             played_at: user.last_played_date.as_deref().and_then(http::unix_time),
             version: None,
+            // Jellyfin has no tempo, language or ISRC.
+            traits: Traits { genres: i.genres, gain: i.normalization_gain, ..Traits::default() },
         }
     }
 }

@@ -26,6 +26,26 @@ pub struct Track {
     pub played_at: Option<i64>,
     /// Changes when the track changes, so that a rescan can skip it.
     pub version: Option<String>,
+    pub traits: Traits,
+}
+
+/// Tags that few tracks have, for finding tracks that go together. As the provider gives them:
+/// Autoplay makes sense of them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Traits {
+    /// All of them; may be empty when there is only [`Track::genre`].
+    pub genres: Vec<String>,
+    pub moods: Vec<String>,
+    /// A code or a name.
+    pub language: String,
+    /// The recording's code, which starts with a country.
+    pub isrc: String,
+    /// In beats per minute.
+    pub tempo: Option<f32>,
+    /// What ReplayGain would add, in decibels: the less, the louder the track.
+    pub gain: Option<f32>,
+    /// The year of the first release, if it isn't the year of this one.
+    pub released: Option<i32>,
 }
 
 /// A track in the index.
