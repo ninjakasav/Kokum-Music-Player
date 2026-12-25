@@ -1,0 +1,201 @@
+//! The dialog for playlists and stations, and the artwork that the user picks.
+
+use std::path::Path;
+use std::rc::Rc;
+
+use slint::{ComponentHandle, Image, Model};
+
+use super::texts::removal_note;
+use super::texts::rename_note;
+use super::{Controller, NewArt};
+use crate::art;
+use crate::{App, Dialog, Entry, EntryAction, Item};
+
+impl Controller {
+    /// Something from the menu of a playlist or station.
+    pub fn edit(self: &Rc<Self>, entry: Entry, id: i32, action: EntryAction) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let app = ui.global::<App>();
+        let playlist = entry == Entry::Playlist;
+        let items = if playlist { app.get_playlists() } else { app.get_stations() };
+        let Some(item) = items.iter().find(|i| i.id == id) else { return };
+        // Stations have the ids of their tracks.
+        let id = if playlist { i64::from(id) } else { -i64::from(id) };
+        match action {
+            EntryAction::ChooseArt => {
+                self.choose_picture(move |c, (data, _)| c.save_picture(playlist, id, Some(data)));
+            }
+            EntryAction::RemoveArt => self.save_picture(playlist, id, None),
+            EntryAction::Edit | EntryAction::Remove => {
+                let stations = self.stations.borrow();
+                let url = stations.iter().find(|s| !playlist && s.id == id).map_or("", |s| &s.url);
+                let dialog = match (action, playlist) {
+                    (EntryAction::Edit, true) => Dialog::RenamePlaylist,
+                    (EntryAction::Edit, false) => Dialog::EditStation,
+                    (_, true) => Dialog::RemovePlaylist,
+                    (_, false) => Dialog::RemoveStation,
+                };
+                if !playlist {
+                    self.edited.set(id);
+                    self.open_dialog(dialog, &item, url);
+                    if dialog == Dialog::RemoveStation {
+                        let note = format!("\u{201c}{}\u{201d} will be removed from the list.", item.title);
+                        app.set_dialog_note(note.into());
+                    }
+                    return;
+                }
+                self.query(
+                    move |library| library.playlist_servers(id),
+                    move |c, servers| {
+                        // It may have been renamed or removed meanwhile.
+                        let Some(ui) = c.ui.upgrade() else { return };
+                        let app = ui.global::<App>();
+                        let Some(item) = app.get_playlists().iter().find(|i| i64::from(i.id) == id) else {
+                            return;
+                        };
+                        c.edited.set(id);
+                        c.open_dialog(dialog, &item, "");
+                        let removing = dialog == Dialog::RemovePlaylist;
+                        app.set_dialog_on_server(removing && !servers.told.is_empty());
+                        let note = if removing {
+                            removal_note(&item.title, &servers)
+                        } else {
+                            rename_note(&servers)
+                        };
+                        app.set_dialog_note(note.into());
+                    },
+                );
+            }
+        }
+    }
+
+    pub(super) fn open_dialog(&self, dialog: Dialog, item: &Item, url: &str) {
+        *self.new_art.borrow_mut() = NewArt::Keep;
+        self.with_app(|app| {
+            app.set_dialog_name(item.title.clone());
+            app.set_dialog_url(url.into());
+            app.set_dialog_error("".into());
+            app.set_dialog_art(item.art.clone());
+            app.set_dialog_has_art(item.has_art);
+            app.set_dialog_busy(false);
+            app.set_dialog_note("".into());
+            app.set_dialog_on_server(false);
+            app.set_dialog_queue(0);
+            app.set_dialog_use_queue(false);
+            app.set_dialog(dialog);
+        });
+    }
+
+    /// Lets the user pick a picture with the desktop's own dialog.
+    pub(super) fn choose_picture(
+        self: &Rc<Self>,
+        then: impl FnOnce(&Rc<Self>, (Vec<u8>, art::Pixels)) + Send + 'static,
+    ) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        if self.choosing.replace(true) {
+            return;
+        }
+        let dialog = rfd::AsyncFileDialog::new()
+            .set_title("Choose artwork")
+            .add_filter("Pictures", &["jpg", "jpeg", "png", "webp"])
+            .set_parent(&ui.window().window_handle())
+            .pick_file();
+        let weak = Rc::downgrade(self);
+        let picked = slint::spawn_local(async move {
+            let file = dialog.await;
+            let Some(c) = weak.upgrade() else { return };
+            c.choosing.set(false);
+            if let Some(file) = file {
+                c.import_picture(file.path(), then);
+            }
+        });
+        if picked.is_err() {
+            self.choosing.set(false);
+        }
+    }
+
+    fn import_picture(
+        &self,
+        path: &Path,
+        then: impl FnOnce(&Rc<Self>, (Vec<u8>, art::Pixels)) + Send + 'static,
+    ) {
+        let path = path.to_owned();
+        self.spawn(
+            move |_| art::import(&path),
+            |c, picture| match picture {
+                Ok(picture) => then(c, picture),
+                Err(e) => {
+                    log::info!("a picture couldn't be used: {e:#}");
+                    let text = "Kokum can\u{2019}t read this picture. It takes JPEG, PNG and WebP files.";
+                    c.with_app(|app| match app.get_dialog() {
+                        Dialog::None => c.message(text),
+                        _ => app.set_dialog_error(text.into()),
+                    });
+                }
+            },
+        );
+    }
+
+    pub(super) fn show_dialog_art(&self, picture: Option<(Vec<u8>, art::Pixels)>) {
+        self.with_app(|app| {
+            app.set_dialog_error("".into());
+            app.set_dialog_has_art(picture.is_some());
+            *self.new_art.borrow_mut() = match picture {
+                Some((data, pixels)) => {
+                    app.set_dialog_art(Image::from_rgba8(pixels));
+                    NewArt::Picture(data)
+                }
+                None => NewArt::Remove,
+            };
+        });
+    }
+
+    fn save_picture(&self, playlist: bool, id: i64, picture: Option<Vec<u8>>) {
+        self.query(
+            move |library| {
+                let mut db = library.db();
+                if playlist {
+                    db.set_playlist_picture(id, picture.as_deref())
+                } else {
+                    db.set_station_picture(id, picture.as_deref())
+                }
+            },
+            move |c, ()| if playlist { c.refresh_playlists() } else { c.refresh_stations() },
+        );
+    }
+
+    pub(super) fn accept_dialog(&self) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let app = ui.global::<App>();
+        let (id, name) = (self.edited.get(), app.get_dialog_name().trim().to_owned());
+        let close = |app: &App| app.set_dialog(Dialog::None);
+        match app.get_dialog() {
+            Dialog::None => {}
+            Dialog::NewStation | Dialog::EditStation => {
+                self.save_station(id, name, app.get_dialog_url().into())
+            }
+            Dialog::NewPlaylist | Dialog::RenamePlaylist if name.is_empty() => {}
+            Dialog::NewPlaylist => {
+                close(&app);
+                let tracks = match self.first_track.get() {
+                    0 if app.get_dialog_use_queue() => self.queued(),
+                    0 => Vec::new(),
+                    track => vec![track],
+                };
+                self.create_playlist(name, tracks);
+            }
+            Dialog::RenamePlaylist => {
+                close(&app);
+                self.change_playlist(id, move |library| library.db().rename_playlist(id, &name));
+            }
+            Dialog::RemovePlaylist => {
+                close(&app);
+                self.change_playlist(id, move |library| library.remove_playlist(id));
+            }
+            Dialog::RemoveStation => {
+                close(&app);
+                self.query(move |library| library.db().remove_station(id), |c, ()| c.refresh_stations());
+            }
+        }
+    }
+}
