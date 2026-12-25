@@ -3,7 +3,8 @@
 use kokum_core::LibraryTrack;
 use kokum_player::Repeat;
 
-use super::{Controller, Listening, REPEAT, VOLUME};
+use super::{Controller, REPEAT, VOLUME};
+use crate::listening::Listening;
 use crate::saved::{self, Place};
 use crate::{Page, RepeatMode};
 
@@ -65,8 +66,7 @@ impl Controller {
         if let Some(media) = &mut *self.media.borrow_mut() {
             media.track(&track);
         }
-        *self.listening.borrow_mut() =
-            Listening { track: Some(track.clone()), position_ms: ms, ..Listening::default() };
+        *self.listening.borrow_mut() = Listening::to(track.clone(), ms);
         self.position(ms, track.duration_ms);
         self.update_media(Some(false));
         self.load_cover(track);
@@ -81,11 +81,10 @@ impl Controller {
         let Some(snapshot) = &*snapshot else { return Vec::new() };
         let listening = self.listening.borrow();
         // It is just being restored.
-        if listening.track.is_none() && !snapshot.tracks.is_empty() {
+        if listening.track().is_none() && !snapshot.tracks.is_empty() {
             return Vec::new();
         }
-        let ms = if listening.ended { 0 } else { listening.position_ms };
-        let place = Place { position: snapshot.position, ms }.text();
+        let place = Place { position: snapshot.position, ms: listening.resume_ms() }.text();
         let queue = saved::Queue::new(snapshot, self.autoplay.borrow().save());
         let queue = serde_json::to_string(&queue).unwrap_or_default();
         let mut saved = self.saved_queue.borrow_mut();

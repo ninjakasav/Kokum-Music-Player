@@ -6,15 +6,11 @@ use kokum_core::{LibraryTrack, PlaybackReport};
 use kokum_player::Event;
 use slint::{ComponentHandle, Image};
 
-use super::{Controller, Listening};
+use super::Controller;
 use crate::art;
+use crate::listening::Listening;
 use crate::model::{ItemModel, Rows, time, track_item};
 use crate::{App, Item, Page};
-
-/// A play counts after half the track or four minutes, as scrobblers do.
-const PLAYED_MS: u64 = 4 * 60 * 1000;
-/// Whoever leaves a track earlier doesn't want more like it.
-const SKIPPED_MS: u64 = 20 * 1000;
 
 impl Controller {
     pub(super) fn player_event(self: &Rc<Self>, event: Event) {
@@ -53,7 +49,7 @@ impl Controller {
                 }
             }
             Event::Stopped => {
-                self.listening.borrow_mut().ended = true;
+                self.listening.borrow_mut().end();
                 self.save_queue();
                 self.with_app(|app| app.set_playing(false));
                 self.update_media(None);
@@ -73,8 +69,7 @@ impl Controller {
 
     fn clear_player(&self) {
         *self.listening.borrow_mut() = Listening::default();
-        self.cover_accent.set(None);
-        self.follow_cover();
+        self.cover_color(None);
         self.with_app(|app| {
             app.set_has_track(false);
             app.set_live(false);
@@ -89,7 +84,7 @@ impl Controller {
 
     /// The station stays in the title, and its song takes the artist's place.
     fn stream_title(&self, song: &str) {
-        let Some(station) = self.listening.borrow().track.clone().filter(LibraryTrack::is_radio) else {
+        let Some(station) = self.listening.borrow().station().cloned() else {
             return;
         };
         let song = if song.trim().is_empty() { &station.artist } else { song.trim() };
@@ -105,12 +100,12 @@ impl Controller {
 
     pub(super) fn update_media(&self, playing: Option<bool>) {
         if let Some(media) = &mut *self.media.borrow_mut() {
-            media.state(playing, self.listening.borrow().position_ms);
+            media.state(playing, self.listening.borrow().position_ms());
         }
     }
 
     fn track_started(&self, track: LibraryTrack) {
-        let changed = self.listening.borrow().track.as_ref().map(|t| t.id) != Some(track.id);
+        let changed = self.listening.borrow().id() != Some(track.id);
         self.with_app(|app| {
             app.set_now(self.item_now(&track));
             app.set_live(track.is_radio());
@@ -121,11 +116,10 @@ impl Controller {
             media.track(&track);
         }
         if !track.is_radio() {
-            let last = self.listening.borrow();
-            let skipped = last.track.as_ref().filter(|_| !last.counted && last.heard_ms < SKIPPED_MS);
-            self.autoplay.borrow_mut().started(track.id, skipped.map(|t| t.id));
+            let skipped = self.listening.borrow().skipped();
+            self.autoplay.borrow_mut().started(track.id, skipped);
         }
-        *self.listening.borrow_mut() = Listening { track: Some(track.clone()), ..Listening::default() };
+        *self.listening.borrow_mut() = Listening::to(track.clone(), 0);
         self.update_media(Some(true));
 
         let id = track.id;
@@ -157,11 +151,10 @@ impl Controller {
     }
 
     fn show_cover(&self, id: i64, cover: Option<art::Cover>) {
-        if self.listening.borrow().track.as_ref().map(|t| t.id) != Some(id) {
+        if self.listening.borrow().id() != Some(id) {
             return;
         }
-        self.cover_accent.set(cover.as_ref().and_then(|c| c.accent));
-        self.follow_cover();
+        self.cover_color(cover.as_ref().and_then(|c| c.accent));
         self.with_app(|app| {
             app.set_has_backdrop(cover.is_some());
             let now = app.get_now();
@@ -188,19 +181,9 @@ impl Controller {
             app.set_position_text(time(ms).into());
             app.set_duration_text(if app.get_live() { "Live".into() } else { time(duration_ms).into() });
         });
-        let mut listening = self.listening.borrow_mut();
-        // Seeking isn't listening: only small steps forward count.
-        let step = ms.saturating_sub(listening.position_ms);
-        listening.position_ms = ms;
-        if step < 2000 {
-            listening.heard_ms += step;
-        }
-        if !listening.counted && duration_ms > 0 && listening.heard_ms >= PLAYED_MS.min(duration_ms / 2) {
-            listening.counted = true;
-            if let Some(track) = listening.track.clone() {
-                drop(listening);
-                self.report(track, PlaybackReport::Played);
-            }
+        let played = self.listening.borrow_mut().moved(ms, duration_ms);
+        if let Some(track) = played {
+            self.report(track, PlaybackReport::Played);
         }
     }
 

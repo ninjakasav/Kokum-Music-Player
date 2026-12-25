@@ -6,6 +6,7 @@ mod autoplay;
 mod controller;
 mod demo;
 mod identity;
+mod listening;
 #[cfg_attr(windows, path = "media_none.rs")]
 mod media;
 mod model;

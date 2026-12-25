@@ -1,12 +1,58 @@
 //! Pages, their lists, search, and the order of a list.
 
-use kokum_core::{Group, GroupBy, Library, Result, TrackQuery};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use kokum_core::{Group, GroupBy, Library, LibraryTrack, Result, TrackQuery};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use super::Controller;
+use crate::art::Artwork;
+use crate::autoplay;
 use crate::model::{ItemModel, Rows};
 use crate::order::Order;
 use crate::{App, Page, tray};
+
+/// The list of the page that is open.
+pub(super) struct Browser {
+    /// All of it, and what the search leaves.
+    whole: RefCell<Rc<ItemModel>>,
+    list: RefCell<Rc<ItemModel>>,
+    /// What it shows, if it has tracks.
+    query: RefCell<Option<TrackQuery>>,
+    /// Of the pages where it was changed.
+    orders: RefCell<Vec<(Page, Order)>>,
+    /// Rises with every change of the list, so that late results are dropped.
+    version: Cell<u32>,
+}
+
+impl Browser {
+    pub(super) fn new(artwork: &Rc<Artwork>) -> Self {
+        let empty = ItemModel::new(Rows::Tracks(Vec::new()), artwork);
+        Self {
+            whole: RefCell::new(empty.clone()),
+            list: RefCell::new(empty),
+            query: RefCell::default(),
+            orders: RefCell::default(),
+            version: Cell::default(),
+        }
+    }
+
+    /// The tracks that are shown.
+    pub(super) fn tracks(&self) -> Vec<LibraryTrack> {
+        self.list.borrow().tracks()
+    }
+
+    /// Also those that the search hides.
+    pub(super) fn all_tracks(&self) -> Vec<LibraryTrack> {
+        self.whole.borrow().tracks()
+    }
+
+    /// Whether the list is meant to be heard as it is.
+    pub(super) fn has_an_order(&self) -> bool {
+        self.query.borrow().as_ref().is_some_and(autoplay::has_an_order)
+    }
+}
 
 impl Controller {
     pub fn navigate(&self, page: Page) {
@@ -52,14 +98,14 @@ impl Controller {
     /// The order of the page's list, if it can be changed.
     fn order(&self) -> Option<Order> {
         let page = self.page()?;
-        let orders = self.orders.borrow();
+        let orders = self.browser.orders.borrow();
         orders.iter().find(|(p, _)| *p == page).map(|(_, order)| order.clone()).or_else(|| Order::of(page))
     }
 
     fn change_order(&self, change: impl FnOnce(&mut Order)) {
         let (Some(page), Some(mut order)) = (self.page(), self.order()) else { return };
         change(&mut order);
-        let mut orders = self.orders.borrow_mut();
+        let mut orders = self.browser.orders.borrow_mut();
         orders.retain(|(p, _)| *p != page);
         orders.push((page, order));
         drop(orders);
@@ -99,8 +145,8 @@ impl Controller {
         query: Option<TrackQuery>,
         rows: impl FnOnce(&Library) -> Result<Rows> + Send + 'static,
     ) {
-        let version = self.list_version.get() + 1;
-        self.list_version.set(version);
+        let version = self.browser.version.get() + 1;
+        self.browser.version.set(version);
         self.title(title);
         let order = self.order();
         self.with_app(|app| {
@@ -118,10 +164,10 @@ impl Controller {
             Ok(rows)
         };
         self.query(rows, move |c, rows| {
-            if c.list_version.get() == version {
-                *c.whole_list.borrow_mut() = ItemModel::new(rows, &c.artwork);
+            if c.browser.version.get() == version {
+                *c.browser.whole.borrow_mut() = ItemModel::new(rows, &c.artwork);
                 c.with_app(|app| app.set_list_is_groups(query.is_none()));
-                *c.list_query.borrow_mut() = query;
+                *c.browser.query.borrow_mut() = query;
                 c.search_list();
             }
         });
@@ -146,7 +192,7 @@ impl Controller {
     }
 
     pub(super) fn open_group(&self, row: usize) {
-        let list = self.list.borrow().clone();
+        let list = self.browser.list.borrow().clone();
         let Some(group) = list.group(row) else { return };
         match self.ui.upgrade().map(|ui| ui.global::<App>().get_page()) {
             Some(Page::Albums | Page::Artist) => self.show_album(group),
@@ -196,7 +242,7 @@ impl Controller {
         let Some(ui) = self.ui.upgrade() else { return };
         let app = ui.global::<App>();
         let typed = app.get_search_text();
-        let whole = self.whole_list.borrow().clone();
+        let whole = self.browser.whole.borrow().clone();
         // The library has searched for these.
         let done = matches!(app.get_page(), Page::Tracks | Page::Search);
         let list = if done || typed.trim().is_empty() {
@@ -205,7 +251,7 @@ impl Controller {
             ItemModel::new(whole.search(&typed), &self.artwork)
         };
         app.set_list(list.clone().into());
-        *self.list.borrow_mut() = list;
+        *self.browser.list.borrow_mut() = list;
     }
 
     pub fn search(&self, text: &str) {

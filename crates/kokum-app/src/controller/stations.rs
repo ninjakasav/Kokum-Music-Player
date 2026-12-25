@@ -3,8 +3,9 @@
 use kokum_core::{LibraryTrack, Station};
 use slint::ComponentHandle;
 
+use super::Controller;
+use super::dialogs::NewArt;
 use super::texts::sentence;
-use super::{Controller, NewArt};
 use crate::model::{ItemModel, Rows};
 use crate::{App, Dialog, Item};
 
@@ -26,9 +27,9 @@ impl Controller {
 
     /// Shows the new name and artwork of the station that is playing.
     fn station_changed(&self, stations: &[LibraryTrack]) {
-        let Some(old) = self.listening.borrow().track.clone().filter(LibraryTrack::is_radio) else { return };
+        let Some(old) = self.listening.borrow().station().cloned() else { return };
         let Some(new) = stations.iter().find(|s| s.id == old.id && **s != old).cloned() else { return };
-        self.listening.borrow_mut().track = Some(new.clone());
+        self.listening.borrow_mut().update(new.clone());
         self.with_app(|app| {
             // The song stays.
             let subtitle = app.get_now().subtitle;
@@ -58,13 +59,13 @@ impl Controller {
     }
 
     pub fn new_station(&self) {
-        self.edited.set(0);
+        self.editor.edited.set(0);
         self.open_dialog(Dialog::NewStation, &Item::default(), "");
     }
 
     /// Adds a station when `id` is 0. The dialog stays open until the address has answered.
     pub(super) fn save_station(&self, id: i64, name: String, url: String) {
-        let art = self.new_art.take();
+        let art = self.editor.new_art.take();
         self.with_app(|app| {
             app.set_dialog_busy(true);
             app.set_dialog_error("".into());
@@ -88,7 +89,7 @@ impl Controller {
                 c.with_app(|app| {
                     // The user may have closed it, or opened another one.
                     let same = matches!(app.get_dialog(), Dialog::NewStation | Dialog::EditStation)
-                        && c.edited.get() == id
+                        && c.editor.edited.get() == id
                         && app.get_dialog_busy();
                     match &result {
                         Ok(_) if same => app.set_dialog(Dialog::None),
@@ -97,7 +98,7 @@ impl Controller {
                             app.set_dialog_busy(false);
                             app.set_dialog_error(sentence(e).into());
                             // Unless another was picked meanwhile.
-                            let mut new = c.new_art.borrow_mut();
+                            let mut new = c.editor.new_art.borrow_mut();
                             if matches!(*new, NewArt::Keep) {
                                 *new = art;
                             }

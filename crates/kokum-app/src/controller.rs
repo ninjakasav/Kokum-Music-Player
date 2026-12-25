@@ -3,6 +3,7 @@
 //! The controller lives on the interface thread. Queries run in order on one worker thread; calls
 //! that may wait for a server or a disk get a thread of their own. Both report back with [`post`].
 
+mod accent;
 mod artists;
 mod browse;
 mod dialogs;
@@ -25,23 +26,26 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use kokum_core::{Group, Library, LibraryTrack, Result, Settings, Station, TrackQuery};
-use kokum_player::{BANDS, Options, Player, Snapshot};
-use slint::winit_030::winit::event::WindowEvent as WinitEvent;
+use kokum_core::{Library, LibraryTrack, Result, Settings, Station, TrackQuery};
+use kokum_player::{Options, Player, Snapshot};
 use slint::winit_030::{EventResult, WinitWindowAccessor};
-use slint::{CloseRequestResponse, ComponentHandle, LogicalSize, VecModel};
+use slint::{CloseRequestResponse, ComponentHandle};
 
+use self::accent::AccentChoice;
+use self::artists::ArtistPage;
+use self::browse::Browser;
+use self::dialogs::Editor;
+use self::visualizer::Visualizer;
+use self::window::WindowState;
 use crate::art::{self, Artwork};
 use crate::autoplay::Autoplay;
+use crate::listening::Listening;
 use crate::media::Media;
 use crate::model::{ItemModel, Rows};
-use crate::order::Order;
 use crate::place::Anchor;
-use crate::pointer::Pointer;
-use crate::visual::Visual;
-use crate::{App, MainWindow, Page, Tray, accent, session};
+use crate::{App, MainWindow, Page, session};
 
 /// How often the servers' favorites are fetched.
 const FAVORITES_EVERY: Duration = Duration::from_secs(60);
@@ -59,9 +63,6 @@ const SECTIONS: [(&str, &str); 5] = [
 ];
 /// Which of them are hidden.
 type Hidden = [bool; SECTIONS.len()];
-/// From a new window's first picture until the system can minimize it or put it in front.
-const NEW_WINDOW: Duration = Duration::from_millis(50);
-
 thread_local! {
     static CONTROLLER: RefCell<Option<Rc<Controller>>> = const { RefCell::new(None) };
 }
@@ -78,30 +79,10 @@ pub fn post(f: impl FnOnce(&Rc<Controller>) + Send + 'static) {
 
 type Job = Box<dyn FnOnce(&Library) + Send>;
 
-/// What a dialog does with the artwork.
-#[derive(Default)]
-enum NewArt {
-    #[default]
-    Keep,
-    Remove,
-    Picture(Vec<u8>),
-}
-
 struct HomeSection {
     title: &'static str,
     query: TrackQuery,
     model: Rc<ItemModel>,
-}
-
-/// The current track's progress towards counting as played.
-#[derive(Default)]
-struct Listening {
-    track: Option<LibraryTrack>,
-    position_ms: u64,
-    heard_ms: u64,
-    counted: bool,
-    /// The queue is over, and would begin its last track again.
-    ended: bool,
 }
 
 pub struct Controller {
@@ -113,27 +94,13 @@ pub struct Controller {
     jobs: Sender<Job>,
     sections: RefCell<Vec<HomeSection>>,
     hidden_sections: Cell<Hidden>,
-    /// The page's list, and what the search leaves of it.
-    whole_list: RefCell<Rc<ItemModel>>,
-    list: RefCell<Rc<ItemModel>>,
-    /// What it shows, if it has tracks.
-    list_query: RefCell<Option<TrackQuery>>,
-    /// Of the pages where it was changed.
-    orders: RefCell<Vec<(Page, Order)>>,
+    browser: Browser,
     /// The Home section that fills the page.
     expanded: RefCell<Rc<ItemModel>>,
     recent_albums: RefCell<Rc<ItemModel>>,
-    /// The artist whose page was opened last.
-    artist: RefCell<Option<Group>>,
-    artist_matches: RefCell<Rc<ItemModel>>,
+    artist: ArtistPage,
     stations: RefCell<Vec<Station>>,
-    /// The playlist or station in the dialog.
-    edited: Cell<i64>,
-    /// The track that a new playlist begins with, or 0.
-    first_track: Cell<i64>,
-    new_art: RefCell<NewArt>,
-    /// The desktop's file dialog is open.
-    choosing: Cell<bool>,
+    editor: Editor,
     queue: RefCell<Vec<LibraryTrack>>,
     autoplay: RefCell<Autoplay>,
     listening: RefCell<Listening>,
@@ -143,42 +110,15 @@ pub struct Controller {
     saved_queue: RefCell<(String, String)>,
     /// Waits until the volume stays the same.
     volume_timer: slint::Timer,
-    /// The accent color comes from the cover.
-    auto_accent: Cell<bool>,
-    cover_accent: Cell<Option<accent::Rgb>>,
+    accent: AccentChoice,
     form: RefCell<Settings>,
     syncing: RefCell<HashSet<i64>>,
     /// Sources whose playlists are being synced, once per request.
     playlist_syncs: RefCell<Vec<i64>>,
-    /// Rises with every change of the list, so that late results are dropped.
-    list_version: Cell<u32>,
     message_version: Cell<u32>,
-    full_size: Cell<Option<LogicalSize>>,
-    was_maximized: Cell<bool>,
-    /// The window is changing its size, between the animation and the mini player.
-    resizing: Cell<bool>,
-    /// What was asked for last, perhaps while resizing.
-    wants_mini: Cell<bool>,
-    pointer: Rc<Pointer>,
-    tray: RefCell<Option<Tray>>,
-    /// Neither minimized nor in the tray, as far as Kokum knows.
-    on_screen: Cell<bool>,
-    /// In the tray.
-    hidden: Cell<bool>,
-    /// Minimize it as soon as it is there.
-    start_minimized: Cell<bool>,
-    /// Bring it to the front as soon as it is there.
-    raise_new: Cell<bool>,
-    /// When the window lost the focus; `None` while it has it.
-    unfocused: Cell<Option<Instant>>,
-    anchor: Anchor,
-    corner: Cell<slint::PhysicalPosition>,
+    window: WindowState,
     favorites_timer: slint::Timer,
-    visual: RefCell<Visual>,
-    /// The visualizer's levels in the interface.
-    levels: Rc<VecModel<f32>>,
-    /// Runs only while something moves.
-    visual_timer: slint::Timer,
+    visualizer: Visualizer,
 }
 
 /// `covers` is the folder that keeps artwork.
@@ -216,17 +156,15 @@ pub fn start(
     let controller = Rc::new(Controller {
         ui: ui.as_weak(),
         player,
-        whole_list: RefCell::new(ItemModel::new(Rows::Tracks(Vec::new()), &artwork)),
-        list: RefCell::new(ItemModel::new(Rows::Tracks(Vec::new()), &artwork)),
+        browser: Browser::new(&artwork),
+        artist: ArtistPage::new(&artwork),
+        editor: Editor::default(),
+        accent: AccentChoice::default(),
+        window: WindowState::new(anchor),
+        visualizer: Visualizer::default(),
         expanded: RefCell::new(ItemModel::new(Rows::Tracks(Vec::new()), &artwork)),
         recent_albums: RefCell::new(ItemModel::new(Rows::Groups(Vec::new()), &artwork)),
-        artist: RefCell::default(),
-        artist_matches: RefCell::new(ItemModel::new(Rows::Groups(Vec::new()), &artwork)),
         stations: RefCell::default(),
-        edited: Cell::default(),
-        first_track: Cell::default(),
-        new_art: RefCell::default(),
-        choosing: Cell::default(),
         artwork,
         // The demo shouldn't take over the media keys.
         media: RefCell::new(if silent { None } else { Media::new() }),
@@ -236,36 +174,15 @@ pub fn start(
         hidden_sections: Cell::default(),
         queue: RefCell::default(),
         autoplay: RefCell::default(),
-        list_query: RefCell::default(),
-        orders: RefCell::default(),
         listening: RefCell::default(),
         snapshot: RefCell::default(),
         saved_queue: RefCell::default(),
         volume_timer: slint::Timer::default(),
-        auto_accent: Cell::default(),
-        cover_accent: Cell::default(),
         form: RefCell::default(),
         syncing: RefCell::default(),
         playlist_syncs: RefCell::default(),
-        list_version: Cell::default(),
         message_version: Cell::default(),
-        full_size: Cell::default(),
-        was_maximized: Cell::default(),
-        resizing: Cell::default(),
-        wants_mini: Cell::default(),
-        pointer: Rc::default(),
-        tray: RefCell::default(),
-        on_screen: Cell::default(),
-        hidden: Cell::default(),
-        start_minimized: Cell::default(),
-        raise_new: Cell::default(),
-        unfocused: Cell::new(Some(Instant::now())),
-        anchor,
-        corner: Cell::default(),
         favorites_timer: slint::Timer::default(),
-        visual: RefCell::default(),
-        levels: Rc::new(VecModel::from(vec![0.0; BANDS])),
-        visual_timer: slint::Timer::default(),
     });
     ui.global::<App>().set_anchored(anchor != Anchor::Unsupported);
     CONTROLLER.set(Some(controller.clone()));
@@ -297,7 +214,7 @@ pub fn open_window() -> anyhow::Result<()> {
 pub fn stop() {
     if let Some(controller) = CONTROLLER.take() {
         controller.save_now();
-        controller.tray.take();
+        controller.window.remove_tray();
         // Ending them properly takes up to a second, in which a new Kokum would find this one.
         std::mem::forget(controller.media.take());
     }
@@ -395,20 +312,7 @@ impl Controller {
         });
         let weak = Rc::downgrade(self);
         ui.window().on_winit_window_event(move |window, event| match weak.upgrade() {
-            Some(c) => {
-                if let WinitEvent::Focused(focused) = event {
-                    c.focus_changed(*focused);
-                }
-                if matches!(event, WinitEvent::RedrawRequested) {
-                    if c.raise_new.take() {
-                        slint::Timer::single_shot(NEW_WINDOW, || post(|c| c.raise()));
-                    }
-                    if c.start_minimized.take() {
-                        slint::Timer::single_shot(NEW_WINDOW, || post(|c| c.minimize()));
-                    }
-                }
-                c.pointer.event(window, event)
-            }
+            Some(c) => c.window_event(window, event),
             None => EventResult::Propagate,
         });
     }

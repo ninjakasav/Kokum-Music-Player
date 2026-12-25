@@ -132,7 +132,7 @@ impl Controller {
                 }
                 c.artwork.retry_missing();
                 c.library_changed();
-                let current = c.listening.borrow().track.as_ref().map(|t| t.id);
+                let current = c.listening.borrow().id();
                 c.tracks_changed(current.into_iter().collect());
             },
         );

@@ -1,15 +1,33 @@
 //! An artist's page, and which names are one artist.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use kokum_core::db::{MERGE_ARTISTS, SPLIT_ARTISTS};
 use kokum_core::{Group, Library, Result, TrackQuery};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::Controller;
+use crate::art::Artwork;
 use crate::model::{ItemModel, Rows};
 use crate::{App, ArtistRule, ArtistTab, Page};
 
 /// Artists offered for merging.
 const MATCHES: usize = 5;
+
+/// The page of one artist.
+pub(super) struct ArtistPage {
+    /// Whose page was opened last.
+    shown: RefCell<Option<Group>>,
+    matches: RefCell<Rc<ItemModel>>,
+}
+
+impl ArtistPage {
+    pub(super) fn new(artwork: &Rc<Artwork>) -> Self {
+        let empty = ItemModel::new(Rows::Groups(Vec::new()), artwork);
+        Self { shown: RefCell::default(), matches: RefCell::new(empty) }
+    }
+}
 
 impl Controller {
     pub fn open_artist(&self, artist: Group) {
@@ -22,12 +40,12 @@ impl Controller {
             app.set_artist_names_open(false);
         });
         let (key, shown) = (artist.key.clone(), artist.name.clone());
-        *self.artist.borrow_mut() = Some(artist);
+        *self.artist.shown.borrow_mut() = Some(artist);
         self.show_artist(tab);
         self.query(
             move |library| library.db().artist_names(&key),
             move |c, names| {
-                if c.artist.borrow().as_ref().is_some_and(|a| a.name == shown) {
+                if c.artist.shown.borrow().as_ref().is_some_and(|a| a.name == shown) {
                     let others = names.into_iter().filter(|n| *n != shown).map(SharedString::from);
                     let others = VecModel::from_iter(others);
                     c.with_app(|app| app.set_artist_names(ModelRc::new(others)));
@@ -37,7 +55,7 @@ impl Controller {
     }
 
     pub fn show_artist(&self, tab: ArtistTab) {
-        let Some(artist) = self.artist.borrow().clone() else { return };
+        let Some(artist) = self.artist.shown.borrow().clone() else { return };
         self.with_app(|app| app.set_artist_tab(tab));
         match tab {
             ArtistTab::Tracks => self.show_tracks(&artist.name, TrackQuery::Artist(artist.key)),
@@ -53,19 +71,19 @@ impl Controller {
     }
 
     pub(super) fn find_artists(&self, text: String) {
-        let Some(key) = self.artist.borrow().as_ref().map(|a| a.key.clone()) else { return };
+        let Some(key) = self.artist.shown.borrow().as_ref().map(|a| a.key.clone()) else { return };
         self.query(
             move |library| library.db().artist_matches(&key, &text, MATCHES),
             |c, matches| {
                 let model = ItemModel::new(Rows::Groups(matches), &c.artwork);
                 c.with_app(|app| app.set_artist_matches(model.clone().into()));
-                *c.artist_matches.borrow_mut() = model;
+                *c.artist.matches.borrow_mut() = model;
             },
         );
     }
 
     pub(super) fn merge_artist(&self, row: usize) {
-        let (artist, into) = (self.artist.borrow().clone(), self.artist_matches.borrow().group(row));
+        let (artist, into) = (self.artist.shown.borrow().clone(), self.artist.matches.borrow().group(row));
         if let (Some(artist), Some(into)) = (artist, into) {
             let name = into.name.clone();
             self.change_artists(Some(name), move |library| library.db().merge_artist(&artist.key, &into.key));
@@ -73,7 +91,7 @@ impl Controller {
     }
 
     pub(super) fn separate_artist(&self, name: String) {
-        let shown = self.artist.borrow().as_ref().map(|a| a.name.clone());
+        let shown = self.artist.shown.borrow().as_ref().map(|a| a.name.clone());
         self.change_artists(shown, move |library| library.db().separate_artist(&name));
     }
 

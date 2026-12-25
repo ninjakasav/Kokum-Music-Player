@@ -48,7 +48,7 @@ impl Controller {
             }
             let Some(playlist) = playlist else { return c.navigate(Page::Home) };
             let ids = |tracks: &[LibraryTrack]| tracks.iter().map(|t| t.id).collect::<Vec<_>>();
-            if ids(&tracks) == ids(&c.whole_list.borrow().tracks()) {
+            if ids(&tracks) == ids(&c.browser.all_tracks()) {
                 c.title(&playlist.name);
             } else {
                 c.show_tracks(&playlist.name, TrackQuery::Playlist(id));
@@ -62,8 +62,8 @@ impl Controller {
         self.query(
             move |library| Ok(if track == 0 { None } else { library.db().track(track).ok() }),
             move |c, first| {
-                c.edited.set(0);
-                c.first_track.set(first.as_ref().map_or(0, |t| t.id));
+                c.editor.edited.set(0);
+                c.editor.first_track.set(first.as_ref().map_or(0, |t| t.id));
                 c.open_dialog(Dialog::NewPlaylist, &Item::default(), "");
                 c.with_app(|app| {
                     app.set_dialog_queue(queue as i32);
@@ -82,7 +82,7 @@ impl Controller {
     }
 
     pub(super) fn create_playlist(&self, name: String, tracks: Vec<i64>) {
-        let from_menu = self.first_track.get() != 0;
+        let from_menu = self.editor.first_track.get() != 0;
         self.query(
             move |library| {
                 let mut db = library.db();

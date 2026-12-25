@@ -1,15 +1,37 @@
 //! The dialog for playlists and stations, and the artwork that the user picks.
 
+use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
 
 use slint::{ComponentHandle, Image, Model};
 
+use super::Controller;
 use super::texts::removal_note;
 use super::texts::rename_note;
-use super::{Controller, NewArt};
 use crate::art;
 use crate::{App, Dialog, Entry, EntryAction, Item};
+
+/// What the dialog is about.
+#[derive(Default)]
+pub(super) struct Editor {
+    /// The playlist or station, or 0 for a new one.
+    pub(super) edited: Cell<i64>,
+    /// The track that a new playlist begins with, or 0.
+    pub(super) first_track: Cell<i64>,
+    pub(super) new_art: RefCell<NewArt>,
+    /// The desktop's file dialog is open.
+    choosing: Cell<bool>,
+}
+
+/// What a dialog does with the artwork.
+#[derive(Default)]
+pub(super) enum NewArt {
+    #[default]
+    Keep,
+    Remove,
+    Picture(Vec<u8>),
+}
 
 impl Controller {
     /// Something from the menu of a playlist or station.
@@ -36,7 +58,7 @@ impl Controller {
                     (_, false) => Dialog::RemoveStation,
                 };
                 if !playlist {
-                    self.edited.set(id);
+                    self.editor.edited.set(id);
                     self.open_dialog(dialog, &item, url);
                     if dialog == Dialog::RemoveStation {
                         let note = format!("\u{201c}{}\u{201d} will be removed from the list.", item.title);
@@ -53,7 +75,7 @@ impl Controller {
                         let Some(item) = app.get_playlists().iter().find(|i| i64::from(i.id) == id) else {
                             return;
                         };
-                        c.edited.set(id);
+                        c.editor.edited.set(id);
                         c.open_dialog(dialog, &item, "");
                         let removing = dialog == Dialog::RemovePlaylist;
                         app.set_dialog_on_server(removing && !servers.told.is_empty());
@@ -70,7 +92,7 @@ impl Controller {
     }
 
     pub(super) fn open_dialog(&self, dialog: Dialog, item: &Item, url: &str) {
-        *self.new_art.borrow_mut() = NewArt::Keep;
+        *self.editor.new_art.borrow_mut() = NewArt::Keep;
         self.with_app(|app| {
             app.set_dialog_name(item.title.clone());
             app.set_dialog_url(url.into());
@@ -92,7 +114,7 @@ impl Controller {
         then: impl FnOnce(&Rc<Self>, (Vec<u8>, art::Pixels)) + Send + 'static,
     ) {
         let Some(ui) = self.ui.upgrade() else { return };
-        if self.choosing.replace(true) {
+        if self.editor.choosing.replace(true) {
             return;
         }
         let dialog = rfd::AsyncFileDialog::new()
@@ -104,13 +126,13 @@ impl Controller {
         let picked = slint::spawn_local(async move {
             let file = dialog.await;
             let Some(c) = weak.upgrade() else { return };
-            c.choosing.set(false);
+            c.editor.choosing.set(false);
             if let Some(file) = file {
                 c.import_picture(file.path(), then);
             }
         });
         if picked.is_err() {
-            self.choosing.set(false);
+            self.editor.choosing.set(false);
         }
     }
 
@@ -140,7 +162,7 @@ impl Controller {
         self.with_app(|app| {
             app.set_dialog_error("".into());
             app.set_dialog_has_art(picture.is_some());
-            *self.new_art.borrow_mut() = match picture {
+            *self.editor.new_art.borrow_mut() = match picture {
                 Some((data, pixels)) => {
                     app.set_dialog_art(Image::from_rgba8(pixels));
                     NewArt::Picture(data)
@@ -167,7 +189,7 @@ impl Controller {
     pub(super) fn accept_dialog(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
         let app = ui.global::<App>();
-        let (id, name) = (self.edited.get(), app.get_dialog_name().trim().to_owned());
+        let (id, name) = (self.editor.edited.get(), app.get_dialog_name().trim().to_owned());
         let close = |app: &App| app.set_dialog(Dialog::None);
         match app.get_dialog() {
             Dialog::None => {}
@@ -177,7 +199,7 @@ impl Controller {
             Dialog::NewPlaylist | Dialog::RenamePlaylist if name.is_empty() => {}
             Dialog::NewPlaylist => {
                 close(&app);
-                let tracks = match self.first_track.get() {
+                let tracks = match self.editor.first_track.get() {
                     0 if app.get_dialog_use_queue() => self.queued(),
                     0 => Vec::new(),
                     track => vec![track],

@@ -9,7 +9,7 @@ use crate::{App, Page};
 
 impl Controller {
     pub(super) fn toggle_favorite(&self) {
-        let Some(track) = self.listening.borrow().track.clone().filter(|t| !t.is_radio()) else { return };
+        let Some(track) = self.listening.borrow().song().cloned() else { return };
         let favorite = !track.favorite;
         self.set_favorite(track, favorite);
     }
@@ -39,14 +39,14 @@ impl Controller {
         };
         self.query(load, |c, tracks| {
             crate::model::tracks_changed(&tracks);
-            let current = c.listening.borrow().track.as_ref().map(|t| t.id);
+            let current = c.listening.borrow().id();
             if let Some(track) = tracks.into_iter().find(|t| Some(t.id) == current) {
                 c.with_app(|app| {
                     let (mut now, new) = (app.get_now(), track_item(&track));
                     (now.favorite, now.plays) = (new.favorite, new.plays);
                     app.set_now(now);
                 });
-                c.listening.borrow_mut().track = Some(track);
+                c.listening.borrow_mut().update(track);
             }
         });
     }
@@ -80,9 +80,7 @@ impl Controller {
     }
 
     fn show_favorite(&self, id: i64, favorite: bool) {
-        let mut listening = self.listening.borrow_mut();
-        if let Some(track) = listening.track.as_mut().filter(|t| t.id == id) {
-            track.favorite = favorite;
+        if self.listening.borrow_mut().set_favorite(id, favorite) {
             self.with_app(|app| {
                 let mut now = app.get_now();
                 now.favorite = favorite;

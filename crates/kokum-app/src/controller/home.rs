@@ -30,7 +30,7 @@ impl Controller {
 
     /// `all` also draws new random tracks.
     pub(super) fn refresh_home(&self, all: bool) {
-        let current = self.listening.borrow().track.as_ref().filter(|t| !t.is_radio()).map(|t| t.id);
+        let current = self.listening.borrow().song().map(|t| t.id);
         let mut wanted = vec![
             ("Recently Played", TrackQuery::RecentlyPlayed),
             ("Most Played", TrackQuery::MostPlayed),

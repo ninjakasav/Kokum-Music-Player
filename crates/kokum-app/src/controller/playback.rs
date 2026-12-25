@@ -7,7 +7,6 @@ use slint::ComponentHandle;
 use slint::platform::{PointerEventButton, WindowEvent};
 
 use super::{Controller, REPEAT, VOLUME, post};
-use crate::autoplay;
 use crate::{App, RepeatMode, TrackAction};
 
 impl Controller {
@@ -17,8 +16,8 @@ impl Controller {
         let mut tracks = match section {
             -1 => return self.player.jump(index),
             -2 => {
-                has_an_order = self.list_query.borrow().as_ref().is_some_and(autoplay::has_an_order);
-                self.list.borrow().tracks()
+                has_an_order = self.browser.has_an_order();
+                self.browser.tracks()
             }
             -3 => self.expanded.borrow().tracks(),
             _ => match self.sections.borrow().get(section as usize) {
@@ -41,7 +40,7 @@ impl Controller {
     /// Looks for more tracks if the queue is about to end.
     pub(super) fn extend_queue(&self) {
         // A queue that waits for its first track isn't about to end.
-        if self.listening.borrow().track.is_none() {
+        if self.listening.borrow().track().is_none() {
             return;
         }
         let Some(request) = self.autoplay.borrow().request(&self.queue.borrow(), self.repeats()) else {

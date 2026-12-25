@@ -3,11 +3,11 @@
 use std::rc::Rc;
 
 use kokum_core::db::{MERGE_ARTISTS, SPLIT_ARTISTS};
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::ComponentHandle;
 
 use super::home::hidden_sections;
 use super::{Controller, HIDDEN_SECTIONS};
-use crate::{Accent, App, CloseAction, Page, SettingsTab, StartAction, Theme, ViewMode, accent};
+use crate::{App, CloseAction, Page, SettingsTab, StartAction, ViewMode};
 
 const OPEN_LISTS: &str = "open-lists";
 const TRACKS_VIEW: &str = "tracks-view";
@@ -15,11 +15,6 @@ const GROUPS_VIEW: &str = "groups-view";
 const CLOSE_ACTION: &str = "close-action";
 const START_ACTION: &str = "start-action";
 const SHOW_TRAY: &str = "show-tray";
-/// "auto" or a color.
-const ACCENT: &str = "accent-color";
-const AUTO: &str = "auto";
-/// Only a color, before there was "auto".
-const OLD_ACCENT: &str = "accent";
 
 impl Controller {
     pub(super) fn restore_layout(&self) {
@@ -94,23 +89,9 @@ impl Controller {
             app.set_show_tray(self.saved(SHOW_TRAY).as_deref() != Some("no"));
             app.set_split_artists(self.saved(SPLIT_ARTISTS).as_deref() != Some("no"));
             app.set_merge_artists(self.saved(MERGE_ARTISTS).as_deref() != Some("no"));
-            let presets = accent::PRESETS.iter().filter_map(|(name, code)| {
-                let shade = accent::color(accent::parse(code)?);
-                Some(Accent { name: (*name).into(), code: (*code).into(), shade })
-            });
-            app.set_accents(ModelRc::new(VecModel::from_iter(presets)));
         });
         self.show_sections(hidden_sections(&self.saved(HIDDEN_SECTIONS).unwrap_or_default()));
-        // Violet was what everyone had, so only another color was somebody's choice.
-        let old = || self.saved(OLD_ACCENT).filter(|code| code != accent::PRESETS[0].1);
-        match self.saved(ACCENT).or_else(old).and_then(|code| accent::parse(&code)) {
-            Some(color) => self.show_accent(color),
-            None => {
-                self.auto_accent.set(true);
-                self.with_app(|app| app.set_accent_auto(true));
-                self.follow_cover();
-            }
-        }
+        self.restore_accent();
     }
 
     pub(super) fn save_window_options(self: &Rc<Self>) {
@@ -129,46 +110,6 @@ impl Controller {
         let tray = if app.get_show_tray() { "yes" } else { "no" };
         self.save(vec![(CLOSE_ACTION, close.into()), (START_ACTION, start.into()), (SHOW_TRAY, tray.into())]);
         self.refresh_tray();
-    }
-
-    pub(super) fn set_accent(&self, code: &str) {
-        match accent::parse(code) {
-            Some(color) => {
-                self.auto_accent.set(false);
-                self.with_app(|app| app.set_accent_auto(false));
-                self.show_accent(color);
-                self.save(vec![(ACCENT, accent::code(color))]);
-            }
-            None => self.with_app(|app| app.set_accent_error("A color looks like #7c6cff".into())),
-        }
-    }
-
-    pub fn set_auto_accent(&self) {
-        self.auto_accent.set(true);
-        self.with_app(|app| app.set_accent_auto(true));
-        self.follow_cover();
-        self.save(vec![(ACCENT, AUTO.into())]);
-    }
-
-    /// Without a cover, or one without colors, it is the design's color.
-    pub(super) fn follow_cover(&self) {
-        if self.auto_accent.get()
-            && let Some(color) = self.cover_accent.get().or_else(|| accent::parse(accent::PRESETS[0].1))
-        {
-            self.show_accent(color);
-        }
-    }
-
-    fn show_accent(&self, color: accent::Rgb) {
-        let Some(ui) = self.ui.upgrade() else { return };
-        let (app, theme) = (ui.global::<App>(), ui.global::<Theme>());
-        theme.set_accent(accent::color(accent::readable(color)));
-        theme.set_accent_fill(accent::color(color));
-        theme.set_on_accent(accent::color(accent::on(color)));
-        let code = SharedString::from(accent::code(color));
-        app.set_accent_code(code.clone());
-        app.set_accent_text(code);
-        app.set_accent_error("".into());
     }
 }
 
