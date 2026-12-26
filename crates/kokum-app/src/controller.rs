@@ -17,6 +17,7 @@ mod settings;
 mod sources;
 mod stations;
 mod texts;
+mod updates;
 mod visualizer;
 mod window;
 
@@ -37,6 +38,7 @@ use self::accent::AccentChoice;
 use self::artists::ArtistPage;
 use self::browse::Browser;
 use self::dialogs::Editor;
+use self::updates::Updates;
 use self::visualizer::Visualizer;
 use self::window::WindowState;
 use crate::art::{self, Artwork};
@@ -119,6 +121,7 @@ pub struct Controller {
     window: WindowState,
     favorites_timer: slint::Timer,
     visualizer: Visualizer,
+    updates: Updates,
 }
 
 /// `covers` is the folder that keeps artwork.
@@ -162,6 +165,7 @@ pub fn start(
         accent: AccentChoice::default(),
         window: WindowState::new(anchor),
         visualizer: Visualizer::default(),
+        updates: Updates::default(),
         expanded: RefCell::new(ItemModel::new(Rows::Tracks(Vec::new()), &artwork)),
         recent_albums: RefCell::new(ItemModel::new(Rows::Groups(Vec::new()), &artwork)),
         stations: RefCell::default(),
@@ -192,6 +196,7 @@ pub fn start(
     controller.with_app(|app| app.set_version(env!("CARGO_PKG_VERSION").into()));
     controller.restore_layout();
     controller.restore_settings();
+    controller.restore_updates();
     controller.restore_playback();
     controller.refresh_stations();
     controller.navigate(Page::Home);
@@ -293,6 +298,8 @@ impl Controller {
         on!(on_save_window_options, |c| c.save_window_options());
         on!(on_set_accent, |c, code| c.set_accent(&code));
         on!(on_set_auto_accent, |c| c.set_auto_accent());
+        on!(on_set_auto_update, |c, auto| c.set_auto_update(auto));
+        on!(on_check_for_updates, |c| c.check_for_updates(true));
         on!(on_set_field, |c, key, value| c.form.borrow_mut().insert(key.into(), value.into()));
         on!(on_clear_source_form, |c| c.clear_form());
         on!(on_add_source, |c, kind, name| c.add_source(kind.into(), name.into()));

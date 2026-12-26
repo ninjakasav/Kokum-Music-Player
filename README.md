@@ -62,6 +62,8 @@ Kokum is a native program written in Rust, with [Slint](https://slint.dev) for t
 - Playlists and stations with your own artwork, from a right click
 - An accent color that follows the album art, or any color you like
 - Home sections you can expand or hide, and a tray icon
+- Looks for updates when you ask, or once a day if you turn that on in Settings, under About, and links to
+  the file for the way you installed it
 
 ![Albums as a grid](docs/albums.png)
 
@@ -262,7 +264,7 @@ sync. If you delete a playlist on a server, only that server's tracks leave the 
 ## Your data
 
 - Kokum has no account, no ads and no telemetry. It connects only to the servers and radio stations you
-  add.
+  add, and to GitHub if you let it look for updates.
 - Passwords are kept in your system's keychain, never in Kokum's files.
 - Kokum never changes your music files.
 

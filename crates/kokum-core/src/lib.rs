@@ -10,6 +10,7 @@ pub mod provider;
 pub mod providers;
 pub mod radio;
 pub mod secrets;
+pub mod update;
 
 pub use error::{Error, Result};
 pub use library::{Library, PlaylistServers, SyncReport};

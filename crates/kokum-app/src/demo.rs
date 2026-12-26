@@ -4,9 +4,11 @@ use std::io::Cursor;
 use std::sync::{Arc, Mutex};
 
 use image::{ImageFormat, Rgb, RgbImage};
+use kokum_core::update::Release;
 use kokum_core::*;
 
 use crate::controller::post;
+use crate::install::Install;
 use crate::{ArtistTab, Entry, EntryAction, Page, SettingsTab, ViewMode};
 
 /// Title, artist, seconds, genre, year and cover colours.
@@ -228,6 +230,14 @@ pub fn present(page: Option<&str>) {
             "sources" => c.open_settings(SettingsTab::Sources),
             "settings" => c.open_settings(SettingsTab::General),
             "about" => c.open_settings(SettingsTab::About),
+            // As if a newer one was out, for the Arch package or for a build of one's own.
+            "update" | "update-page" => {
+                let files = vec!["kokum-9.9.9-1-x86_64.pkg.tar.zst".to_owned()];
+                let release = Release { version: "9.9.9".parse().expect("it is a version"), files };
+                let install = if page == "update" { Install::Arch } else { Install::Unknown };
+                c.show_update(&release, &install);
+                c.open_settings(SettingsTab::About);
+            }
             "appearance" => c.open_settings(SettingsTab::Appearance),
             "some-sections" => [0, 2, 4].into_iter().for_each(|s| c.toggle_section(s)),
             "no-sections" | "empty-queue" => (0..5).for_each(|s| c.toggle_section(s)),

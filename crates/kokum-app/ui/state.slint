@@ -235,6 +235,19 @@ export global App {
     in property <[ArtistRule]> artist-rules;
     // Such as "0.3.0".
     in property <string> version;
+    // Look for a newer version once a day.
+    in property <bool> update-auto;
+    in property <bool> update-checking;
+    in property <string> update-status;
+    // The newer version, if there is one, and the page that says what is new.
+    in property <string> update-version;
+    in property <string> update-page;
+    // The file for this kind of installation; empty if there is none.
+    in property <string> update-url;
+    // Such as "deb package".
+    in property <string> update-label;
+    in property <string> update-how;
+    in property <string> update-command;
 
     // Sources
     in property <[SourceItem]> sources;
@@ -301,6 +314,8 @@ export global App {
     callback toggle-section(int);
     callback save-artist-options();
     callback remove-artist-rule(name: string);
+    callback set-auto-update(bool);
+    callback check-for-updates();
 
     callback set-field(key: string, value: string);
     callback add-source(kind: string, name: string);

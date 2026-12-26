@@ -1,6 +1,6 @@
 import { ListView } from "std-widgets.slint";
 import { App, CloseAction, SettingsTab, StartAction, Theme, VisualizerMode } from "state.slint";
-import { Label, PillButton, TextField, TextLink } from "widgets.slint";
+import { Label, Mark, PillButton, TextField, TextLink } from "widgets.slint";
 import { SourcesPage } from "pages.slint";
 
 // A setting's name and explanation, with its choices below.
@@ -264,6 +264,69 @@ component AboutTab inherits VerticalLayout {
         }
     }
     Setting {
+        title: "Updates";
+        note: App.update-checking ? "Checking…" : App.update-status;
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            if App.update-version != "": PillButton {
+                primary: true;
+                text: App.update-url != "" ? "Download the " + App.update-label : "Open the download page";
+                clicked => { Platform.open-url(App.update-url != "" ? App.update-url : App.update-page); }
+            }
+            if App.update-version != "" && App.update-url != "": PillButton {
+                text: "What's new";
+                clicked => { Platform.open-url(App.update-page); }
+            }
+            PillButton {
+                text: "Check now";
+                enabled: !App.update-checking;
+                clicked => { App.check-for-updates(); }
+            }
+        }
+        if App.update-version != "" && App.update-url != "": VerticalLayout {
+            padding-top: 4px;
+            spacing: 6px;
+            Text {
+                text: App.update-how;
+                color: Theme.text-faint;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+            Rectangle {
+                height: 34px;
+                border-radius: 8px;
+                background: Theme.surface-1;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    // To be selected and copied.
+                    TextInput {
+                        text: App.update-command;
+                        read-only: true;
+                        single-line: true;
+                        color: Theme.text;
+                        selection-background-color: Theme.accent-fill;
+                        selection-foreground-color: Theme.on-accent;
+                        font-family: "monospace";
+                        font-size: 12px;
+                        vertical-alignment: center;
+                        accessible-label: "Command for the update";
+                    }
+                }
+            }
+        }
+    }
+    Setting {
+        title: "Check for updates automatically";
+        note: "Once a day, Kokum asks GitHub for the latest version and tells you if it is newer. Nothing about your library is sent.";
+        Choices {
+            names: ["On", "Off"];
+            chosen: App.update-auto ? 0 : 1;
+            picked(i) => { App.set-auto-update(i == 0); }
+        }
+    }
+    Setting {
         title: "Free software";
         note: "Kokum comes under the GNU General Public License, version 3, without any warranty.";
         HorizontalLayout {
@@ -284,10 +347,12 @@ component AboutTab inherits VerticalLayout {
 component Tab inherits Rectangle {
     in property <string> text;
     in property <bool> active;
+    // Something new is there.
+    in property <bool> marked;
     callback clicked <=> area.clicked;
     height: 40px;
     accessible-role: tab;
-    accessible-label: root.text;
+    accessible-label: root.marked ? root.text + ", update available" : root.text;
     accessible-item-selected: root.active;
     accessible-action-default => { area.clicked(); }
     HorizontalLayout {
@@ -305,6 +370,10 @@ component Tab inherits Rectangle {
         height: 2px;
         border-radius: 1px;
         background: root.active ? Theme.accent : transparent;
+    }
+    if root.marked: Mark {
+        x: parent.width - 2px;
+        y: 10px;
     }
     area := TouchArea { }
 }
@@ -324,6 +393,7 @@ export component SettingsPage inherits VerticalLayout {
             ]: Tab {
                 text: entry.text;
                 active: App.settings-tab == entry.tab;
+                marked: entry.tab == SettingsTab.about && App.update-version != "";
                 clicked => { App.open-settings(entry.tab); }
             }
         }

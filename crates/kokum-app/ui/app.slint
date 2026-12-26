@@ -212,6 +212,7 @@ component LeftSidebar inherits Rectangle {
         }
         NavItem {
             text: "Settings";
+            marked: App.update-version != "";
             icon: @image-url("icons/settings.svg");
             active: App.page == Page.settings;
             clicked => { App.navigate(Page.settings); }

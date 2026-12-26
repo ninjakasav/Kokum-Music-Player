@@ -246,17 +246,26 @@ export component PillButton inherits Rectangle {
     area := TouchArea { enabled: root.enabled; }
 }
 
+// Says that something new is there.
+export component Mark inherits Rectangle {
+    width: 7px;
+    height: 7px;
+    border-radius: 3.5px;
+    background: Theme.accent;
+}
+
 export component NavItem inherits Rectangle {
     in property <string> text;
     in property <image> icon;
     in property <bool> active;
+    in property <bool> marked;
     callback clicked <=> area.clicked;
 
     height: 40px;
     border-radius: 20px;
     background: root.active ? Theme.accent-soft : area.has-hover ? Theme.surface-1 : transparent;
     accessible-role: button;
-    accessible-label: root.text;
+    accessible-label: root.marked ? root.text + ", update available" : root.text;
     accessible-action-default => { area.clicked(); }
     HorizontalLayout {
         padding-left: 12px;
@@ -278,6 +287,9 @@ export component NavItem inherits Rectangle {
             font-weight: root.active ? 500 : 400;
             color: root.active ? Theme.accent : Theme.text;
         }
+    }
+    if root.marked: Mark {
+        x: parent.width - 20px;
     }
     area := TouchArea { }
 }
