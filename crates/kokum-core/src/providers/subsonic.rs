@@ -6,9 +6,10 @@ use serde::{Deserialize, Deserializer, de::DeserializeOwned};
 use serde_json::Value;
 use ureq::Agent;
 
+use super::best;
 use super::http::{self, PAGE};
 use crate::provider::*;
-use crate::{Error, PlaylistSync, RemotePlaylist, Result, Track, Traits};
+use crate::{Error, LibraryTrack, Lyrics, LyricsLine, PlaylistSync, RemotePlaylist, Result, Track, Traits};
 
 const FIELDS: &[Field] = &[
     Field {
@@ -154,6 +155,65 @@ impl SubsonicProvider {
         let list = self.call::<One>("getPlaylist", &[("id", remote_id)])?.playlist;
         let complete = list.song_count.is_none_or(|count| count == list.entry.len());
         Ok((list.entry.into_iter().map(|e| e.id).collect(), complete))
+    }
+
+    /// `None` if the server doesn't know this newer way.
+    fn lyrics_by_id(&self, remote_id: &str) -> Result<Option<Vec<Lyrics>>> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Reply {
+            lyrics_list: Option<List>,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct List {
+            #[serde(default)]
+            structured_lyrics: Vec<Structured>,
+        }
+        /// One language, or the same lyrics with and without times.
+        #[derive(Deserialize)]
+        struct Structured {
+            /// In milliseconds; what is positive lets the lines begin earlier.
+            #[serde(default)]
+            offset: f64,
+            #[serde(default)]
+            line: Vec<Line>,
+        }
+        #[derive(Deserialize)]
+        struct Line {
+            start: Option<f64>,
+            #[serde(default)]
+            value: String,
+        }
+        let list = match self.call::<Reply>("getLyricsBySongId", &[("id", remote_id)]) {
+            Ok(Reply { lyrics_list: Some(list) }) => list,
+            Ok(_) | Err(Error::Remote(_) | Error::NotFound(_)) => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let line = |l: Line| LyricsLine { ms: l.start.map(|ms| ms.max(0.0) as u64), text: l.value };
+        let read = |s: Structured| {
+            let lyrics = Lyrics::new(s.line.into_iter().map(line).collect())?;
+            Some(lyrics.earlier(s.offset as i64))
+        };
+        Ok(Some(list.structured_lyrics.into_iter().filter_map(read).collect()))
+    }
+
+    fn lyrics_by_name(&self, artist: &str, title: &str) -> Result<Option<Lyrics>> {
+        #[derive(Deserialize)]
+        struct Reply {
+            #[serde(default)]
+            lyrics: Text,
+        }
+        #[derive(Deserialize, Default)]
+        struct Text {
+            #[serde(default)]
+            value: String,
+        }
+        match self.call::<Reply>("getLyrics", &[("artist", artist), ("title", title)]) {
+            Ok(reply) => Ok(Lyrics::parse(&reply.lyrics.value)),
+            Err(Error::Remote(_) | Error::NotFound(_)) => Ok(None),
+            Err(e) => Err(e),
+        }
     }
 
     fn change_playlist(&self, method: &str, params: &[(&str, &str)]) -> Result<()> {
@@ -427,6 +487,13 @@ impl LibraryProvider for SubsonicProvider {
             // Not every server has the right code for it.
             Err(Error::NotFound(_) | Error::Remote(_)) => Ok(false),
             Err(e) => Err(e),
+        }
+    }
+
+    fn lyrics(&self, track: &LibraryTrack) -> Result<Option<Lyrics>> {
+        match self.lyrics_by_id(&track.remote_id)? {
+            Some(found) => Ok(best(found)),
+            None => self.lyrics_by_name(&track.artist, &track.title),
         }
     }
 

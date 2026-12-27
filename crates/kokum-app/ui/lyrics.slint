@@ -1,0 +1,159 @@
+// The lyrics of the current track, in place of the page.
+
+import { App, Lyrics, LyricsState, Theme } from "state.slint";
+import { IconButton, Label, MessageBar, PillButton, TrackLinks } from "widgets.slint";
+
+component Note inherits Text {
+    horizontal-alignment: center;
+    vertical-alignment: center;
+    wrap: word-wrap;
+    font-size: 14px;
+    color: Theme.text-dim;
+}
+
+// Plain text, for lyrics without times.
+component PlainLyrics inherits Flickable {
+    content-height: max(root.height, text.preferred-height + 48px);
+    text := VerticalLayout {
+        width: root.width;
+        alignment: start;
+        padding-top: 24px;
+        padding-left: 24px;
+        padding-right: 24px;
+        spacing: 8px;
+        for line in Lyrics.lines: Text {
+            text: line;
+            font-size: 17px;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            color: Theme.text;
+        }
+    }
+}
+
+// The current line stays in the middle, until the user scrolls.
+component TimedLyrics inherits Rectangle {
+    property <bool> following: true;
+    // Where the middle of the current line is on its way to the middle of the page.
+    property <length> centered: -1px;
+
+    function show(middle: length) {
+        root.centered = middle;
+        list.content-y = -clamp(middle - list.height / 2, 0px, max(0px, list.content-height - list.height));
+    }
+
+    clip: true;
+    list := Flickable {
+        content-height: text.preferred-height;
+        // Only when `show` moves it, not while the user does.
+        animate content-y { duration: 350ms; easing: ease-out; }
+        flicked => {
+            root.following = false;
+            root.centered = -1px;
+            back.restart();
+        }
+        text := VerticalLayout {
+            width: list.width;
+            // The first and the last line can get to the middle, too.
+            padding-top: list.height / 2 - 24px;
+            padding-bottom: list.height / 2 - 24px;
+            for line[i] in Lyrics.lines: Rectangle {
+                property <bool> current: i == Lyrics.current;
+                property <length> middle: self.y + self.height / 2;
+                height: words.preferred-height + 18px;
+                // Also at the start, and when the window gets another size.
+                Timer {
+                    interval: 16ms;
+                    running: current && root.following && abs((middle - root.centered) / 1px) > 1;
+                    triggered => { root.show(middle); }
+                }
+                words := Text {
+                    // Room to grow in.
+                    width: parent.width * 0.84;
+                    height: 100%;
+                    text: line;
+                    font-size: 20px;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    color: current ? Theme.accent : area.has-hover ? Theme.text : Theme.text.with-alpha(0.45);
+                    transform-scale: current ? 1.15 : 1;
+                    animate color, transform-scale { duration: 250ms; easing: ease-out; }
+                }
+                area := TouchArea {
+                    mouse-cursor: pointer;
+                    accessible-role: button;
+                    accessible-label: line;
+                    accessible-action-default => { self.clicked(); }
+                    clicked => {
+                        Lyrics.jump(i);
+                        root.following = true;
+                    }
+                }
+            }
+        }
+    }
+    back := Timer {
+        interval: 4s;
+        running: !root.following;
+        triggered => { root.following = true; }
+    }
+}
+
+export component LyricsPage inherits VerticalLayout {
+    padding: 12px;
+    padding-left: 16px;
+    padding-right: 16px;
+    spacing: 8px;
+    HorizontalLayout {
+        height: 48px;
+        spacing: 16px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Label {
+                text: App.has-track ? App.now.title : "Nothing playing";
+                font-size: 20px;
+                font-weight: 600;
+            }
+            TrackLinks {
+                height: 18px;
+                show-album: true;
+                item: App.now;
+                size: 13px;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: @image-url("icons/close.svg");
+                icon-size: 11px;
+                label: "Close lyrics";
+                clicked => { Lyrics.shown = false; }
+            }
+        }
+    }
+    if App.message != "": MessageBar { }
+    Rectangle {
+        vertical-stretch: 1;
+        // One for each track, so that it begins at the top.
+        if Lyrics.state == LyricsState.timed: TimedLyrics { }
+        if Lyrics.state == LyricsState.plain: PlainLyrics { }
+        if Lyrics.state == LyricsState.loading: Note { text: "Looking for lyrics…"; }
+        if Lyrics.state == LyricsState.none: Note { text: App.live ? "Radio stations have no lyrics." : "No lyrics for this track."; }
+        if Lyrics.state == LyricsState.failed: VerticalLayout {
+            alignment: center;
+            spacing: 12px;
+            Note { text: Lyrics.error; }
+            HorizontalLayout {
+                alignment: center;
+                PillButton {
+                    text: "Try again";
+                    clicked => { Lyrics.load(); }
+                }
+            }
+        }
+    }
+}

@@ -79,6 +79,7 @@ impl Controller {
 
     fn clear_player(&self) {
         *self.listening.borrow_mut() = Listening::default();
+        self.load_lyrics();
         self.cover_color(None);
         self.with_app(|app| {
             app.set_has_track(false);
@@ -130,6 +131,7 @@ impl Controller {
             self.autoplay.borrow_mut().started(track.id, skipped);
         }
         *self.listening.borrow_mut() = Listening::to(track.clone(), 0);
+        self.load_lyrics();
         self.update_media(Some(true));
 
         let id = track.id;
@@ -191,6 +193,7 @@ impl Controller {
             app.set_position_text(time(ms).into());
             app.set_duration_text(if app.get_live() { "Live".into() } else { time(duration_ms).into() });
         });
+        self.follow_lyrics(ms);
         let played = self.listening.borrow_mut().moved(ms, duration_ms);
         if let Some(track) = played {
             self.report(track, PlaybackReport::Played);

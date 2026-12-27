@@ -90,6 +90,7 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 | U23 | Tracks, favorites, albums and artists can be sorted from a menu that shows the direction of each choice; choosing the same again turns it around. Shuffle gives them a new random order with every click, until a sorting is chosen. Each page has its own, until Kokum restarts. A search in Tracks has the best matches first, unless another sorting than by title is chosen. | done |
 | U24 | Tracks in a playlist and in the queue can be put in another order, by dragging or from the menu. Servers get a playlist's new order 2 seconds after the last move, and it survives tracks being added or removed there meanwhile. | done; tried with made-up pointer events and mock servers |
 | U25 | A source's address, user, password, folder and name can be changed. Nothing is saved unless it works, and unless some of the source's tracks and playlists are there: with other music, the next sync would remove what Kokum knows. The saved password never reaches the window. | done; tried with mock servers and local folders |
+| U26 | Lyrics of the current track in place of the page: from an `.lrc` file, tags, or the server, never from a website. With times, the current line is marked and stays in the middle, and a click on a line jumps to it. | done; tried with sample data, files and mock servers |
 
 ## 4. Quality
 

@@ -64,6 +64,7 @@ impl Controller {
             media.track(&track);
         }
         *self.listening.borrow_mut() = Listening::to(track.clone(), ms);
+        self.load_lyrics();
         self.position(ms, track.duration_ms);
         self.update_media(Some(false));
         self.load_cover(track);

@@ -1,14 +1,15 @@
-import { App, Dialog, Entry, EntryAction, History, Item, Page, SortOption, Sources, Theme, ViewMode } from "state.slint";
+import { App, Dialog, Entry, EntryAction, History, Item, Lyrics, Page, SortOption, Sources, Theme, ViewMode } from "state.slint";
 import {
-    Art, ChevronButton, IconButton, Label, MediaRow, NavItem, PillButton, TextField, ViewSwitch
+    Art, ChevronButton, IconButton, Label, MediaRow, MessageBar, NavItem, PillButton, TextField, ViewSwitch
 } from "widgets.slint";
 import { NowPlaying, TitleBar, Visualizer } from "player.slint";
 import { ArtistPage, EmptyLibrary, ExpandedSection, HomePage, ListPage } from "pages.slint";
+import { LyricsPage } from "lyrics.slint";
 import { SettingsPage } from "settings.slint";
 import { DialogLayer } from "dialog.slint";
 import { Tray } from "tray.slint";
 
-export { App, History, Sources, Theme, Tray }
+export { App, History, Lyrics, Sources, Theme, Tray }
 
 component Line inherits Rectangle {
     height: 1px;
@@ -319,7 +320,10 @@ component Center inherits Rectangle {
         || App.page == Page.albums || App.page == Page.artists;
     // The window has little room.
     in property <bool> narrow;
+    if Lyrics.shown: LyricsPage { }
+    // Only hidden, so that it is as before when the lyrics close.
     VerticalLayout {
+        visible: !Lyrics.shown;
         padding: 12px;
         padding-left: 16px;
         padding-right: 16px;
@@ -374,18 +378,7 @@ component Center inherits Rectangle {
                 edited(text) => { App.search(text); }
             }
         }
-        if App.message != "": Rectangle {
-            height: 32px;
-            border-radius: 10px;
-            background: #ff5f5726;
-            Label {
-                x: 12px;
-                width: parent.width - 24px;
-                height: 100%;
-                text: App.message;
-                font-size: 12px;
-            }
-        }
+        if App.message != "": MessageBar { }
         if App.page == Page.home && !App.library-empty && App.expanded == "" && !App.queue-only: HomePage { vertical-stretch: 1; }
         if App.page == Page.home && !App.library-empty && (App.expanded != "" || App.queue-only): ExpandedSection { vertical-stretch: 1; }
         if App.page == Page.home && App.library-empty: EmptyLibrary { vertical-stretch: 1; }
@@ -411,6 +404,21 @@ component RightSidebar inherits Rectangle {
                 color: Theme.text-dim;
                 horizontal-stretch: 1;
             }
+            VerticalLayout {
+                alignment: center;
+                // Next to the button for the mini player.
+                padding-right: 32px;
+                PillButton {
+                    height: 24px;
+                    text: "Lyrics";
+                    active: Lyrics.shown;
+                    enabled: Lyrics.shown || (App.has-track && !App.live);
+                    clicked => {
+                        Lyrics.shown = !Lyrics.shown;
+                        Lyrics.load();
+                    }
+                }
+            }
         }
         NowPlaying { spacing: 16px; }
     }
@@ -433,6 +441,10 @@ export component MainWindow inherits Window {
         key-pressed(event) => {
             if event.text == " " {
                 App.toggle();
+                return accept;
+            }
+            if event.text == Key.Escape && Lyrics.shown {
+                Lyrics.shown = false;
                 return accept;
             }
             if event.text == Key.RightArrow {

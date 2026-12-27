@@ -343,6 +343,11 @@ fn jellyfin_signs_in_again_when_its_token_expires() {
                 json("{}")
             }
             l if l.contains("filters=IsFavorite") && !*favorite.lock().unwrap() => json(r#"{"Items":[]}"#),
+            // It has them once, then not any more.
+            "GET /Audio/j1/Lyrics" if *favorite.lock().unwrap() => json(
+                r#"{"Metadata":{"IsSynced":true},"Lyrics":[{"Text":"One","Start":10000000},{"Text":"Two","Start":25000000}]}"#,
+            ),
+            "GET /Audio/j1/Lyrics" => (404, "text/plain", String::new()),
             l if l.contains("ids=j1") => json(r#"{"Items":[{"Id":"j1"}]}"#),
             l if l.contains("ids=") => json(r#"{"Items":[]}"#),
             l if l.contains("includeItemTypes=Audio") => json(
@@ -376,7 +381,9 @@ fn jellyfin_signs_in_again_when_its_token_expires() {
     let stream = library.stream(&track).unwrap();
     assert_eq!(stream.location, format!("{url}/Audio/j1/stream?static=true"));
     assert_eq!(stream.headers[0].1, "MediaBrowser Token=\"t2\"");
+    assert_eq!(lyrics(&library, "Orbit").unwrap(), "1000 One|2500 Two");
     library.set_favorite(&track, false).unwrap();
+    assert_eq!(lyrics(&library, "Orbit"), None);
     library.report_playback(&track, PlaybackReport::Started).unwrap();
     library.report_playback(&track, PlaybackReport::Played).unwrap();
     // Written in another way, so the track is looked for.
@@ -1141,6 +1148,105 @@ fn an_edited_server_keeps_its_library() {
     library.db().set_playlist_sync(id, PlaylistSync::Off).unwrap();
     moved_lists.lock().unwrap().clear();
     assert!(edit("Home", &moved, "you", "").unwrap());
+}
+
+/// With a bar between the lines.
+fn lyrics(library: &Library, title: &str) -> Option<String> {
+    let id = track_id(library, title);
+    let track = library.db().track(id).unwrap();
+    let line = |l: LyricsLine| l.ms.map_or(String::new(), |ms| format!("{ms} ")) + &l.text;
+    library
+        .lyrics(&track)
+        .unwrap()
+        .map(|lyrics| lyrics.lines.into_iter().map(line).collect::<Vec<_>>().join("|"))
+}
+
+#[test]
+fn lyrics_of_files_come_from_beside_them_or_from_their_tags() {
+    use lofty::config::WriteOptions;
+    use lofty::tag::{ItemKey, Tag, TagExt, TagType};
+    let dir = tempfile::tempdir().unwrap();
+    for title in ["Both", "Tag", "None"] {
+        write_wav(&dir.path().join(format!("{title}.wav")), title, "Ann");
+    }
+    for title in ["Both", "Tag"] {
+        let path = dir.path().join(format!("{title}.wav"));
+        let mut tag = Tag::new(TagType::Id3v2);
+        tag.insert_text(ItemKey::TrackTitle, title.into());
+        tag.insert_text(ItemKey::UnsyncLyrics, "[00:01.00]From\n[00:02.00]the tag".into());
+        tag.save_to_path(&path, WriteOptions::default()).unwrap();
+    }
+    // Not all of it is Unicode.
+    std::fs::write(dir.path().join("Both.lrc"), b"[00:03.00]Beside\n[00:04.00]caf\xe9").unwrap();
+    let (library, _) = library();
+    let id =
+        library.add_source("local-folder", "", &settings(&[("path", dir.path().to_str().unwrap())])).unwrap();
+    sync(&library, id).unwrap();
+    assert_eq!(lyrics(&library, "Both").unwrap(), "3000 Beside|4000 caf\u{fffd}");
+    assert_eq!(lyrics(&library, "Tag").unwrap(), "1000 From|2000 the tag");
+    assert_eq!(lyrics(&library, "None"), None);
+}
+
+#[test]
+fn lyrics_of_servers() {
+    // Newer Subsonic servers.
+    let (url, log) = serve(|r| {
+        let ok = |body: &str| {
+            let reply = format!(r#"{{"subsonic-response":{{"status":"ok"{body}}}}}"#);
+            (200, "application/json", reply)
+        };
+        match &r.line {
+            l if l.contains("search3") => ok(
+                r#","searchResult3":{"song":[{"id":"a","title":"A"},{"id":"b","title":"B"},{"id":"c","title":"C"}]}"#,
+            ),
+            l if l.contains("getLyricsBySongId") && l.contains("id=a") => ok(
+                r#","lyricsList":{"structuredLyrics":[{"lang":"und","synced":false,"line":[{"value":"plain"}]},
+                   {"lang":"eng","synced":true,"offset":-100,"line":[{"start":0,"value":"One"},{"start":2000,"value":"Two"}]}]}"#,
+            ),
+            l if l.contains("getLyricsBySongId") && l.contains("id=b") => ok(
+                r#","lyricsList":{"structuredLyrics":[{"synced":false,"line":[{"value":"One"},{"value":"Two"}]}]}"#,
+            ),
+            l if l.contains("getLyricsBySongId") => ok(r#","lyricsList":{}"#),
+            _ => ok(""),
+        }
+    });
+    let (new, _) = library();
+    let login = settings(&[("url", &url), ("username", "me"), ("password", "x")]);
+    sync(&new, new.add_source("navidrome", "", &login).unwrap()).unwrap();
+    assert_eq!(lyrics(&new, "A").unwrap(), "100 One|2100 Two");
+    assert_eq!(lyrics(&new, "B").unwrap(), "One|Two");
+    assert_eq!(lyrics(&new, "C"), None);
+    assert!(!log.lock().unwrap().iter().any(|l| l.contains("getLyrics.")));
+
+    // Older ones, which don't know the first question or answer it in their own way.
+    for (status, body) in [
+        (404, ""),
+        (200, r#"{"subsonic-response":{"status":"failed","error":{"code":0,"message":"Unknown"}}}"#),
+        (200, r#"{"subsonic-response":{"status":"ok"}}"#),
+    ] {
+        let (url, _) = serve(move |r| {
+            let ok = |body: &str| {
+                let reply = format!(r#"{{"subsonic-response":{{"status":"ok"{body}}}}}"#);
+                (200, "application/json", reply)
+            };
+            match &r.line {
+                l if l.contains("getLyricsBySongId") => (status, "application/json", body.into()),
+                l if l.contains("getLyrics.") && l.contains("artist=Ann%20B&title=Old") => {
+                    ok(r#","lyrics":{"artist":"Ann B","title":"Old","value":"One\nTwo"}"#)
+                }
+                l if l.contains("getLyrics.") => ok(r#","lyrics":{}"#),
+                l if l.contains("search3") => ok(
+                    r#","searchResult3":{"song":[{"id":"o","title":"Old","artist":"Ann B"},{"id":"n","title":"Nothing"}]}"#,
+                ),
+                _ => ok(""),
+            }
+        });
+        let (library, _) = library();
+        let login = settings(&[("url", &url), ("username", "me"), ("password", "x")]);
+        sync(&library, library.add_source("navidrome", "", &login).unwrap()).unwrap();
+        assert_eq!(lyrics(&library, "Old").unwrap(), "One|Two");
+        assert_eq!(lyrics(&library, "Nothing"), None);
+    }
 }
 
 #[test]

@@ -8,7 +8,9 @@ use ureq::Agent;
 
 use super::http::{self, PAGE};
 use crate::provider::*;
-use crate::{Error, PlaylistSync, RemotePlaylist, Result, Track, Traits, locked};
+use crate::{
+    Error, LibraryTrack, Lyrics, LyricsLine, PlaylistSync, RemotePlaylist, Result, Track, Traits, locked,
+};
 
 pub fn descriptor() -> ProviderDescriptor {
     ProviderDescriptor {
@@ -305,6 +307,32 @@ impl LibraryProvider for JellyfinProvider {
             Err(Error::Remote(e)) if e == "HTTP 404" => Ok(None),
             Err(e) => Err(e),
         }
+    }
+
+    fn lyrics(&self, track: &LibraryTrack) -> Result<Option<Lyrics>> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Reply {
+            #[serde(default)]
+            lyrics: Vec<Line>,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Line {
+            #[serde(default)]
+            text: String,
+            /// In units of 100 ns.
+            start: Option<u64>,
+        }
+        let url = format!("{}/Audio/{}/Lyrics", self.base, http::encode(&track.remote_id));
+        let response =
+            match self.with_session(|_, auth| self.agent.get(&url).header("Authorization", auth).call()) {
+                Err(Error::Remote(e)) if e == "HTTP 404" => return Ok(None),
+                other => other?,
+            };
+        let reply: Reply = serde_json::from_slice(&http::bytes(response)?)?;
+        let line = |l: Line| LyricsLine { ms: l.start.map(|ticks| ticks / 10_000), text: l.text };
+        Ok(Lyrics::new(reply.lyrics.into_iter().map(line).collect()))
     }
 
     fn playlists(&self) -> Result<Vec<RemotePlaylist>> {

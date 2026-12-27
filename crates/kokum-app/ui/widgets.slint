@@ -778,3 +778,17 @@ export component MediaCard inherits Rectangle {
         }
     }
 }
+
+// What just went wrong; it goes by itself.
+export component MessageBar inherits Rectangle {
+    height: 32px;
+    border-radius: 10px;
+    background: #ff5f5726;
+    Label {
+        x: 12px;
+        width: parent.width - 24px;
+        height: 100%;
+        text: App.message;
+        font-size: 12px;
+    }
+}

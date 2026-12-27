@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use crate::{Error, PlaylistSync, RemotePlaylist, Result, Track};
+use crate::{Error, LibraryTrack, Lyrics, PlaylistSync, RemotePlaylist, Result, Track};
 
 /// Values for a provider's [`Field`]s, by key.
 pub type Settings = BTreeMap<String, String>;
@@ -71,6 +71,11 @@ pub trait LibraryProvider: Send + Sync {
 
     /// Encoded image data, or `None` when there is no artwork.
     fn artwork(&self, artwork_id: &str, size: u32) -> Result<Option<Vec<u8>>>;
+
+    /// `None` when there are none.
+    fn lyrics(&self, _track: &LibraryTrack) -> Result<Option<Lyrics>> {
+        Ok(None)
+    }
 
     // Playlists: what works is in ProviderDescriptor::playlists.
 

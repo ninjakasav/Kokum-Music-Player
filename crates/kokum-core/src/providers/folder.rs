@@ -11,9 +11,10 @@ use lofty::probe::Probe;
 use lofty::tag::{Accessor, ItemKey, Tag};
 use walkdir::WalkDir;
 
+use super::best;
 use crate::PlaylistSync;
 use crate::provider::*;
-use crate::{Error, Result, Track, Traits};
+use crate::{Error, LibraryTrack, Lyrics, Result, Track, Traits};
 
 const EXTENSIONS: &[&str] =
     &["aac", "aif", "aiff", "ape", "flac", "m4a", "mp3", "mpc", "oga", "ogg", "opus", "wav", "wma", "wv"];
@@ -191,6 +192,31 @@ impl LibraryProvider for FolderProvider {
             }
         }
         Ok(None)
+    }
+
+    /// The `.lrc` file beside the track, else its tags.
+    fn lyrics(&self, track: &LibraryTrack) -> Result<Option<Lyrics>> {
+        let path = self.resolve(&track.remote_id)?;
+        for extension in ["lrc", "LRC"] {
+            // Old ones aren't always Unicode; most of their letters are the same.
+            if let Ok(text) = std::fs::read(path.with_extension(extension))
+                && let Some(lyrics) = Lyrics::parse(&String::from_utf8_lossy(&text))
+            {
+                return Ok(Some(lyrics));
+            }
+        }
+        if !path.is_file() {
+            return Err(Error::Offline(format!("{} can't be read", path.display())));
+        }
+        let mut options = ParseOptions::new();
+        options.read_cover_art(false);
+        let Ok(file) = Probe::open(&path).map(|p| p.options(options)).and_then(Probe::read) else {
+            return Ok(None);
+        };
+        let texts = |key| file.tags().iter().flat_map(move |tag| tag.get_strings(key));
+        let found = texts(ItemKey::Lyrics).chain(texts(ItemKey::UnsyncLyrics)).filter_map(Lyrics::parse);
+        // Either tag can have times.
+        Ok(best(found.collect()))
     }
 }
 

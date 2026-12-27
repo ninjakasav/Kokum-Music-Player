@@ -351,6 +351,21 @@ export global Sources {
     callback remove(source: int);
 }
 
+export enum LyricsState { loading, none, failed, plain, timed }
+
+// Of the current track. They are only looked for while they are shown.
+export global Lyrics {
+    in-out property <bool> shown;
+    in property <LyricsState> state;
+    in property <[string]> lines;
+    // The line that is sung; -1 before the first.
+    in property <int> current: -1;
+    in property <string> error;
+    callback load();
+    // Goes to the time of a line.
+    callback jump(line: int);
+}
+
 // When each track was played.
 export global History {
     in property <int> plays;

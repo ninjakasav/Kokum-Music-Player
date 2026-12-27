@@ -10,7 +10,7 @@ use crate::autoplay::Catalog;
 use crate::db::{Db, PlaylistChange, Source};
 use crate::provider::*;
 use crate::secrets::SecretStore;
-use crate::{Error, LibraryTrack, PlaylistSync, Result, locked, radio};
+use crate::{Error, LibraryTrack, Lyrics, PlaylistSync, Result, locked, radio};
 
 /// Tracks written per transaction.
 const BATCH: usize = 200;
@@ -279,6 +279,11 @@ impl Library {
             Some(id) => self.provider(track.source_id)?.artwork(id, size),
             None => Ok(None),
         }
+    }
+
+    /// From the track's source. Kokum asks nobody else, because they would learn what is played.
+    pub fn lyrics(&self, track: &LibraryTrack) -> Result<Option<Lyrics>> {
+        if track.is_radio() { Ok(None) } else { self.provider(track.source_id)?.lyrics(track) }
     }
 
     /// Updates the server first when it keeps favorites, so the two can't disagree.

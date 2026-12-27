@@ -55,6 +55,22 @@ const PLAYLISTS: [(&str, usize); 5] = [
     ("Road Trip", 27),
 ];
 
+/// For the first track, over and over, one every four seconds; the second has them without times.
+const LYRICS: [&str; 12] = [
+    "Streetlights draw a silver line",
+    "Radio hums, the road is mine",
+    "Salt on the window, wind in the wheel",
+    "Tell me the night isn't meant to be real",
+    "",
+    "Midnight drive, slow and wide",
+    "Every mile a turning tide",
+    "Leave the city, leave the noise, leave the clocks that never told us where the coast begins",
+    "Midnight drive, side by side",
+    "",
+    "Morning waits behind the hill",
+    "We could be there, standing still",
+];
+
 /// With the playlists on the "server".
 struct Demo(Mutex<Vec<RemotePlaylist>>);
 
@@ -129,6 +145,16 @@ impl LibraryProvider for Demo {
         Ok(Some(png.into_inner()))
     }
 
+    fn lyrics(&self, track: &LibraryTrack) -> Result<Option<Lyrics>> {
+        let line = |ms, text: &str| LyricsLine { ms, text: text.into() };
+        let lines = match track.remote_id.as_str() {
+            "0" => LYRICS.iter().cycle().zip((8000..track.duration_ms).step_by(4000)),
+            "1" => return Ok(Lyrics::new(LYRICS.map(|text| line(None, text)).to_vec())),
+            _ => return Ok(None),
+        };
+        Ok(Lyrics::new(lines.map(|(text, ms)| line(Some(ms), text)).collect()))
+    }
+
     fn playlists(&self) -> Result<Vec<RemotePlaylist>> {
         Ok(locked(&self.0).clone())
     }
@@ -198,7 +224,12 @@ pub fn present(page: Option<&str>) {
         queue.sort_by_key(|t| t.id);
         queue.truncate(4);
         if page != "empty-queue" {
-            c.player().play(queue, 0);
+            let first = match page.as_str() {
+                "lyrics-plain" => 1,
+                "lyrics-none" => 2,
+                _ => 0,
+            };
+            c.player().play(queue, first);
             c.player().seek(72_000);
         }
         match page.as_str() {
@@ -228,6 +259,7 @@ pub fn present(page: Option<&str>) {
                 });
                 c.shuffle_list();
             }
+            "lyrics" | "lyrics-plain" | "lyrics-none" => c.show_lyrics(true),
             "sources" => c.open_settings(SettingsTab::Sources),
             // A server that isn't there: saving a new address fails.
             "edit-source" => {

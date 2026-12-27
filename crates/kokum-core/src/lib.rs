@@ -5,6 +5,7 @@ pub mod autoplay;
 pub mod db;
 pub mod error;
 pub mod library;
+pub mod lyrics;
 pub mod model;
 pub mod provider;
 pub mod providers;
@@ -16,6 +17,7 @@ use std::sync::{Mutex, MutexGuard};
 
 pub use error::{Error, Result};
 pub use library::{Library, PlaylistServers, SyncReport};
+pub use lyrics::{Lyrics, LyricsLine};
 pub use model::*;
 pub use provider::*;
 

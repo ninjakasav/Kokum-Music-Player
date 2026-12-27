@@ -22,6 +22,7 @@ mod events;
 mod favorites;
 mod history;
 mod home;
+mod lyrics;
 mod moves;
 mod playback;
 mod playlists;
@@ -51,6 +52,7 @@ use self::accent::AccentChoice;
 use self::artists::ArtistPage;
 use self::browse::Browser;
 use self::dialogs::Editor;
+use self::lyrics::LyricsView;
 use self::moves::Moves;
 use self::updates::Updates;
 use self::visualizer::Visualizer;
@@ -134,6 +136,7 @@ pub struct Controller {
     playlist_syncs: RefCell<Vec<i64>>,
     messages: Latest,
     moves: Moves,
+    lyrics: LyricsView,
     window: WindowState,
     favorites_timer: slint::Timer,
     visualizer: Visualizer,
@@ -184,6 +187,7 @@ pub fn start(
         visualizer: Visualizer::default(),
         updates: Updates::default(),
         moves: Moves::default(),
+        lyrics: LyricsView::default(),
         expanded: RefCell::new(ItemModel::new(Rows::Tracks(Vec::new()), &artwork)),
         recent_albums: RefCell::new(ItemModel::new(Rows::Groups(Vec::new()), &artwork)),
         stations: RefCell::default(),
@@ -265,7 +269,10 @@ impl Controller {
         macro_rules! on {
             ($callback:ident, $($handler:tt)*) => { connect!(self, app.$callback, $($handler)*) };
         }
-        on!(on_navigate, |c, page| c.navigate(page));
+        on!(on_navigate, |c, page| {
+            c.show_lyrics(false);
+            c.navigate(page);
+        });
         on!(on_shuffle_list, |c| c.shuffle_list());
         on!(on_sort_list, |c, choice| c.sort_list(choice as usize));
         on!(on_open_playlist, |c, id| c.open_playlist(id));
@@ -323,6 +330,7 @@ impl Controller {
         let history = ui.global::<History>();
         connect!(self, history.on_delete, |c| c.ask_to_delete_history());
         self.connect_sources(ui);
+        self.connect_lyrics(ui);
         let weak = Rc::downgrade(self);
         // From the taskbar or the keyboard, or because the session ends.
         ui.window().on_close_requested(move || {

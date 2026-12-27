@@ -44,6 +44,7 @@ Kokum is a native program written in Rust, with [Slint](https://slint.dev) for t
 - **Autoplay**: play any track, and similar ones from all your sources follow
 - Queue, shuffle, repeat, 10-second jumps, media keys and your desktop's media controls
 - Picks up where you left off: the queue, the track and the volume survive a restart
+- Lyrics from your files or your server; with times they scroll along, and a click on a line jumps there
 - Internet radio: add a station by its address (a stream, HLS, or an M3U or PLS file) and see the song
   it announces
 
@@ -215,6 +216,9 @@ Some things that are easy to miss:
 - **Right-click** a track to add it to your favorites, to a playlist, or to the queue: next or last.
 - **Drag** a track in a playlist or in the expanded queue to move it. The right-click menu also has
   **Move to top**, **Move up** and **Move down**.
+- **Lyrics**, above the cover, shows the words of the current track in place of the page. They come from an
+  `.lrc` file beside the track, from its tags, or from your server. Kokum asks no lyrics websites, because
+  they would learn what you listen to.
 - The **+** next to Playlists makes a new one, empty or with the tracks in the queue.
 - **Right-click** a playlist or radio station to rename, edit or remove it, or to choose its artwork.
 - **Click** the cover in the player to open its album, or an artist's name to open the artist.
