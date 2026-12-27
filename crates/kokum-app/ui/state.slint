@@ -83,7 +83,7 @@ export struct SortOption {
     chosen: bool,
 }
 
-export enum SettingsTab { general, appearance, artists, sources, about }
+export enum SettingsTab { general, appearance, sound, artists, sources, about }
 
 // What closing the window does.
 export enum CloseAction { quit, minimize, tray }
@@ -472,6 +472,23 @@ export global Lyrics {
     callback load();
     // Goes to the time of a line.
     callback jump(line: int);
+}
+
+// Which of a track's loudness values counts.
+export enum GainMode { track, album, off }
+
+// Settings, under Sound.
+export global Sound {
+    // The outputs that can be chosen. The first is the system's default.
+    in property <[string]> devices: ["System default"];
+    in property <int> device;
+    // The chosen one isn't there now.
+    in property <bool> missing;
+    in property <GainMode> gain;
+    // How many tracks have such a value.
+    in property <int> gain-tracks;
+    callback set-device(int);
+    callback set-gain(GainMode);
 }
 
 // When each track was played.

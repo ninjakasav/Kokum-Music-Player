@@ -282,7 +282,11 @@ fn navidrome_and_subsonic() {
         let tide = library.db().tracks(&TrackQuery::Favorites, None).unwrap().remove(0);
         assert_eq!((tide.title.as_str(), tide.duration_ms, tide.year), ("Tide", 245_000, Some(2023)));
         assert_eq!(library.artwork(&tide, 64).unwrap().unwrap(), b"png");
-        let stream = library.stream(&tide).unwrap().location;
+        let stream = library.stream(&tide).unwrap();
+        // For streams that lack it.
+        assert_eq!(stream.gain, Some(-6.5));
+        assert_eq!(library.db().tracks_with_gain().unwrap(), 1);
+        let stream = stream.location;
         assert!(
             stream.contains("/rest/stream.view?")
                 && stream.contains("id=s1")

@@ -3,16 +3,23 @@
 //! One thread owns mpv. mpv's playlist never holds more than the current track and the next one:
 //! preloading the next is what makes playback gapless. Needs mpv 0.38 or newer.
 
+mod command;
+mod device;
 mod engine;
 mod events;
+mod gain;
 mod levels;
 mod queue;
+mod sound;
 
 use std::sync::mpsc::{Sender, channel};
 use std::thread::JoinHandle;
 
 use kokum_core::{LibraryTrack, Move, StreamSource};
 
+use command::{Command, QueueCommand, SoundCommand};
+pub use device::Device;
+pub use gain::ReplayGain;
 pub use levels::{BANDS, Levels};
 pub use queue::Repeat;
 
@@ -46,6 +53,8 @@ pub enum Event {
     /// How loud the music is right now. Sent about 30 times per second while playing, once
     /// [`Player::measure_levels`] has asked for it.
     Levels(Levels),
+    /// The outputs that can be chosen; sent once at the start, and when one comes or goes.
+    Devices(Vec<Device>),
     /// The queue ended.
     Stopped,
     /// A track couldn't be played and was skipped.
@@ -65,46 +74,6 @@ pub struct Snapshot {
     /// Index into `order`.
     pub position: usize,
     pub shuffle: bool,
-}
-
-pub(crate) enum Command {
-    Restore {
-        snapshot: Snapshot,
-        tracks: Vec<Option<LibraryTrack>>,
-        ms: u64,
-    },
-    Play {
-        tracks: Vec<LibraryTrack>,
-        index: usize,
-    },
-    /// Puts tracks after the current one, or at the end.
-    Add {
-        tracks: Vec<LibraryTrack>,
-        next: bool,
-    },
-    /// Puts tracks at the end while the track with this id is the last one.
-    Extend {
-        tracks: Vec<LibraryTrack>,
-        after: i64,
-    },
-    RemoveUpcoming(Vec<i64>),
-    Move(Vec<Move>),
-    /// Plays the nth upcoming track; 0 is the current one.
-    Jump(usize),
-    Toggle,
-    Pause(bool),
-    Next,
-    Previous,
-    Seek(u64),
-    SeekBy(i64),
-    Volume(f32),
-    Shuffle(bool),
-    Repeat(Repeat),
-    RemoveSource(i64),
-    MeasureLevels(bool),
-    /// mpv has events waiting.
-    Wake,
-    Quit,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -143,30 +112,30 @@ impl Player {
     }
 
     pub fn play(&self, tracks: Vec<LibraryTrack>, index: usize) {
-        self.send(Command::Play { tracks, index });
+        self.send(Command::Queue(QueueCommand::Play { tracks, index }));
     }
     /// Brings back a queue without playing it, or opening anything: the current track goes on from
     /// `ms` once it is played. `tracks` are those of the snapshot; `None` if one is gone.
     pub fn restore(&self, snapshot: Snapshot, tracks: Vec<Option<LibraryTrack>>, ms: u64) {
-        self.send(Command::Restore { snapshot, tracks, ms });
+        self.send(Command::Queue(QueueCommand::Restore { snapshot, tracks, ms }));
     }
     /// Puts tracks after the current one, or at the end of the queue. Doesn't start playback.
     pub fn add(&self, tracks: Vec<LibraryTrack>, next: bool) {
-        self.send(Command::Add { tracks, next });
+        self.send(Command::Queue(QueueCommand::Add { tracks, next }));
     }
     /// Puts tracks at the end of the queue, unless its last track is no longer the one with the id
     /// `after`.
     pub fn extend(&self, tracks: Vec<LibraryTrack>, after: i64) {
-        self.send(Command::Extend { tracks, after });
+        self.send(Command::Queue(QueueCommand::Extend { tracks, after }));
     }
     /// Takes tracks out of the queue that haven't been played yet.
     pub fn remove_upcoming(&self, ids: Vec<i64>) {
-        self.send(Command::RemoveUpcoming(ids));
+        self.send(Command::Queue(QueueCommand::RemoveUpcoming(ids)));
     }
     /// Moves tracks to other places after the current one, whose row is 0, until one of them isn't in its
     /// row by now.
     pub fn move_upcoming(&self, moves: Vec<Move>) {
-        self.send(Command::Move(moves));
+        self.send(Command::Queue(QueueCommand::Move(moves)));
     }
     pub fn jump(&self, upcoming: usize) {
         self.send(Command::Jump(upcoming));
@@ -192,21 +161,29 @@ impl Player {
     }
     /// From 0 to 1.
     pub fn set_volume(&self, volume: f32) {
-        self.send(Command::Volume(volume));
+        self.send(Command::Sound(SoundCommand::Volume(volume)));
     }
     pub fn set_shuffle(&self, on: bool) {
-        self.send(Command::Shuffle(on));
+        self.send(Command::Queue(QueueCommand::Shuffle(on)));
     }
     /// Takes a source's tracks out of the queue.
     pub fn remove_source(&self, source_id: i64) {
-        self.send(Command::RemoveSource(source_id));
+        self.send(Command::Queue(QueueCommand::RemoveSource(source_id)));
     }
     /// For a visualizer. Switching it while a track plays may be heard as a tiny gap.
     pub fn measure_levels(&self, on: bool) {
-        self.send(Command::MeasureLevels(on));
+        self.send(Command::Sound(SoundCommand::MeasureLevels(on)));
+    }
+    /// Where the music goes; `None` is the system's default, which also helps out while the device isn't
+    /// there.
+    pub fn set_device(&self, device: Option<Device>) {
+        self.send(Command::Sound(SoundCommand::Device(device)));
+    }
+    pub fn set_replay_gain(&self, mode: ReplayGain) {
+        self.send(Command::Sound(SoundCommand::ReplayGain(mode)));
     }
     pub fn set_repeat(&self, repeat: Repeat) {
-        self.send(Command::Repeat(repeat));
+        self.send(Command::Queue(QueueCommand::Repeat(repeat)));
     }
 }
 

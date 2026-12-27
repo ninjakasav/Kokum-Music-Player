@@ -50,7 +50,7 @@ fn player() -> (Player, Receiver<Event>) {
     let (sender, events) = channel();
     let resolve = |t: &LibraryTrack| match t.remote_id.as_str() {
         "unresolvable" => Err("offline".to_string()),
-        path => Ok(StreamSource { location: path.into(), headers: vec![] }),
+        path => Ok(StreamSource { location: path.into(), ..Default::default() }),
     };
     let player = Player::new(&Options { silent: true }, resolve, move |e| drop(sender.send(e))).unwrap();
     (player, events)
@@ -270,6 +270,28 @@ fn levels_match_what_is_heard() {
         assert_eq!(band, 8);
         assert!(quiet > 15, "{quiet}");
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn levels_can_be_switched_while_playing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (player, events) = player();
+    let has_levels = |events: &[Event]| events.iter().any(|e| matches!(e, Event::Levels(_)));
+    let past = |from: u64| move |e: &Event| matches!(e, Event::Position { ms, .. } if *ms > from);
+    player.play(vec![track(dir.path(), 1, 4000)], 0);
+    assert!(!has_levels(&until(&events, past(300))));
+    for _ in 0..2 {
+        player.measure_levels(true);
+        until(&events, |e| matches!(e, Event::Levels(_)));
+        player.measure_levels(false);
+        // Those that were on their way.
+        std::thread::sleep(Duration::from_millis(200));
+        while events.try_recv().is_ok() {}
+        // The music goes on without them.
+        assert!(!has_levels(&until(&events, |e| matches!(e, Event::Position { ms, .. } if *ms > 0))));
+    }
+    assert!(!has_levels(&until(&events, |e| *e == Event::Stopped)));
 }
 
 /// A Shoutcast-like server that announces a song, and another one once the second flag is set. Three

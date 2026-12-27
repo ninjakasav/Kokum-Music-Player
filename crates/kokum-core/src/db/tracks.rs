@@ -36,6 +36,17 @@ impl Db {
         ids.iter().map(find).collect()
     }
 
+    /// A track's ReplayGain in dB, if its source knows it.
+    pub(crate) fn gain(&self, id: i64) -> Result<Option<f32>> {
+        let mut statement = self.conn.prepare_cached("SELECT gain FROM tracks WHERE id = ?")?;
+        Ok(statement.query_row([id], |r| r.get(0)).optional()?.flatten())
+    }
+
+    /// How many tracks have a ReplayGain.
+    pub fn tracks_with_gain(&self) -> Result<u32> {
+        Ok(self.conn.query_row("SELECT count(gain) FROM tracks", [], |r| r.get(0))?)
+    }
+
     /// The query for the album that a track is on, if it is on one.
     pub fn album_of(&self, id: i64) -> Result<Option<TrackQuery>> {
         let mut statement = self

@@ -78,6 +78,9 @@ impl Controller {
 
     pub fn open_settings(&self, tab: SettingsTab) {
         self.with_app(|app| app.set_settings_tab(tab));
+        if tab == SettingsTab::Sound {
+            self.count_gains();
+        }
         self.show_lyrics(false);
         self.navigate(Page::Settings);
     }

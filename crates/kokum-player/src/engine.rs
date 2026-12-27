@@ -1,20 +1,24 @@
+//! The thread that owns mpv: it keeps mpv's short playlist in step with the queue, and reports what happens.
+
+mod commands;
+
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use kokum_core::{LibraryTrack, StreamSource};
 use libmpv2::{Format, Mpv};
 
+use crate::command::Command;
+use crate::device::{self, Output};
 use crate::events::{self, MpvEvent};
-use crate::levels::Meter;
 use crate::queue::Queue;
-use crate::{Command, Event, Options, Resolver};
+use crate::sound::SoundChain;
+use crate::{Event, Options, ReplayGain, Resolver};
 
 /// How often the position is reported while playing.
 const TICK: Duration = Duration::from_millis(250);
 /// How often the levels are.
 const LEVELS_TICK: Duration = Duration::from_millis(33);
-/// "Previous" restarts the track after this long.
-const RESTART_MS: u64 = 3000;
 /// Tracks reported as upcoming.
 const UPCOMING: usize = 1000;
 /// Radio stations announce their songs in this property.
@@ -22,13 +26,23 @@ const STREAM_TITLE: &str = "metadata/by-key/icy-title";
 /// Keeps a live stream going through short network failures. `%n%` quotes the next n bytes.
 const LIVE_OPTIONS: &str = "stream-lavf-o=%54%reconnect=1,reconnect_streamed=1,reconnect_delay_max=5";
 
+struct Preloaded {
+    /// Its id in mpv's playlist.
+    entry: i64,
+    /// Its place in the queue.
+    position: usize,
+    gain: Option<f32>,
+}
+
 pub struct Engine {
     mpv: Mpv,
     queue: Queue,
     /// The current track's id in mpv's playlist.
     entry: Option<i64>,
-    /// The track that waits in mpv's playlist: its id there and its queue position.
-    preloaded: Option<(i64, usize)>,
+    /// How much louder it should be, as far as the library knows.
+    gain: Option<f32>,
+    /// The track that waits in mpv's playlist.
+    preloaded: Option<Preloaded>,
     /// mpv has begun with the current track.
     started: bool,
     /// The current track can be seeked; mpv drops seeks that come earlier.
@@ -40,8 +54,10 @@ pub struct Engine {
     paused: bool,
     /// The last one reported.
     stream_title: String,
-    /// Set while levels are wanted.
-    meter: Option<Meter>,
+    /// After `mpv`, which must be gone before the pipe it writes to.
+    sound: SoundChain,
+    output: Output,
+    replay_gain: ReplayGain,
     /// Tracks that failed in a row.
     failures: usize,
     resolve: Box<Resolver>,
@@ -87,7 +103,7 @@ impl Engine {
             init.set_option("audio-client-name", "Kokum")?;
             init.set_option("gapless-audio", "weak")?;
             init.set_option("prefetch-playlist", "yes")?;
-            init.set_option("replaygain", "track")?;
+            init.set_option("replaygain", ReplayGain::default().name())?;
             // By default up to 200 MB of a stream stay in memory. This holds minutes of lossless music;
             // seeking further asks the server again.
             init.set_option("demuxer-max-bytes", "24MiB")?;
@@ -99,6 +115,9 @@ impl Engine {
         })?;
         mpv.observe_property("idle-active", Format::Flag, 0)?;
         mpv.observe_property(STREAM_TITLE, Format::String, 0)?;
+        if !options.silent {
+            mpv.observe_property(device::LIST, Format::String, events::DEVICES)?;
+        }
         mpv.set_wakeup_callback(move || {
             let _ = wake.send(Command::Wake);
         });
@@ -106,6 +125,7 @@ impl Engine {
             mpv,
             queue: Queue::default(),
             entry: None,
+            gain: None,
             preloaded: None,
             started: false,
             loaded: false,
@@ -113,7 +133,9 @@ impl Engine {
             resume: None,
             paused: false,
             stream_title: String::new(),
-            meter: None,
+            sound: SoundChain::default(),
+            output: Output::new(options.silent),
+            replay_gain: ReplayGain::default(),
             failures: 0,
             resolve,
             on_event,
@@ -126,7 +148,7 @@ impl Engine {
         loop {
             // Nothing wakes this thread while playback is stopped or paused.
             let command = if self.started && !self.paused {
-                let tick = if self.meter.is_some() { LEVELS_TICK } else { TICK };
+                let tick = if self.sound.is_measuring() { LEVELS_TICK } else { TICK };
                 match commands.recv_timeout(tick.saturating_sub(ticked.elapsed())) {
                     Err(RecvTimeoutError::Timeout) => {
                         ticked = Instant::now();
@@ -149,103 +171,6 @@ impl Engine {
                 None | Some(Command::Quit) => return,
                 Some(command) => self.handle(command),
             }
-        }
-    }
-
-    #[expect(clippy::too_many_lines, reason = "a list of commands")]
-    fn handle(&mut self, command: Command) {
-        match command {
-            Command::Play { tracks, index } => {
-                self.queue.set(tracks, index);
-                self.failures = 0;
-                if self.queue.len() == 0 { self.stop() } else { self.start(self.queue.position()) }
-            }
-            Command::Restore { snapshot, tracks, ms } => {
-                let same = self.queue.restore(snapshot, tracks);
-                let Some(track) = self.queue.current().cloned() else { return };
-                let ms = if same && !track.is_radio() { ms } else { 0 };
-                self.resume = Some(ms);
-                self.report_queue();
-                (self.on_event)(Event::Restored { track, ms });
-            }
-            Command::Add { tracks, next } => {
-                self.queue.add(tracks, next);
-                // First, because opening the next track can take a moment.
-                self.report_queue();
-                self.preload();
-            }
-            Command::Extend { tracks, after } => {
-                // Otherwise the queue has changed, and these don't go with it.
-                if self.queue.last().is_some_and(|t| t.id == after) {
-                    self.handle(Command::Add { tracks, next: false });
-                }
-            }
-            Command::RemoveUpcoming(ids) => {
-                self.queue.remove_upcoming(&ids);
-                self.report_queue();
-                self.preload();
-            }
-            Command::Move(moves) => {
-                // Each counts on those before it.
-                let moved = moves.into_iter().take_while(|m| self.queue.move_upcoming(m.track, m.from, m.to));
-                if moved.count() > 0 {
-                    self.report_queue();
-                    self.preload();
-                }
-            }
-            Command::Jump(offset) => {
-                let position = self.queue.position() + offset;
-                if self.queue.at(position).is_some() {
-                    self.failures = 0;
-                    self.start(position);
-                }
-            }
-            Command::Toggle if !self.started => self.restart(),
-            Command::Toggle => self.pause(!self.paused),
-            Command::Pause(false) if !self.started => self.restart(),
-            Command::Pause(paused) => self.pause(paused),
-            Command::Next => match self.queue.following() {
-                Some(position) => self.start(position),
-                None => self.stop(),
-            },
-            Command::Previous => {
-                if self.position_ms() > RESTART_MS && !self.live() {
-                    self.seek(0);
-                } else if self.queue.len() > 0 {
-                    self.start(self.queue.preceding());
-                }
-            }
-            Command::Seek(ms) => self.seek(ms),
-            Command::SeekBy(ms) => self.seek(self.position_ms().saturating_add_signed(ms)),
-            // mpv's scale is already perceptual.
-            Command::Volume(volume) => {
-                try_mpv("volume", self.mpv.set_property("volume", f64::from(volume.clamp(0.0, 1.0)) * 100.0));
-            }
-            Command::Shuffle(on) => {
-                self.queue.set_shuffle(on);
-                self.preload();
-                self.report_queue();
-            }
-            Command::Repeat(repeat) => {
-                self.queue.repeat = repeat;
-                self.preload();
-            }
-            Command::RemoveSource(source_id) => {
-                let playing = self.entry.is_some();
-                let current_gone = self.queue.remove_source(source_id);
-                if !current_gone {
-                    self.preload();
-                } else if self.queue.current().is_some() && playing && !self.paused {
-                    self.start(self.queue.position());
-                } else {
-                    // Nothing follows, or nothing was playing: don't start by surprise.
-                    self.queue = Queue::emptied(&self.queue);
-                    self.stop();
-                }
-                self.report_queue();
-            }
-            Command::MeasureLevels(on) => self.measure_levels(on),
-            Command::Wake | Command::Quit => {}
         }
     }
 
@@ -274,11 +199,13 @@ impl Engine {
         self.resume = None;
         while let Some(track) = self.queue.current().cloned() {
             let result = (self.resolve)(&track).and_then(|source| {
-                self.load(&source, "replace", track.is_radio()).map_err(|e| e.to_string())
+                let entry = self.load(&source, "replace", track.is_radio()).map_err(|e| e.to_string())?;
+                Ok((entry, source.gain))
             });
             match result {
-                Ok(entry) => {
+                Ok((entry, gain)) => {
                     self.entry = Some(entry);
+                    self.gain = gain;
                     self.pause(false);
                     return;
                 }
@@ -302,17 +229,18 @@ impl Engine {
 
     /// Returns the id mpv gave the file in its playlist.
     fn load(&self, source: &StreamSource, mode: &str, live: bool) -> Result<i64, libmpv2::Error> {
+        // Always given, so that what is set while a file plays ends with it.
+        let mut options = format!("replaygain-fallback={:.2}", self.replay_gain.fallback(source.gain));
         if live {
-            self.mpv.command("loadfile", &[&source.location, mode, "-1", LIVE_OPTIONS])?;
-        } else if source.headers.is_empty() {
-            self.mpv.command("loadfile", &[&source.location, mode])?;
-        } else {
+            options = format!("{options},{LIVE_OPTIONS}");
+        }
+        if !source.headers.is_empty() {
             let headers: Vec<_> = source.headers.iter().map(|(k, v)| format!("{k}: {v}")).collect();
             let headers = headers.join(",");
             // %n% quotes the next n bytes.
-            let options = format!("http-header-fields=%{}%{headers}", headers.len());
-            self.mpv.command("loadfile", &[&source.location, mode, "-1", &options])?;
+            options = format!("{options},http-header-fields=%{}%{headers}", headers.len());
         }
+        self.mpv.command("loadfile", &[&source.location, mode, "-1", &options])?;
         let count: i64 = self.mpv.get_property("playlist-count")?;
         self.mpv.get_property(&format!("playlist/{}/id", count - 1))
     }
@@ -333,11 +261,13 @@ impl Engine {
         for _ in 0..self.queue.len() {
             let Some(position) = next else { return };
             let Some(track) = self.queue.at(position).cloned() else { return };
-            let result = (self.resolve)(&track)
-                .and_then(|source| self.load(&source, "append", false).map_err(|e| e.to_string()));
+            let result = (self.resolve)(&track).and_then(|source| {
+                let entry = self.load(&source, "append", false).map_err(|e| e.to_string())?;
+                Ok(Preloaded { entry, position, gain: source.gain })
+            });
             match result {
-                Ok(entry) => {
-                    self.preloaded = Some((entry, position));
+                Ok(preloaded) => {
+                    self.preloaded = Some(preloaded);
                     return;
                 }
                 Err(reason) => (self.on_event)(Event::Failed { track, reason }),
@@ -375,9 +305,7 @@ impl Engine {
             }
             let seconds = format!("{:.3}", ms as f64 / 1000.0);
             try_mpv("seek", self.mpv.command("seek", &[&seconds, "absolute"]));
-            if let Some(meter) = &mut self.meter {
-                meter.clear();
-            }
+            self.sound.forget_levels();
             let duration_ms = self.duration_ms();
             (self.on_event)(Event::Position { ms: ms.min(duration_ms), duration_ms });
         }
@@ -407,6 +335,11 @@ impl Engine {
                     self.report_stream_title();
                     self.idle_changed();
                 }
+                MpvEvent::Devices => {
+                    if self.output.refresh(&self.mpv) {
+                        self.report_devices();
+                    }
+                }
                 // From a file that has been replaced since.
                 MpvEvent::Loaded | MpvEvent::Failed { .. } => {}
             }
@@ -423,9 +356,10 @@ impl Engine {
     }
 
     fn entry_started(&mut self, entry: i64) {
-        if let Some((_, position)) = self.preloaded.take_if(|(id, _)| *id == entry) {
+        if let Some(next) = self.preloaded.take_if(|next| next.entry == entry) {
             // mpv went on to the preloaded track by itself.
-            self.queue.move_to(position);
+            self.queue.move_to(next.position);
+            self.gain = next.gain;
             self.entry = Some(entry);
             self.pending_seek = None;
         } else if self.entry != Some(entry) {
@@ -450,7 +384,7 @@ impl Engine {
         }
         match self.preloaded {
             // The track ended before the next one was in mpv's playlist.
-            Some((_, position)) => self.start(position),
+            Some(Preloaded { position, .. }) => self.start(position),
             None => {
                 self.started = false;
                 self.entry = None;
@@ -482,6 +416,10 @@ impl Engine {
         (self.on_event)(Event::Changed(self.queue.snapshot()));
     }
 
+    fn report_devices(&mut self) {
+        (self.on_event)(Event::Devices(self.output.devices().to_vec()));
+    }
+
     fn report_position(&mut self) {
         if self.mpv.get_property::<f64>("time-pos").is_ok() {
             let (ms, duration_ms) = (self.position_ms(), self.duration_ms());
@@ -489,21 +427,8 @@ impl Engine {
         }
     }
 
-    fn measure_levels(&mut self, on: bool) {
-        if on == self.meter.is_some() {
-            return;
-        }
-        let meter = if on { Meter::new() } else { None };
-        let filter = meter.as_ref().map(Meter::filter).unwrap_or_default();
-        match self.mpv.set_property("af", filter.as_str()) {
-            Ok(()) => self.meter = meter,
-            Err(e) => log::warn!("mpv can't measure levels: {e}"),
-        }
-    }
-
     fn report_levels(&mut self) {
-        let Some(meter) = &mut self.meter else { return };
-        if let Some(levels) = self.mpv.get_property("time-pos").ok().and_then(|p| meter.at(p)) {
+        if let Some(levels) = self.sound.levels(&self.mpv) {
             (self.on_event)(Event::Levels(levels));
         }
     }

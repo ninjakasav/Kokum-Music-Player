@@ -165,7 +165,7 @@ impl LibraryProvider for FolderProvider {
             return Err(Error::Offline(format!("{} can't be read", path.display())));
         }
         let location = path.to_str().ok_or(Error::NotFound("track"))?.to_owned();
-        Ok(StreamSource { location, headers: Vec::new() })
+        Ok(StreamSource { location, ..Default::default() })
     }
 
     fn has_track(&self, remote_id: &str) -> Result<bool> {

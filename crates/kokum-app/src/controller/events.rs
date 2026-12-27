@@ -14,7 +14,10 @@ use crate::{Item, Page, TrackList};
 
 impl Controller {
     pub(super) fn player_event(self: &Rc<Self>, event: Event) {
-        let changes_tray = !matches!(event, Event::Position { .. } | Event::Levels(_) | Event::Failed { .. });
+        let changes_tray = !matches!(
+            event,
+            Event::Position { .. } | Event::Levels(_) | Event::Devices(_) | Event::Failed { .. }
+        );
         match event {
             Event::Queue { upcoming } => {
                 let upcoming: Vec<_> = upcoming.into_iter().map(|t| self.current_station(t)).collect();
@@ -40,6 +43,7 @@ impl Controller {
             Event::Started(track) => self.track_started(self.current_station(track)),
             Event::Position { ms, duration_ms } => self.position(ms, duration_ms),
             Event::Levels(levels) => self.show_levels(&levels),
+            Event::Devices(devices) => self.show_devices(devices),
             Event::Paused(paused) => {
                 self.with_app(|app| app.set_playing(!paused && app.get_has_track()));
                 self.update_media(Some(!paused));

@@ -503,7 +503,7 @@ impl LibraryProvider for SubsonicProvider {
             Some(b) => ("maxBitRate", b.as_str()),
             None => ("format", "raw"),
         };
-        Ok(StreamSource { location: self.url("stream", &[("id", remote_id), quality]), headers: Vec::new() })
+        Ok(StreamSource { location: self.url("stream", &[("id", remote_id), quality]), ..Default::default() })
     }
 
     fn artwork(&self, artwork_id: &str, size: u32) -> Result<Option<Vec<u8>>> {

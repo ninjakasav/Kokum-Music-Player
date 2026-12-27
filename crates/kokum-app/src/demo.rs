@@ -7,6 +7,7 @@ use image::{ImageFormat, Rgb, RgbImage};
 use kokum_core::smart::{Condition, NumberField, Rules, SmartSort, TextField, TextTest, TimeField};
 use kokum_core::update::Release;
 use kokum_core::*;
+use kokum_player::Device;
 
 use crate::controller::post;
 use crate::install::Install;
@@ -130,7 +131,7 @@ impl LibraryProvider for Demo {
                 "av://lavfi:anoisesrc=color=pink:amplitude=0.4:d={seconds},tremolo=f=2.1:d=0.8,\
              equalizer=f=110:t=o:w=1.5:g=14,equalizer=f=900:t=o:w=1:g=9,equalizer=f=4500:t=o:w=1.4:g=10"
             ),
-            headers: Vec::new(),
+            ..Default::default()
         })
     }
 
@@ -300,6 +301,13 @@ pub fn present(page: Option<&str>) {
                 let install = if page == "update" { Install::Arch } else { Install::Unknown };
                 c.show_update(&release, &install);
                 c.open_settings(SettingsTab::About);
+            }
+            "sound" => {
+                let device = |name: &str| Device { name: name.into(), label: name.into() };
+                c.show_devices(
+                    ["Built-in Audio Stereo", "HDMI Surround 5.1", "Headphones"].map(device).into(),
+                );
+                c.open_settings(SettingsTab::Sound);
             }
             "appearance" => c.open_settings(SettingsTab::Appearance),
             "some-sections" => [0, 2, 4].into_iter().for_each(|s| c.toggle_section(s)),

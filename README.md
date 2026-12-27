@@ -44,6 +44,8 @@ Kokum is a native program written in Rust, with [Slint](https://slint.dev) for t
 - **Autoplay**: play any track, and similar ones from all your sources follow
 - Queue, shuffle, repeat, 10-second jumps, media keys and your desktop's media controls
 - Picks up where you left off: the queue, the track and the volume survive a restart
+- Choose the output device; while it is unplugged, your system's default takes its place
+- ReplayGain by track or by album, for tracks that have it
 - Lyrics from your files or your server; with times they scroll along, and a click on a line jumps there
 - Internet radio: add a station by its address (a stream, HLS, or an M3U or PLS file) and see the song
   it announces
@@ -325,8 +327,7 @@ automated tests. Reports about either are welcome in the
 ## Known limits
 
 - Folders aren't watched: press **Sync** to see new files, or restart Kokum.
-- You can't choose the output device in Kokum; it uses your system's default.
-- ReplayGain is on when tracks have it, but it is little tested and has no setting.
+- An output device that is unplugged while music plays was tried on Linux with PipeWire and PulseAudio only.
 - Playlists come from Jellyfin to Kokum, but not back: what you change about them stays in Kokum.
 
 The full list of features and their state is in [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).

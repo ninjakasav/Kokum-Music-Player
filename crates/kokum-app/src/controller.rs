@@ -31,6 +31,7 @@ mod resume;
 mod selection;
 mod settings;
 mod smart;
+mod sound;
 mod sources;
 mod stations;
 mod texts;
@@ -60,6 +61,7 @@ use self::lyrics::LyricsView;
 use self::moves::Moves;
 use self::selection::Selecting;
 use self::smart::SmartState;
+use self::sound::SoundState;
 use self::updates::Updates;
 use self::visualizer::Visualizer;
 use self::window::WindowState;
@@ -146,6 +148,7 @@ pub struct Controller {
     finding: Finding,
     selecting: Selecting,
     smart: SmartState,
+    sound: SoundState,
     window: WindowState,
     favorites_timer: slint::Timer,
     visualizer: Visualizer,
@@ -200,6 +203,7 @@ pub fn start(
         finding: Finding::default(),
         selecting: Selecting::default(),
         smart: SmartState::default(),
+        sound: SoundState::default(),
         expanded: RefCell::new(ItemModel::new(Rows::Tracks(Vec::new()), &artwork)),
         recent_albums: RefCell::new(ItemModel::new(Rows::Groups(Vec::new()), &artwork)),
         stations: RefCell::default(),
@@ -232,6 +236,7 @@ pub fn start(
     controller.restore_layout();
     controller.restore_settings();
     controller.restore_updates();
+    controller.restore_sound();
     controller.restore_playback();
     controller.refresh_stations();
     controller.navigate(Page::Home);
@@ -349,6 +354,7 @@ impl Controller {
         self.connect_selection(ui);
         self.connect_find(ui);
         self.connect_smart(ui);
+        self.connect_sound(ui);
         let weak = Rc::downgrade(self);
         // From the taskbar or the keyboard, or because the session ends.
         ui.window().on_close_requested(move || {

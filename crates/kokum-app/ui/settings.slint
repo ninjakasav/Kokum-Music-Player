@@ -1,6 +1,7 @@
 import { ListView } from "std-widgets.slint";
-import { App, CloseAction, History, SettingsTab, StartAction, Theme, VisualizerMode } from "state.slint";
+import { App, CloseAction, GainMode, History, SettingsTab, Sound, StartAction, Theme, VisualizerMode } from "state.slint";
 import { Label, Mark, PillButton, TextField, TextLink } from "widgets.slint";
+import { Dropdown } from "dropdown.slint";
 import { SourcesPage } from "sources.slint";
 
 // A setting's name and explanation, with its choices below.
@@ -190,6 +191,39 @@ component AppearanceTab inherits VerticalLayout {
             picked(i) => {
                 App.set-visualizer(i == 0 ? VisualizerMode.waves : i == 1 ? VisualizerMode.bars : VisualizerMode.off);
             }
+        }
+    }
+}
+
+component SoundTab inherits VerticalLayout {
+    alignment: start;
+    spacing: 28px;
+    Setting {
+        title: "Output device";
+        note: Sound.missing ? "It isn't connected, so the music goes to the system default. Kokum returns to it when it is back."
+            : Sound.device == 0 ? "Kokum follows the output that is chosen in the system."
+            : "The music always goes here, whatever is chosen in the system.";
+        HorizontalLayout {
+            alignment: start;
+            Dropdown {
+                width: 460px;
+                label: "Output device";
+                options: Sound.devices;
+                current: Sound.device;
+                chosen(i) => { Sound.set-device(i); }
+            }
+        }
+    }
+    Setting {
+        title: "ReplayGain";
+        note: "Plays tracks equally loud. By album, quiet tracks of an album stay quieter than its loud ones. "
+            + (Sound.gain-tracks == 0 ? "None of your tracks has the value that this needs; tools such as rsgain can add it to the files."
+            : Sound.gain-tracks == 1 ? "1 of your tracks has the value that this needs."
+            : Sound.gain-tracks + " of your tracks have the value that this needs.");
+        Choices {
+            names: ["By track", "By album", "Off"];
+            chosen: Sound.gain == GainMode.track ? 0 : Sound.gain == GainMode.album ? 1 : 2;
+            picked(i) => { Sound.set-gain(i == 0 ? GainMode.track : i == 1 ? GainMode.album : GainMode.off); }
         }
     }
 }
@@ -401,6 +435,7 @@ export component SettingsPage inherits VerticalLayout {
             for entry in [
                 { text: "General", tab: SettingsTab.general },
                 { text: "Appearance", tab: SettingsTab.appearance },
+                { text: "Sound", tab: SettingsTab.sound },
                 { text: "Artists", tab: SettingsTab.artists },
                 { text: "Library sources", tab: SettingsTab.sources },
                 { text: "About", tab: SettingsTab.about },
@@ -418,6 +453,7 @@ export component SettingsPage inherits VerticalLayout {
     }
     if App.settings-tab == SettingsTab.general: GeneralTab { vertical-stretch: 1; }
     if App.settings-tab == SettingsTab.appearance: AppearanceTab { vertical-stretch: 1; }
+    if App.settings-tab == SettingsTab.sound: SoundTab { vertical-stretch: 1; }
     if App.settings-tab == SettingsTab.artists: ArtistsTab { vertical-stretch: 1; }
     if App.settings-tab == SettingsTab.sources: SourcesPage { vertical-stretch: 1; }
     if App.settings-tab == SettingsTab.about: AboutTab { vertical-stretch: 1; }

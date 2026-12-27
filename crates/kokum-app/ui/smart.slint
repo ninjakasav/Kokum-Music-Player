@@ -1,81 +1,12 @@
 import { ScrollView } from "std-widgets.slint";
 import { App, RuleInput, RuleItem, Smart, Theme } from "state.slint";
 import { IconButton, Label, PillButton, TextField } from "widgets.slint";
+import { Dropdown } from "dropdown.slint";
 import { ListPage } from "pages.slint";
 
 component Caption inherits Label {
     font-size: 11px;
     color: Theme.text-dim;
-}
-
-// The chosen one of several texts; a click shows all of them.
-component Dropdown inherits Rectangle {
-    in property <[string]> options;
-    in property <int> current;
-    in property <string> label;
-    callback chosen(int);
-    height: 32px;
-    border-radius: 16px;
-    background: area.has-hover ? Theme.surface-5 : Theme.surface-3;
-    accessible-role: button;
-    accessible-label: root.label + ": " + root.options[root.current];
-    accessible-action-default => { menu.show(); }
-    HorizontalLayout {
-        padding-left: 14px;
-        padding-right: 12px;
-        spacing: 6px;
-        Label {
-            text: root.options[root.current];
-            font-size: 12px;
-            horizontal-stretch: 1;
-        }
-        Image {
-            source: @image-url("icons/chevron-down.svg");
-            width: 9px;
-            image-fit: contain;
-            colorize: Theme.text-dim;
-        }
-    }
-    area := TouchArea { clicked => { menu.show(); } }
-    menu := PopupWindow {
-        y: root.height + 2px;
-        width: max(root.width, 150px);
-        height: min(root.options.length * 30px, 360px) + 12px;
-        Rectangle {
-            background: #332c3e;
-            border-radius: 12px;
-            border-width: 1px;
-            border-color: Theme.surface-5;
-            list := ScrollView {
-                x: 6px;
-                y: 6px;
-                width: parent.width - 12px;
-                height: parent.height - 12px;
-                content-width: self.visible-width;
-                content-height: root.options.length * 30px;
-                for option[i] in root.options: Rectangle {
-                    x: 0;
-                    y: i * 30px;
-                    width: list.visible-width;
-                    height: 30px;
-                    border-radius: 8px;
-                    background: i == root.current ? Theme.accent-soft : over.has-hover ? Theme.surface-3 : transparent;
-                    accessible-role: button;
-                    accessible-label: option;
-                    accessible-action-default => { over.clicked(); }
-                    over := TouchArea { clicked => { root.chosen(i); } }
-                    Label {
-                        x: 10px;
-                        width: parent.width - 20px;
-                        height: 100%;
-                        text: option;
-                        font-size: 12px;
-                        color: i == root.current ? Theme.accent : Theme.text;
-                    }
-                }
-            }
-        }
-    }
 }
 
 component RuleRow inherits HorizontalLayout {

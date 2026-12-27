@@ -53,11 +53,11 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 |---|---|---|
 | P1 | Common formats: FLAC, ALAC, MP3, AAC, Opus, Vorbis, WAV (through libmpv). | done |
 | P2 | Gapless playback: the next track is always preloaded. | done |
-| P3 | ReplayGain (track mode). | partial: on, not tested, no setting |
+| P3 | ReplayGain by track, by album or off, from the stream or else from the library. The library's value only makes tracks quieter, as their peak isn't known. Settings shows how many tracks have one. | done; levels measured |
 | P4 | Queue, shuffle, repeat off/all/one, seek, ±10 s, volume. | done |
 | P5 | A track that fails is skipped; a queue where everything fails stops. | done |
 | P6 | Media keys and system media controls. | partial: Linux and macOS; Windows needs the window handle |
-| P7 | Output device selection. | todo |
+| P7 | The output device can be chosen. While it isn't there, the music goes to the system's default, and returns when it is back. | done; tried with PipeWire and PulseAudio, not on Windows and macOS |
 | P8 | Internet radio: stations are added by address (a stream, HLS, or an M3U/PLS file). They play live, without seeking, show the song they announce, and never count as plays. | done; tried with a local test station |
 | P9 | The queue, the track and the place in it, volume, shuffle and repeat are the same after a restart. Kokum starts paused, and opens nothing until play is pressed. | done |
 

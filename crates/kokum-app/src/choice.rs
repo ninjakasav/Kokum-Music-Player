@@ -2,7 +2,7 @@
 //!
 //! A name that was released never changes: it is in people's libraries.
 
-use crate::{CloseAction, RepeatMode, StartAction, ViewMode, VisualizerMode};
+use crate::{CloseAction, GainMode, RepeatMode, StartAction, ViewMode, VisualizerMode};
 
 /// One of a few options that is kept for the next start.
 pub trait Choice: Sized {
@@ -34,6 +34,7 @@ macro_rules! choice {
 }
 
 choice!(CloseAction: Quit = "quit", Minimize = "minimize", Tray = "tray");
+choice!(GainMode: Track = "track", Album = "album", Off = "off");
 choice!(RepeatMode: Off = "off", All = "all", One = "one");
 choice!(StartAction: Window = "window", Minimized = "minimized", Tray = "tray");
 choice!(ViewMode: List = "list", Compact = "compact", Grid = "grid");
@@ -61,8 +62,12 @@ mod tests {
 
     #[test]
     fn choices_survive_saving_and_reading() {
-        use {CloseAction as C, RepeatMode as R, StartAction as S, ViewMode as V, VisualizerMode as M};
+        use {
+            CloseAction as C, GainMode as G, RepeatMode as R, StartAction as S, ViewMode as V,
+            VisualizerMode as M,
+        };
         check(&[(C::Quit, "quit"), (C::Minimize, "minimize"), (C::Tray, "tray")]);
+        check(&[(G::Track, "track"), (G::Album, "album"), (G::Off, "off")]);
         check(&[(R::Off, "off"), (R::All, "all"), (R::One, "one")]);
         check(&[(S::Window, "window"), (S::Minimized, "minimized"), (S::Tray, "tray")]);
         check(&[(V::List, "list"), (V::Compact, "compact"), (V::Grid, "grid")]);

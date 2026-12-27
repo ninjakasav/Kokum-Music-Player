@@ -17,7 +17,12 @@ pub enum MpvEvent {
     },
     /// An observed property changed.
     Property,
+    /// An output came or went.
+    Devices,
 }
+
+/// The `id` under which to observe the list of outputs; any other is a [`MpvEvent::Property`].
+pub const DEVICES: u64 = 1;
 
 /// The next waiting event, without blocking.
 pub fn poll(mpv: &Mpv) -> Option<MpvEvent> {
@@ -33,6 +38,9 @@ pub fn poll(mpv: &Mpv) -> Option<MpvEvent> {
                     return Some(MpvEvent::Started { entry: start.playlist_entry_id });
                 }
                 sys::mpv_event_id_MPV_EVENT_FILE_LOADED => return Some(MpvEvent::Loaded),
+                sys::mpv_event_id_MPV_EVENT_PROPERTY_CHANGE if event.reply_userdata == DEVICES => {
+                    return Some(MpvEvent::Devices);
+                }
                 sys::mpv_event_id_MPV_EVENT_PROPERTY_CHANGE => return Some(MpvEvent::Property),
                 sys::mpv_event_id_MPV_EVENT_END_FILE => {
                     let end = &*event.data.cast::<sys::mpv_event_end_file>();

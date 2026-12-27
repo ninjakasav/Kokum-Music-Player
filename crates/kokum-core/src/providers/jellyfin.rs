@@ -300,6 +300,7 @@ impl LibraryProvider for JellyfinProvider {
         Ok(StreamSource {
             location: format!("{}/Audio/{}/stream?static=true", self.base, http::encode(remote_id)),
             headers: vec![("Authorization".into(), authorization(&session))],
+            ..Default::default()
         })
     }
 

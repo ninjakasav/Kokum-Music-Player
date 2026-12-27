@@ -276,9 +276,10 @@ impl Library {
 
     pub fn stream(&self, track: &LibraryTrack) -> Result<StreamSource> {
         if track.is_radio() {
-            return Ok(StreamSource { location: radio::stream(&track.remote_id)?, headers: Vec::new() });
+            return Ok(StreamSource { location: radio::stream(&track.remote_id)?, ..Default::default() });
         }
-        self.provider(track.source_id)?.stream(&track.remote_id)
+        let source = self.provider(track.source_id)?.stream(&track.remote_id)?;
+        Ok(StreamSource { gain: self.db().gain(track.id)?, ..source })
     }
 
     pub fn artwork(&self, track: &LibraryTrack, size: u32) -> Result<Option<Vec<u8>>> {

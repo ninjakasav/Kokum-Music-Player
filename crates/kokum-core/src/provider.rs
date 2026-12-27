@@ -36,11 +36,14 @@ pub enum Scan {
 pub type ScanSink<'a> = dyn FnMut(ScanItem) -> Result<()> + 'a;
 
 /// Something libmpv can open.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq)]
 pub struct StreamSource {
     /// A path or URL. URLs may be signed: don't log them.
     pub location: String,
     pub headers: Vec<(String, String)>,
+    /// How much louder it should be, in dB. The library fills this in: a stream may lack what the file
+    /// says about it.
+    pub gain: Option<f32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
