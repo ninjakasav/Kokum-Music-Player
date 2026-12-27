@@ -203,6 +203,9 @@ impl Controller {
                     if c.is_on(Page::Home) {
                         c.refresh_home(false);
                     }
+                    if c.is_on(Page::Settings) {
+                        c.refresh_history();
+                    }
                 }
             },
         );

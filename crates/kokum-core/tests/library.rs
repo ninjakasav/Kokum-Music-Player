@@ -452,6 +452,68 @@ fn custom_providers_plug_in_and_failed_syncs_remove_nothing() {
     assert!(titles(&library, TrackQuery::Search("\"x* OR (".into())).is_empty());
 }
 
+/// A server that hears of plays only while it is online.
+struct Listener(Arc<Mutex<bool>>);
+
+impl LibraryProvider for Listener {
+    fn capabilities(&self) -> Capabilities {
+        Capabilities { playback_reports: true, ..Capabilities::default() }
+    }
+    fn check(&self) -> Result<()> {
+        Ok(())
+    }
+    fn scan(&self, _: &KnownTracks, sink: &mut ScanSink) -> Result<Scan> {
+        sink(ScanItem::Track(Box::new(Track {
+            remote_id: "1".into(),
+            title: "One".into(),
+            ..Track::default()
+        })))?;
+        Ok(Scan::Complete)
+    }
+    fn stream(&self, _: &str) -> Result<StreamSource> {
+        Err(Error::NotFound("track"))
+    }
+    fn artwork(&self, _: &str, _: u32) -> Result<Option<Vec<u8>>> {
+        Ok(None)
+    }
+    fn report_playback(&self, _: &str, _: PlaybackReport) -> Result<()> {
+        if *self.0.lock().unwrap() { Ok(()) } else { Err(Error::Offline("gone".into())) }
+    }
+}
+
+#[test]
+fn the_history_knows_which_plays_the_server_missed() {
+    let online = Arc::new(Mutex::new(true));
+    let server = online.clone();
+    let mut registry = ProviderRegistry::default();
+    registry.register(ProviderDescriptor {
+        kind: "listener",
+        name: "Listener",
+        description: "",
+        note: "",
+        playlists: PlaylistSync::Off,
+        fields: &[],
+        build: Arc::new(move |_| Ok(Arc::new(Listener(server.clone())))),
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("library.db");
+    let library = Library::new(Db::open(&path).unwrap(), registry, Arc::new(MemorySecrets::default()));
+    let id = library.add_source("listener", "", &Settings::new()).unwrap();
+    sync(&library, id).unwrap();
+    let track = library.db().tracks(&TrackQuery::All, None).unwrap().remove(0);
+
+    library.report_playback(&track, PlaybackReport::Started).unwrap();
+    library.report_playback(&track, PlaybackReport::Played).unwrap();
+    *online.lock().unwrap() = false;
+    assert!(library.report_playback(&track, PlaybackReport::Played).is_err());
+
+    let file = rusqlite::Connection::open(&path).unwrap();
+    let mut plays = file.prepare("SELECT reported FROM plays ORDER BY id").unwrap();
+    let reported: Vec<bool> = plays.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+    assert_eq!(reported, [true, false]);
+    assert_eq!(library.db().track(track.id).unwrap().play_count, 2);
+}
+
 #[test]
 fn subsonic_fetches_albums_in_parallel() {
     let (url, _) = serve(|r| {
@@ -656,6 +718,8 @@ fn a_library_of_the_first_version_keeps_everything() {
         assert_eq!((sources[0].playlist_count, sources[1].playlist_count), (0, 1));
         let artists: Vec<_> = db.groups(GroupBy::Artist).unwrap().into_iter().map(|a| a.name).collect();
         assert_eq!(artists, ["Ann", "Bob", "Cleo"]);
+        // When the earlier plays were isn't known.
+        assert_eq!(db.history_len().unwrap(), 0);
     }
 }
 
@@ -989,6 +1053,7 @@ fn long_playlists_change_in_parts() {
 
 /// Takes a library back to the tables of version 5.
 const VERSION_5: &str = "
+    DROP TABLE plays;
     ALTER TABLE tracks DROP COLUMN genres; ALTER TABLE tracks DROP COLUMN moods;
     ALTER TABLE tracks DROP COLUMN language; ALTER TABLE tracks DROP COLUMN isrc;
     ALTER TABLE tracks DROP COLUMN tempo; ALTER TABLE tracks DROP COLUMN gain;

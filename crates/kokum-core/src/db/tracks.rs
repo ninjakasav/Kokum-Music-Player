@@ -204,14 +204,6 @@ impl Db {
             statement.query_map(params![source_id, serde_json::to_string(remote_ids)?], |r| r.get(0))?;
         Ok(changed.collect::<Result<_, _>>()?)
     }
-
-    pub fn record_play(&self, id: i64, now: i64) -> Result<()> {
-        self.conn.execute(
-            "UPDATE tracks SET play_count = play_count + 1, played_at = ? WHERE id = ?",
-            [now, id],
-        )?;
-        Ok(())
-    }
 }
 
 pub(super) fn track(r: &Row) -> rusqlite::Result<LibraryTrack> {

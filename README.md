@@ -267,6 +267,8 @@ sync. If you delete a playlist on a server, only that server's tracks leave the 
   add, and to GitHub if you let it look for updates.
 - Passwords are kept in your system's keychain, never in Kokum's files.
 - Kokum never changes your music files.
+- Kokum remembers when you played each track. This history stays on your computer, and you can delete it
+  in Settings, under General. Radio isn't in it.
 
 | What | Where, on Linux |
 |---|---|

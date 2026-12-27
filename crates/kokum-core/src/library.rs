@@ -384,12 +384,16 @@ impl Library {
     }
 
     pub fn report_playback(&self, track: &LibraryTrack, report: PlaybackReport) -> Result<()> {
-        if report == PlaybackReport::Played {
-            self.db().record_play(track.id, now())?;
-        }
+        let play = match report {
+            PlaybackReport::Played => self.db().record_play(track.id, now())?,
+            PlaybackReport::Started => None,
+        };
         let provider = self.provider(track.source_id)?;
         if provider.capabilities().playback_reports {
             provider.report_playback(&track.remote_id, report)?;
+            if let Some(play) = play {
+                self.db().play_reported(play)?;
+            }
         }
         Ok(())
     }

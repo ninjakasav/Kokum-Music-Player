@@ -12,10 +12,11 @@ component Caption inherits Label {
     color: Theme.text-dim;
 }
 
-// Asks for a station's or playlist's data, or whether to remove it.
+// Asks for a station's or playlist's data, or whether to remove something.
 export component DialogLayer inherits Rectangle {
     property <bool> station: App.dialog == Dialog.new-station || App.dialog == Dialog.edit-station;
-    property <bool> removing: App.dialog == Dialog.remove-station || App.dialog == Dialog.remove-playlist;
+    property <bool> removing: App.dialog == Dialog.remove-station || App.dialog == Dialog.remove-playlist
+        || App.dialog == Dialog.delete-history;
     property <bool> can-accept: !App.dialog-busy && (!root.station || App.dialog-url != "")
         && (root.station || root.removing || App.dialog-name != "");
     callback closed();
@@ -61,6 +62,7 @@ export component DialogLayer inherits Rectangle {
                         : App.dialog == Dialog.new-playlist ? "New playlist"
                         : App.dialog == Dialog.rename-playlist ? "Rename playlist"
                         : App.dialog == Dialog.remove-station ? "Remove radio station?"
+                        : App.dialog == Dialog.delete-history ? "Delete play history?"
                         : "Remove playlist?";
                     font-size: 16px;
                     font-weight: 600;
@@ -162,6 +164,7 @@ export component DialogLayer inherits Rectangle {
                     PillButton {
                         text: App.dialog-busy ? (root.station ? "Connecting…" : root.removing ? "Removing…" : "Saving…")
                             : App.dialog-on-server ? "Delete everywhere"
+                            : App.dialog == Dialog.delete-history ? "Delete"
                             : root.removing ? "Remove"
                             : App.dialog == Dialog.new-station ? "Add station"
                             : App.dialog == Dialog.new-playlist ? "Create" : "Save";

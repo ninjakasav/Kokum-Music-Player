@@ -45,6 +45,7 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 | L16 | Playlists are kept in Kokum and can have tracks of any source. Each source has a version of its own with only its tracks. | done |
 | L17 | Playlists sync for each source on its own: both ways, only from the server, or not at all. Changes on both sides are merged; one server's failure doesn't affect the others. Tracks that the library misses for a while are never taken out of a playlist. | done; making and filling one tried on a real Navidrome, the rest with mock servers |
 | L18 | Providers report tempo, mood, language, ISRC, loudness, all genres and the first release, where they have them. No feature needs them. | done |
+| L19 | A history of when each track was played, for statistics. It stays on the computer and can be deleted in Settings. Radio isn't in it. | done |
 
 ## 2. Playback
 

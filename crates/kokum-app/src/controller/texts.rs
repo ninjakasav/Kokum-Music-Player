@@ -33,6 +33,15 @@ pub(super) fn rename_note(servers: &PlaylistServers) -> String {
     parts.join(" ")
 }
 
+/// What deleting the history of plays does.
+pub(super) fn history_note(plays: i32) -> String {
+    let what = if plays == 1 { "this play was".into() } else { format!("these {plays} plays were") };
+    format!(
+        "Kokum forgets when {what}. Play counts, Recently Played and Autoplay stay as they are. \
+         This can\u{2019}t be undone."
+    )
+}
+
 pub(super) fn playlist_status(mode: PlaylistSync, source: &Source) -> String {
     let count = match source.playlist_count {
         1 => "1 playlist".to_owned(),

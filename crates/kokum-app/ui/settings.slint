@@ -1,5 +1,5 @@
 import { ListView } from "std-widgets.slint";
-import { App, CloseAction, SettingsTab, StartAction, Theme, VisualizerMode } from "state.slint";
+import { App, CloseAction, History, SettingsTab, StartAction, Theme, VisualizerMode } from "state.slint";
 import { Label, Mark, PillButton, TextField, TextLink } from "widgets.slint";
 import { SourcesPage } from "pages.slint";
 
@@ -79,6 +79,20 @@ component GeneralTab inherits VerticalLayout {
             picked(i) => {
                 App.show-tray = i == 0;
                 App.save-window-options();
+            }
+        }
+    }
+    Setting {
+        title: "Play history";
+        note: "Kokum remembers when you played each track. This stays on your computer. "
+            + (History.plays == 0 ? "There are no plays in it yet."
+            : History.plays == 1 ? "There is 1 play in it." : "There are " + History.plays + " plays in it.");
+        HorizontalLayout {
+            alignment: start;
+            PillButton {
+                text: "Delete history…";
+                enabled: History.plays > 0;
+                clicked => { History.delete(); }
             }
         }
     }

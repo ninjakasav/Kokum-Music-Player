@@ -2,7 +2,7 @@
 //! changes; `tests/data` has a library to try them on.
 
 /// The version of a library is the number of steps it has taken.
-pub(super) const STEPS: &[&str] = &[SCHEMA, PREFERENCES, STATIONS, ARTISTS, PICTURES, MASTERS, TRAITS];
+pub(super) const STEPS: &[&str] = &[SCHEMA, PREFERENCES, STATIONS, ARTISTS, PICTURES, MASTERS, TRAITS, PLAYS];
 
 const SCHEMA: &str = r#"
 CREATE TABLE sources (
@@ -219,4 +219,22 @@ ALTER TABLE tracks ADD COLUMN released INTEGER;
 -- Reads files again, which may have these tags.
 UPDATE tracks SET version = NULL;
 PRAGMA user_version = 7;
+";
+
+/// Added in version 8: the history, which begins empty. Earlier plays are only in the tracks' counts.
+const PLAYS: &str = "
+CREATE TABLE plays (
+    -- Never used again, so that a late answer about a deleted play isn't taken for a new one.
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    -- By the source's own ids, so that a track the library misses for a while keeps its history.
+    source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+    remote_id TEXT NOT NULL,
+    -- When it counted as played, in Unix seconds.
+    played_at INTEGER NOT NULL,
+    -- 1 once the source's server knows of it. Not every source has one.
+    reported INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX plays_track ON plays (source_id, remote_id);
+CREATE INDEX plays_played ON plays (played_at);
+PRAGMA user_version = 8;
 ";

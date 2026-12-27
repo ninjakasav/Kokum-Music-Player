@@ -214,6 +214,10 @@ impl Controller {
                 close(&app);
                 self.change_playlist(id, move |library| library.remove_playlist(id));
             }
+            Dialog::DeleteHistory => {
+                close(&app);
+                self.delete_history();
+            }
             Dialog::RemoveStation => {
                 close(&app);
                 self.query(move |library| library.db().remove_station(id), |c, ()| c.refresh_stations());

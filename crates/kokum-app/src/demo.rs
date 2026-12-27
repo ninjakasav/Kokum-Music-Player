@@ -169,7 +169,7 @@ impl Demo {
 pub fn fill(library: &Library) -> Result<()> {
     let source = library.add_source("demo", "Demo", &Settings::new())?;
     library.sync(source, &mut |_| {})?;
-    let db = library.db();
+    let mut db = library.db();
     let mut tracks = db.tracks(&TrackQuery::All, None)?;
     tracks.sort_by_key(|t| t.id);
     for (i, track) in tracks[4..12].iter().enumerate() {
@@ -230,6 +230,12 @@ pub fn present(page: Option<&str>) {
             }
             "sources" => c.open_settings(SettingsTab::Sources),
             "settings" => c.open_settings(SettingsTab::General),
+            "delete-history" => {
+                c.open_settings(SettingsTab::General);
+                // Once it knows how many there are.
+                let ask = || post(|c| c.ask_to_delete_history());
+                slint::Timer::single_shot(std::time::Duration::from_millis(500), ask);
+            }
             "about" => c.open_settings(SettingsTab::About),
             // As if a newer one was out, for the Arch package or for a build of one's own.
             "update" | "update-page" => {

@@ -74,6 +74,7 @@ impl Controller {
                 self.with_app(|app| app.set_tray_available(tray::available()));
                 self.refresh_sources();
                 self.refresh_artist_rules();
+                self.refresh_history();
             }
             Page::Favorites => {
                 self.show_tracks("Favorites", TrackQuery::Favorites);

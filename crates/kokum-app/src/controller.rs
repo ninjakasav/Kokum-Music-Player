@@ -9,6 +9,7 @@ mod browse;
 mod dialogs;
 mod events;
 mod favorites;
+mod history;
 mod home;
 mod playback;
 mod playlists;
@@ -48,7 +49,7 @@ use crate::listening::Listening;
 use crate::media::Media;
 use crate::model::{ItemModel, Rows};
 use crate::place::Anchor;
-use crate::{App, MainWindow, Page, session};
+use crate::{App, History, MainWindow, Page, session};
 
 /// How often the servers' favorites are fetched.
 const FAVORITES_EVERY: Duration = Duration::from_secs(60);
@@ -313,6 +314,12 @@ impl Controller {
         on!(on_collapsed, |c| c.collapsed());
         on!(on_minimize, |c| c.minimize());
         on!(on_close, |c| c.close());
+        let weak = Rc::downgrade(self);
+        ui.global::<History>().on_delete(move || {
+            if let Some(c) = weak.upgrade() {
+                c.ask_to_delete_history();
+            }
+        });
         let weak = Rc::downgrade(self);
         // From the taskbar or the keyboard, or because the session ends.
         ui.window().on_close_requested(move || {
