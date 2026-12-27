@@ -17,6 +17,8 @@ const BATCH: usize = 200;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SyncReport {
     pub found: usize,
+    /// New ones, and those that aren't as they were.
+    pub changed: usize,
     pub removed: usize,
     /// False when parts of the source couldn't be read.
     pub complete: bool,
@@ -122,10 +124,11 @@ impl Library {
         let known = self.db().known_tracks(id)?;
         let scan = self.db().begin_scan(id)?;
         let mut batch = Vec::with_capacity(BATCH);
-        let mut found = 0;
+        let (mut found, mut changed) = (0, 0);
         let outcome = provider.scan(&known, &mut |item| {
             batch.push(item);
             found += 1;
+            changed += usize::from(matches!(batch.last(), Some(ScanItem::Track(_))));
             if batch.len() == BATCH {
                 self.db().store(id, scan, &batch)?;
                 batch.clear();
@@ -138,7 +141,7 @@ impl Library {
 
         let complete = outcome == Scan::Complete;
         let removed = if complete { self.db().remove_unseen(id, scan)? } else { 0 };
-        Ok(SyncReport { found, removed, complete })
+        Ok(SyncReport { found, changed, removed, complete })
     }
 
     // Playlists. They change here at once; `sync_playlists` tells the servers.

@@ -89,6 +89,10 @@ impl Controller {
                         let playlist_syncing = playlist_syncs.contains(&s.id);
                         let syncing = syncing.contains(&s.id);
                         let tracks = count(s.track_count as usize);
+                        let tracks = match c.folders.problem(s.id) {
+                            Some(problem) => format!("{tracks}. {problem}"),
+                            None => tracks,
+                        };
                         SourceItem {
                             note: provider.map_or("", |d| d.note).into(),
                             playlist_mode: mode as i32,
@@ -156,6 +160,7 @@ impl Controller {
             move |library, name, settings| library.add_source(&kind, name, settings),
             |c, id| {
                 c.close_form();
+                c.watch_folders();
                 c.sync(id);
             },
         );
@@ -168,6 +173,7 @@ impl Controller {
             move |library, name, settings| library.edit_source(id, name, settings),
             move |c, reached_anew| {
                 c.close_form();
+                c.watch_folders();
                 if reached_anew { c.sync(id) } else { c.refresh_sources() }
             },
         );
@@ -203,6 +209,15 @@ impl Controller {
     }
 
     pub(super) fn sync(&self, id: i64) {
+        self.run_sync(id, false);
+    }
+
+    /// Something has happened in the source's folder. Perhaps it is nothing that would be shown.
+    pub(super) fn sync_changes(&self, id: i64) {
+        self.run_sync(id, true);
+    }
+
+    fn run_sync(&self, id: i64, only_changes: bool) {
         if !self.syncing.borrow_mut().insert(id) {
             return;
         }
@@ -211,16 +226,27 @@ impl Controller {
             move |library| library.sync(id, &mut |_| post(|c| c.refresh_sources())),
             move |c, result| {
                 c.syncing.borrow_mut().remove(&id);
+                let again = c.folders.take_again(id);
                 match result {
                     // Removed during the sync; `remove_source` has refreshed everything.
                     Err(Error::NotFound(_)) => return,
                     Err(e) => log::warn!("source {id} wasn't synced: {e}"),
+                    Ok(report) if only_changes && report.changed + report.removed == 0 => {
+                        c.refresh_sources();
+                        if again {
+                            c.sync_changes(id);
+                        }
+                        return;
+                    }
                     Ok(_) => {}
                 }
                 c.artwork.retry_missing();
                 c.library_changed();
                 let current = c.listening.borrow().id();
                 c.tracks_changed(current.into_iter().collect());
+                if again {
+                    c.sync_changes(id);
+                }
             },
         );
     }
@@ -235,6 +261,7 @@ impl Controller {
                 if c.edits(id) {
                     c.close_form();
                 }
+                c.watch_folders();
                 c.player.remove_source(id);
                 let disk = c.artwork.disk().clone();
                 c.spawn(

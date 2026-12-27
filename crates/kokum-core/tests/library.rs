@@ -81,7 +81,7 @@ fn local_folder_scans_incrementally_and_removes_deleted_files() {
     let (library, _) = library();
     let id =
         library.add_source("local-folder", "", &settings(&[("path", dir.path().to_str().unwrap())])).unwrap();
-    assert_eq!(sync(&library, id).unwrap(), SyncReport { found: 2, removed: 0, complete: true });
+    assert_eq!(sync(&library, id).unwrap(), SyncReport { found: 2, changed: 2, removed: 0, complete: true });
     assert_eq!(library.db().sources().unwrap()[0].name, "Local folder");
 
     let track = library.db().tracks(&TrackQuery::Search("ann on".into()), None).unwrap().remove(0);
@@ -93,7 +93,7 @@ fn local_folder_scans_incrementally_and_removes_deleted_files() {
     set_favorite(&library, &track, true).unwrap();
     write_wav(&dir.path().join("a/one.wav"), "One again", "Ann");
     std::fs::remove_file(dir.path().join("a/two.wav")).unwrap();
-    assert_eq!(sync(&library, id).unwrap(), SyncReport { found: 1, removed: 1, complete: true });
+    assert_eq!(sync(&library, id).unwrap(), SyncReport { found: 1, changed: 1, removed: 1, complete: true });
     assert_eq!(titles(&library, TrackQuery::Favorites), ["One again"]);
     assert!(titles(&library, TrackQuery::Search("bob".into())).is_empty());
 }
@@ -130,7 +130,7 @@ fn an_emptied_local_folder_keeps_its_tracks() {
         library.add_source("local-folder", "", &settings(&[("path", dir.path().to_str().unwrap())])).unwrap();
     // Without any music so far, that is no failure.
     std::fs::remove_file(&file).unwrap();
-    assert_eq!(sync(&library, id).unwrap(), SyncReport { found: 0, removed: 0, complete: true });
+    assert_eq!(sync(&library, id).unwrap(), SyncReport { found: 0, changed: 0, removed: 0, complete: true });
     write_wav(&file, "One", "Ann");
     sync(&library, id).unwrap();
     let track = library.db().tracks(&TrackQuery::All, None).unwrap().remove(0);
@@ -1356,7 +1356,7 @@ fn a_moved_folder_keeps_favorites_and_playlists() {
     assert!(library.edit_source(id, "", &folder(&new.join("a"))).is_err());
     assert!(library.edit_source(id, "", &folder(dir.path())).is_err());
     assert!(library.edit_source(id, "", &folder(&new)).unwrap());
-    assert_eq!(sync(&library, id).unwrap(), SyncReport { found: 1, removed: 0, complete: true });
+    assert_eq!(sync(&library, id).unwrap(), SyncReport { found: 1, changed: 0, removed: 0, complete: true });
     assert_eq!(titles(&library, TrackQuery::Favorites), ["One"]);
     assert_eq!(in_kokum(&library), pairs(&[("Mix", "One")]));
     assert!(library.stream(&track).unwrap().location.contains("/new/"));

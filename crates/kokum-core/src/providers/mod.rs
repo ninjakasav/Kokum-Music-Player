@@ -7,6 +7,8 @@ mod jellyfin;
 mod names;
 mod subsonic;
 
+pub(crate) use folder::is_music;
+
 use crate::ProviderDescriptor;
 
 pub fn builtin() -> Vec<ProviderDescriptor> {

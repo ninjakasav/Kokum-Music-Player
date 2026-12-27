@@ -16,6 +16,7 @@ pub mod radio;
 pub mod secrets;
 pub mod smart;
 pub mod update;
+mod watch;
 
 use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -27,6 +28,7 @@ pub use lyrics::{Lyrics, LyricsLine};
 pub use model::*;
 pub use moves::Move;
 pub use provider::*;
+pub use watch::{FolderNews, FolderWatch, Timing};
 
 /// In Unix seconds.
 pub fn now() -> i64 {

@@ -31,7 +31,7 @@ pub fn local() -> ProviderDescriptor {
         kind: "local-folder",
         name: "Local folder",
         description: "Music files on this computer",
-        note: "Kokum never changes your files. Favorites, play counts and playlists with this music stay \
+        note: "New, changed and deleted files show up by themselves. Kokum never changes your files. Favorites, play counts and playlists with this music stay \
                in Kokum, on this computer.",
         playlists: PlaylistSync::Off,
         fields: &[Field {
@@ -50,7 +50,8 @@ pub fn network() -> ProviderDescriptor {
         kind: "network-folder",
         name: "Network folder",
         description: "A mounted SMB, NFS or WebDAV share",
-        note: "The share has to be mounted before Kokum can sync or play it. Kokum never changes its files. \
+        note: "The share has to be mounted before Kokum can sync or play it. Changes there show up with the \
+               next sync, or when Kokum starts. Kokum never changes its files. \
                Favorites, play counts and playlists with this music stay in Kokum, on this computer.",
         playlists: PlaylistSync::Off,
         fields: &[Field {
@@ -123,7 +124,7 @@ impl LibraryProvider for FolderProvider {
                     continue;
                 }
             };
-            if !entry.file_type().is_file() || !has_extension(entry.path(), EXTENSIONS) {
+            if !entry.file_type().is_file() || !is_music(entry.path()) {
                 continue;
             }
             let relative = entry.path().strip_prefix(&self.root).unwrap_or(entry.path());
@@ -166,6 +167,11 @@ impl LibraryProvider for FolderProvider {
         }
         let location = path.to_str().ok_or(Error::NotFound("track"))?.to_owned();
         Ok(StreamSource { location, ..Default::default() })
+    }
+
+    fn watch(&self) -> Option<PathBuf> {
+        // The system doesn't know what others do on a share.
+        (self.place == Place::Local).then(|| self.root.clone())
     }
 
     fn has_track(&self, remote_id: &str) -> Result<bool> {
@@ -222,6 +228,11 @@ impl LibraryProvider for FolderProvider {
 
 fn has_extension(path: &Path, list: &[&str]) -> bool {
     path.extension().and_then(|e| e.to_str()).is_some_and(|e| list.iter().any(|x| x.eq_ignore_ascii_case(e)))
+}
+
+/// By its name.
+pub fn is_music(path: &Path) -> bool {
+    has_extension(path, EXTENSIONS)
 }
 
 /// Falls back to the file name when there are no readable tags.

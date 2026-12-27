@@ -22,6 +22,7 @@ mod equalizer;
 mod events;
 mod favorites;
 mod find;
+mod folders;
 mod history;
 mod home;
 mod lyrics;
@@ -61,6 +62,7 @@ use self::browse::Browser;
 use self::dialogs::Editor;
 use self::equalizer::EqualizerState;
 use self::find::Finding;
+use self::folders::Folders;
 use self::lyrics::LyricsView;
 use self::moves::Moves;
 use self::selection::Selecting;
@@ -145,6 +147,7 @@ pub struct Controller {
     accent: AccentChoice,
     form: RefCell<Settings>,
     syncing: RefCell<HashSet<i64>>,
+    folders: Folders,
     /// Sources whose playlists are being synced, once per request.
     playlist_syncs: RefCell<Vec<i64>>,
     messages: Latest,
@@ -231,6 +234,7 @@ pub fn start(
         volume_timer: slint::Timer::default(),
         form: RefCell::default(),
         syncing: RefCell::default(),
+        folders: Folders::default(),
         playlist_syncs: RefCell::default(),
         messages: Latest::default(),
         favorites_timer: slint::Timer::default(),
@@ -251,6 +255,8 @@ pub fn start(
     controller.refresh_stations();
     controller.navigate(Page::Home);
     controller.library_changed();
+    // First, so that nothing is missed in between.
+    controller.watch_folders();
     for source in controller.library.db().sources()? {
         controller.sync(source.id);
     }

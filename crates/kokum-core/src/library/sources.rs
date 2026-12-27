@@ -1,5 +1,6 @@
 //! Adding, changing and removing sources. Their secrets are in the keychain, the rest is in the database.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use super::Library;
@@ -118,6 +119,25 @@ impl Library {
             }
         }
         Ok(())
+    }
+
+    /// The folders where the system reports changes, by source.
+    pub fn watched_folders(&self) -> Result<Vec<(i64, PathBuf)>> {
+        let mut folders = Vec::new();
+        for source in self.sources_without_secrets()? {
+            // One that can't be used says so when it is synced.
+            if let Some(folder) = self.provider(source.id).ok().and_then(|p| p.watch()) {
+                folders.push((source.id, folder));
+            }
+        }
+        Ok(folders)
+    }
+
+    /// The others would have to ask the keychain.
+    fn sources_without_secrets(&self) -> Result<Vec<Source>> {
+        let mut sources = self.db().sources()?;
+        sources.retain(|s| self.registry.get(&s.kind).is_ok_and(|d| d.secrets().next().is_none()));
+        Ok(sources)
     }
 
     pub(super) fn source(&self, id: i64) -> Result<Source> {

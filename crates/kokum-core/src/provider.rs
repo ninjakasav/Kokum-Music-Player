@@ -1,6 +1,7 @@
 //! The interface every library source implements, and the registry that lists them.
 
 use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::{Error, LibraryTrack, Lyrics, PlaylistSync, RemotePlaylist, Result, Track};
@@ -66,6 +67,12 @@ pub trait LibraryProvider: Send + Sync {
     fn scan(&self, known: &KnownTracks, sink: &mut ScanSink) -> Result<Scan>;
 
     fn stream(&self, remote_id: &str) -> Result<StreamSource>;
+
+    /// The folder with all of its files, if the system reports what changes there. Only asked of providers
+    /// without secrets.
+    fn watch(&self) -> Option<PathBuf> {
+        None
+    }
 
     /// Whether a track is there. It tells the same library at a new address from another one.
     fn has_track(&self, _remote_id: &str) -> Result<bool> {

@@ -98,6 +98,7 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 | U28 | Ctrl + K opens one search over any page: up to 5 artists, albums, playlists and stations, and 10 tracks. What starts with the text comes first, then words that do, then the rest; the kind with the best match is on top. Usable with the keyboard alone, in under 50 ms with 15,000 tracks. | done; measured at 10 to 21 ms with 14,630 tracks |
 | U29 | Smart playlists are made of rules (text, language, year, length, plays, dates, favorites, source), of which all or any must match, with an order and an optional limit. They are up to date after every play, favorite and sync, play in their own order and then end, and stay in Kokum; "Save as playlist" makes a normal one. Rules of a newer version are kept. In under 200 ms with 15,000 tracks. | done; measured at 32 to 73 ms with 14,630 tracks |
 | U30 | Before a new version changes the library's tables, a copy of it is kept beside it. | done |
+| U31 | Local folders are watched: once nothing has changed for five seconds (after a minute at the latest), Kokum syncs them by itself. A drive that comes back is noticed within half a minute. If the system can't watch a folder, its source says so. Network folders aren't watched. | done; measured |
 
 ## 4. Quality
 
