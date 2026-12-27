@@ -133,6 +133,7 @@ impl Engine {
                         self.report_levels();
                         if reported.elapsed() + LEVELS_TICK / 2 >= TICK {
                             reported = ticked;
+                            self.catch_up();
                             self.report_position();
                         }
                         continue;
@@ -408,6 +409,15 @@ impl Engine {
                 MpvEvent::Loaded | MpvEvent::Failed { .. } => {}
             }
         }
+    }
+
+    /// mpv leaves out a change that is undone before it looks: when a file fails at once, it was never
+    /// busy. Without another look, that track would seem to play forever.
+    fn catch_up(&mut self) {
+        // What happened before comes first, such as the reason for a failure.
+        self.drain_events();
+        self.report_stream_title();
+        self.idle_changed();
     }
 
     fn entry_started(&mut self, entry: i64) {

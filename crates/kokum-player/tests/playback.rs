@@ -272,16 +272,18 @@ fn levels_match_what_is_heard() {
     }
 }
 
-/// A Shoutcast-like server that announces two songs, one after the other. After `seconds` it goes off
-/// the air, until the flag is set again: some versions of FFmpeg connect again when a stream ends.
-fn station(seconds: usize) -> (String, Arc<AtomicBool>) {
+/// A Shoutcast-like server that announces a song, and another one once the second flag is set. Three
+/// seconds after that it goes off the air, until the first flag is set again: some versions of FFmpeg
+/// connect again when a stream ends.
+fn station() -> (String, Arc<AtomicBool>, Arc<AtomicBool>) {
     let on_air = Arc::new(AtomicBool::new(true));
-    let flag = on_air.clone();
+    let second_song = Arc::new(AtomicBool::new(false));
+    let flags = (on_air.clone(), second_song.clone());
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/live", listener.local_addr().unwrap());
     std::thread::spawn(move || {
         for stream in listener.incoming() {
-            let on_air = flag.clone();
+            let (on_air, second_song) = flags.clone();
             std::thread::spawn(move || {
                 let mut stream = stream.unwrap();
                 let mut request = BufReader::new(stream.try_clone().unwrap());
@@ -301,11 +303,18 @@ fn station(seconds: usize) -> (String, Arc<AtomicBool>) {
                 let _ = stream.write_all(head.as_bytes());
                 // A second at once, and the rest in real time as a station does: mpv only looks for a new title
                 // about once a second, and only while something arrives.
-                for i in 0..seconds * 10 {
-                    if i >= 10 {
+                let (mut sent, mut left) = (0, 30);
+                while left > 0 {
+                    if sent >= 10 {
                         std::thread::sleep(Duration::from_millis(100));
                     }
-                    let song = if i < 30 { "Maren - Tide" } else { "KODA - Rain" };
+                    sent += 1;
+                    let song = if second_song.load(Relaxed) {
+                        left -= 1;
+                        "KODA - Rain"
+                    } else {
+                        "Maren - Tide"
+                    };
                     let mut title = format!("StreamTitle='{song}';").into_bytes();
                     title.resize(title.len().next_multiple_of(16), 0);
                     let mut chunk = vec![0; EVERY];
@@ -319,19 +328,20 @@ fn station(seconds: usize) -> (String, Arc<AtomicBool>) {
             });
         }
     });
-    (url, on_air)
+    (url, on_air, second_song)
 }
 
 #[test]
 fn radio_stations_announce_songs_and_never_turn_into_another() {
     let station = |id, url: String| Station { id, name: format!("Station {id}"), url, picture: None }.track();
     let (player, events) = player();
-    let (first, on_air) = self::station(6);
-    player.play(vec![station(1, first), station(2, self::station(60).0)], 0);
+    let (first, on_air, second_song) = self::station();
+    player.play(vec![station(1, first), station(2, self::station().0)], 0);
     let mut titles = Vec::new();
     let seen = until(&events, |e| {
         if let Event::StreamTitle(title) = e {
             titles.push(title.clone());
+            second_song.store(true, Relaxed);
         }
         *e == Event::Stopped
     });
@@ -354,7 +364,7 @@ fn radio_stations_announce_songs_and_never_turn_into_another() {
 
     // One that isn't there is reported, not skipped.
     let gone = Station { id: 3, name: "Gone".into(), url: "unresolvable".into(), picture: None }.track();
-    player.play(vec![gone, station(4, self::station(60).0)], 0);
+    player.play(vec![gone, station(4, self::station().0)], 0);
     let seen = until(&events, |e| *e == Event::Stopped);
     assert!(seen.iter().any(|e| matches!(e, Event::Failed { track, .. } if track.id == -3)));
     assert!(!started(&seen).contains(&-4));
