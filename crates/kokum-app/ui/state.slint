@@ -277,6 +277,10 @@ export global App {
     callback separate-artist(name: string);
     callback play(TrackList, row: int);
     callback play-in-section(section: int, row: int);
+    // For the queue and an open playlist, which have an order of their own.
+    callback move-track(TrackList, track: int, from: int, to: int);
+    // What a dragged row carries. It means nothing, but without it nothing can be dragged.
+    in property <data-transfer> drag-token;
     callback track-action(TrackAction, track: int);
     callback add-to-playlist(track: int, playlist: int);
     // With this track, or 0.

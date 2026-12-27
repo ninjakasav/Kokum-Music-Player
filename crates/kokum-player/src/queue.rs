@@ -99,6 +99,24 @@ impl Queue {
         self.remove(&gone);
     }
 
+    /// Moves the track that comes `from` places after the current one, if it is still this one. The
+    /// current track stays the current one.
+    pub fn move_upcoming(&mut self, id: i64, from: usize, to: usize) -> bool {
+        let (old, new) = (self.position + from, self.position + to);
+        if from == 0 || to == 0 || new >= self.len() || self.at(old).is_none_or(|t| t.id != id) {
+            return false;
+        }
+        if self.shuffle {
+            let index = self.order.remove(old);
+            self.order.insert(new, index);
+        } else {
+            // The order is that of the tracks, and has to stay so when shuffling begins and ends.
+            let track = self.tracks.remove(old);
+            self.tracks.insert(new, track);
+        }
+        true
+    }
+
     /// Returns whether the current track was one of them; the position is then that of the track
     /// that came after it.
     fn remove(&mut self, gone: &[bool]) -> bool {
@@ -220,6 +238,30 @@ mod tests {
         let plain = order(&queue);
         assert_eq!(plain[queue.position()..][..2], [current, 10]);
         assert_eq!(plain.last(), Some(&11));
+    }
+
+    #[test]
+    fn upcoming_tracks_move() {
+        let mut queue = Queue::default();
+        queue.set((1..=5).map(track).collect(), 1);
+        assert!(queue.move_upcoming(5, 3, 1));
+        assert_eq!((order(&queue), queue.current().unwrap().id), (vec![1, 2, 5, 3, 4], 2));
+        assert!(queue.move_upcoming(5, 1, 2));
+        // The current track, a place that doesn't exist, and a track that is elsewhere by now.
+        for (id, from, to) in [(2, 0, 1), (3, 1, 0), (3, 1, 4), (9, 1, 2), (1, 9, 1)] {
+            assert!(!queue.move_upcoming(id, from, to));
+        }
+        assert_eq!(order(&queue), [1, 2, 3, 5, 4]);
+
+        // Shuffled, only this order changes; without, the other one is back.
+        queue.set_shuffle(true);
+        let mut shuffled = order(&queue);
+        assert!(queue.move_upcoming(shuffled[4], 4, 1));
+        let last = shuffled.remove(4);
+        shuffled.insert(1, last);
+        assert_eq!((order(&queue), queue.current().unwrap().id), (shuffled, 2));
+        queue.set_shuffle(false);
+        assert_eq!((order(&queue), queue.current().unwrap().id), (vec![1, 2, 3, 5, 4], 2));
     }
 
     #[test]

@@ -158,6 +158,39 @@ impl ItemModel {
         }
     }
 
+    /// Moves a row, if it has this track. Returns the track's source.
+    pub fn move_track(&self, id: i64, from: usize, to: usize) -> Option<i64> {
+        let source = {
+            let mut rows = self.rows.borrow_mut();
+            let Rows::Tracks(tracks) = &mut *rows else { return None };
+            if to >= tracks.len() || tracks.get(from).is_none_or(|t| t.id != id) {
+                return None;
+            }
+            let track = tracks.remove(from);
+            let source = track.source_id;
+            tracks.insert(to, track);
+            source
+        };
+        (from.min(to)..=from.max(to)).for_each(|row| self.notify.row_changed(row));
+        Some(source)
+    }
+
+    /// Shows these tracks instead, unless their number is another one.
+    pub fn replace_tracks(&self, new: &[LibraryTrack]) -> bool {
+        let changed: Vec<_> = {
+            let mut rows = self.rows.borrow_mut();
+            let Rows::Tracks(tracks) = &mut *rows else { return false };
+            if tracks.len() != new.len() {
+                return false;
+            }
+            let changed = (0..new.len()).filter(|&row| tracks[row] != new[row]).collect();
+            tracks.clone_from_slice(new);
+            changed
+        };
+        changed.into_iter().for_each(|row| self.notify.row_changed(row));
+        true
+    }
+
     /// Tracks are found by title, artist and album, everything else by its name.
     pub fn search(&self, typed: &str) -> Rows {
         let finds = finder(typed);
@@ -327,6 +360,15 @@ mod tests {
             assert!(item.favorite && item.plays == "2 plays");
         }
         assert!(!queue.row_data(0).unwrap().favorite);
+        // Moved, and replaced by as many others.
+        let ids = |model: &ItemModel| model.tracks().iter().map(|t| t.id).collect::<Vec<_>>();
+        let moving = ItemModel::new(Rows::Tracks([1, 2, 3, 4].map(track).into()), &artwork);
+        assert_eq!(moving.move_track(2, 1, 3), Some(0));
+        assert_eq!(moving.move_track(4, 2, 0), Some(0));
+        assert_eq!(ids(&moving), [4, 1, 3, 2]);
+        assert!(moving.move_track(4, 1, 0).is_none() && moving.move_track(2, 3, 4).is_none());
+        assert!(!moving.replace_tracks(&[track(1)]) && moving.replace_tracks(&[5, 1, 3, 6].map(track)));
+        assert_eq!(ids(&moving), [5, 1, 3, 6]);
         let group = |name: &str| Group {
             name: name.into(),
             artist: String::new(),

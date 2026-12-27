@@ -49,6 +49,11 @@ impl Browser {
         self.whole.borrow().tracks()
     }
 
+    /// Moves a row of the list, if it has this track. Returns the track's source.
+    pub(super) fn move_row(&self, track: i64, from: usize, to: usize) -> Option<i64> {
+        self.list.borrow().move_track(track, from, to)
+    }
+
     /// Whether the list is meant to be heard as it is.
     pub(super) fn has_an_order(&self) -> bool {
         self.query.borrow().as_ref().is_some_and(autoplay::has_an_order)

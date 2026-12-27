@@ -88,6 +88,11 @@ pub(crate) enum Command {
         after: i64,
     },
     RemoveUpcoming(Vec<i64>),
+    Move {
+        id: i64,
+        from: usize,
+        to: usize,
+    },
     /// Plays the nth upcoming track; 0 is the current one.
     Jump(usize),
     Toggle,
@@ -161,6 +166,11 @@ impl Player {
     /// Takes tracks out of the queue that haven't been played yet.
     pub fn remove_upcoming(&self, ids: Vec<i64>) {
         self.send(Command::RemoveUpcoming(ids));
+    }
+    /// Moves the track `from` places after the current one to another place after it, unless another
+    /// track is there by now.
+    pub fn move_upcoming(&self, id: i64, from: usize, to: usize) {
+        self.send(Command::Move { id, from, to });
     }
     pub fn jump(&self, upcoming: usize) {
         self.send(Command::Jump(upcoming));

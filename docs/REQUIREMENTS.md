@@ -88,6 +88,7 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 | U21 | Library sources shows for each source how its playlists sync, the result of the last playlist sync, and a note about its limits. | done |
 | U22 | Albums, playlists and favorites play in their own order, then end. A track played from any other list begins a queue made by Autoplay, which goes on: tracks of the same language, style and era, and of the same tempo and mood where tags tell. The user's own additions come first. | done |
 | U23 | Tracks, favorites, albums and artists can be sorted from a menu that shows the direction of each choice; choosing the same again turns it around. Shuffle gives them a new random order with every click, until a sorting is chosen. Each page has its own, until Kokum restarts. A search in Tracks has the best matches first, unless another sorting than by title is chosen. | done |
+| U24 | Tracks in a playlist and in the queue can be put in another order, by dragging or from the menu. Servers get a playlist's new order 2 seconds after the last move, and it survives tracks being added or removed there meanwhile. | done; tried with made-up pointer events and mock servers |
 
 ## 4. Quality
 

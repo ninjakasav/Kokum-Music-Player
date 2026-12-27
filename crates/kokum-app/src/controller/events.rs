@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use kokum_core::{LibraryTrack, PlaybackReport};
 use kokum_player::Event;
-use slint::Image;
+use slint::{Image, Model};
 
 use super::Controller;
 use crate::art;
@@ -25,8 +25,7 @@ impl Controller {
                     let disk = self.artwork.disk().clone();
                     self.spawn(move |library| art::prepare(library, &disk, &next), |_, ()| {});
                 }
-                let model = ItemModel::new(Rows::Tracks(upcoming.clone()), &self.artwork);
-                self.with_app(|app| app.set_queue(model.into()));
+                self.show_queue(&upcoming);
                 self.autoplay.borrow_mut().queue_changed(&upcoming);
                 let added = self.autoplay.borrow().waiting(&upcoming).len();
                 self.with_app(|app| app.set_autoplay_count(added as i32));
@@ -65,6 +64,17 @@ impl Controller {
         if changes_tray {
             self.update_tray();
         }
+    }
+
+    /// With as many tracks as before, the list keeps its scroll position.
+    fn show_queue(&self, upcoming: &[LibraryTrack]) {
+        self.with_app(|app| {
+            let shown = app.get_queue();
+            let model = shown.as_any().downcast_ref::<ItemModel>();
+            if !model.is_some_and(|m| m.replace_tracks(upcoming)) {
+                app.set_queue(ItemModel::new(Rows::Tracks(upcoming.to_vec()), &self.artwork).into());
+            }
+        });
     }
 
     fn clear_player(&self) {

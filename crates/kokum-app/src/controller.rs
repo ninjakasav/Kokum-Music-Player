@@ -11,6 +11,7 @@ mod events;
 mod favorites;
 mod history;
 mod home;
+mod moves;
 mod playback;
 mod playlists;
 mod resume;
@@ -39,6 +40,7 @@ use self::accent::AccentChoice;
 use self::artists::ArtistPage;
 use self::browse::Browser;
 use self::dialogs::Editor;
+use self::moves::Moves;
 use self::updates::Updates;
 use self::visualizer::Visualizer;
 use self::window::WindowState;
@@ -120,6 +122,7 @@ pub struct Controller {
     /// Sources whose playlists are being synced, once per request.
     playlist_syncs: RefCell<Vec<i64>>,
     messages: Latest,
+    moves: Moves,
     window: WindowState,
     favorites_timer: slint::Timer,
     visualizer: Visualizer,
@@ -169,6 +172,7 @@ pub fn start(
         window: WindowState::new(anchor),
         visualizer: Visualizer::default(),
         updates: Updates::default(),
+        moves: Moves::default(),
         expanded: RefCell::new(ItemModel::new(Rows::Tracks(Vec::new()), &artwork)),
         recent_albums: RefCell::new(ItemModel::new(Rows::Groups(Vec::new()), &artwork)),
         stations: RefCell::default(),
@@ -196,6 +200,7 @@ pub fn start(
     controller.connect(ui);
     controller.show_providers();
     controller.start_visualizer(ui);
+    controller.allow_dragging();
     controller.with_app(|app| app.set_version(env!("CARGO_PKG_VERSION").into()));
     controller.restore_layout();
     controller.restore_settings();
@@ -273,6 +278,9 @@ impl Controller {
         on!(on_search, |c, text| c.search(&text));
         on!(on_play, |c, list, row| c.play(list, row as usize));
         on!(on_play_in_section, |c, section, row| c.play_in_section(section as usize, row as usize));
+        on!(on_move_track, |c, list, track, from, to| {
+            c.move_track(list, track.into(), from as usize, to as usize);
+        });
         on!(on_track_action, |c, action, track| c.track_action(action, track.into()));
         on!(on_add_to_playlist, |c, track, playlist| c.add_to_playlist(track.into(), playlist.into()));
         on!(on_new_playlist, |c, track| c.new_playlist(track.into()));

@@ -633,6 +633,13 @@ export component CompactRow inherits Rectangle {
 export component TrackMenu inherits Rectangle {
     in property <Item> item;
     in property <bool> enabled: true;
+    // In a list that can be sorted by hand: the place in it, the first one that a track can move to,
+    // and how many there are.
+    in property <bool> movable;
+    in property <int> place;
+    in property <int> first-place;
+    in property <int> places;
+    callback move(to: int);
     ContextMenuArea {
         // Radio stations are no tracks.
         enabled: root.enabled && root.item.id > 0;
@@ -663,6 +670,23 @@ export component TrackMenu inherits Rectangle {
                     activated => { App.add-to-playlist(root.item.id, playlist.id); }
                 }
             }
+            if root.movable: MenuSeparator { }
+            if root.movable: MenuItem {
+                title: "Move to top";
+                enabled: root.place > root.first-place;
+                activated => { root.move(root.first-place); }
+            }
+            if root.movable: MenuItem {
+                title: "Move up";
+                enabled: root.place > root.first-place;
+                activated => { root.move(root.place - 1); }
+            }
+            if root.movable: MenuItem {
+                title: "Move down";
+                enabled: root.place < root.places - 1;
+                activated => { root.move(root.place + 1); }
+            }
+            if App.page == Page.playlist: MenuSeparator { }
             if App.page == Page.playlist: MenuItem {
                 title: "Remove from this playlist";
                 activated => { App.track-action(TrackAction.remove-from-playlist, root.item.id); }

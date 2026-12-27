@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::Db;
-use super::merge::{Entry, interleave, merge};
+use super::merge::{Entry, interleave, merge, move_entry};
 use crate::{Error, LibraryTrack, Playlist, PlaylistSync, RemotePlaylist, Result, TrackQuery};
 
 /// What a server has to do to have the same as Kokum.
@@ -128,6 +128,35 @@ impl Db {
             [id, track],
         )?;
         Ok(())
+    }
+
+    /// Moves the track in row `from` of the list that is shown to row `to`. Returns false if another
+    /// track is there by now.
+    pub fn move_in_playlist(&mut self, id: i64, track: i64, from: usize, to: usize) -> Result<bool> {
+        let tx = self.conn.transaction()?;
+        let shown: Vec<(usize, i64)> = tx
+            .prepare_cached(
+                "SELECT p.position, t.id FROM playlist_entries p JOIN tracks t USING (source_id, remote_id)
+                 WHERE p.playlist_id = ? ORDER BY p.position",
+            )?
+            .query_map([id], |r| Ok((r.get::<_, i64>(0)? as usize, r.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        if shown.get(from).is_none_or(|row| row.1 != track) {
+            return Ok(false);
+        }
+        // Removed tracks leave gaps in the positions.
+        let positions: Vec<usize> = tx
+            .prepare_cached("SELECT position FROM playlist_entries WHERE playlist_id = ? ORDER BY position")?
+            .query_map([id], |r| Ok(r.get::<_, i64>(0)? as usize))?
+            .collect::<Result<_, _>>()?;
+        let rows: Vec<_> = shown.iter().filter_map(|row| positions.binary_search(&row.0).ok()).collect();
+        let mut all = entries(&tx, id)?;
+        if !move_entry(&mut all, &rows, from, to) {
+            return Ok(false);
+        }
+        set_entries(&tx, id, &all)?;
+        tx.commit()?;
+        Ok(true)
     }
 
     /// Removes a playlist. The versions of the sources in `told` are deleted there with the next sync,

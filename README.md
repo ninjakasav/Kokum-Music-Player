@@ -210,6 +210,8 @@ To look around first, start `kokum --demo`. It has sample data, makes no sound a
 Some things that are easy to miss:
 
 - **Right-click** a track to add it to your favorites, to a playlist, or to the queue: next or last.
+- **Drag** a track in a playlist or in the expanded queue to move it. The right-click menu also has
+  **Move to top**, **Move up** and **Move down**.
 - The **+** next to Playlists makes a new one, empty or with the tracks in the queue.
 - **Right-click** a playlist or radio station to rename, edit or remove it, or to choose its artwork.
 - **Click** the cover in the player to open its album, or an artist's name to open the artist.
@@ -298,7 +300,6 @@ automated tests. Reports about either are welcome in the
 - You can't choose the output device in Kokum; it uses your system's default.
 - ReplayGain is on when tracks have it, but it is little tested and has no setting.
 - Playlists come from Jellyfin to Kokum, but not back: what you change about them stays in Kokum.
-- Tracks in a playlist can't be moved up or down yet.
 
 The full list of features and their state is in [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 

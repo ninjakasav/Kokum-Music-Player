@@ -32,18 +32,22 @@ impl Controller {
         });
     }
 
+    /// The playlist whose page is shown.
+    pub(super) fn open_playlist_id(&self) -> Option<i64> {
+        let ui = self.ui.upgrade().filter(|_| self.is_on(Page::Playlist))?;
+        Some(ui.global::<App>().get_playlist().into())
+    }
+
     /// Shows what changed in the playlist that is open. Without a change the list keeps its place.
     pub(super) fn refresh_open_playlist(&self) {
-        let Some(id) = self.ui.upgrade().map(|ui| i64::from(ui.global::<App>().get_playlist())) else {
-            return;
-        };
+        let Some(id) = self.open_playlist_id() else { return };
         let load = move |library: &Library| {
             let db = library.db();
             let playlist = db.playlists()?.into_iter().find(|p| p.id == id);
             Ok((playlist, db.tracks(&TrackQuery::Playlist(id), None)?))
         };
         self.query(load, move |c, (playlist, tracks)| {
-            if !c.shows_playlist(id) {
+            if c.open_playlist_id() != Some(id) {
                 return;
             }
             let Some(playlist) = playlist else { return c.navigate(Page::Home) };
@@ -122,9 +126,7 @@ impl Controller {
     /// Takes it out of the playlist that is open.
     pub(super) fn remove_from_playlist(&self, track: &LibraryTrack) {
         let (track, source) = (track.id, track.source_id);
-        let Some(playlist) = self.ui.upgrade().map(|ui| i64::from(ui.global::<App>().get_playlist())) else {
-            return;
-        };
+        let Some(playlist) = self.open_playlist_id() else { return };
         self.query(
             move |library| library.db().remove_from_playlist(playlist, track),
             move |c, ()| c.playlists_changed(vec![source]),
@@ -134,9 +136,7 @@ impl Controller {
     /// Shows the change, and tells the sources that it is about.
     fn playlists_changed(&self, sources: Vec<i64>) {
         self.refresh_playlists();
-        if self.is_on(Page::Playlist) {
-            self.refresh_open_playlist();
-        }
+        self.refresh_open_playlist();
         sources.into_iter().for_each(|id| self.sync_playlists(id, true));
     }
 
@@ -198,13 +198,6 @@ impl Controller {
             },
             |c, sources| c.playlists_changed(sources),
         );
-    }
-
-    fn shows_playlist(&self, id: i64) -> bool {
-        self.ui.upgrade().is_some_and(|ui| {
-            let app = ui.global::<App>();
-            app.get_page() == Page::Playlist && i64::from(app.get_playlist()) == id
-        })
     }
 
     pub(super) fn show_hidden_playlists(&self) {

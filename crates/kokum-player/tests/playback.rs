@@ -188,6 +188,23 @@ fn added_tracks_play_next_or_last() {
 }
 
 #[test]
+fn a_moved_track_is_the_one_that_plays_next() {
+    let dir = tempfile::tempdir().unwrap();
+    let (player, events) = player();
+    let tracks: Vec<_> = (1..=4).map(|i| track(dir.path(), i, 60_000)).collect();
+    player.play(tracks, 0);
+    // By now the second track is open already.
+    until(&events, |e| matches!(e, Event::Position { ms: 1.., .. }));
+    player.move_upcoming(4, 3, 1);
+    // Too late: track 4 is there now.
+    player.move_upcoming(2, 1, 3);
+    player.seek(59_800);
+    assert_eq!(started(&until(&events, |e| matches!(e, Event::Started(_)))), [4]);
+    player.next();
+    assert_eq!(started(&until(&events, |e| matches!(e, Event::Started(_)))), [2]);
+}
+
+#[test]
 fn a_queue_is_extended_only_at_the_expected_end() {
     let dir = tempfile::tempdir().unwrap();
     let (player, events) = player();

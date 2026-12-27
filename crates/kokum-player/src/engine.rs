@@ -184,6 +184,12 @@ impl Engine {
                 self.report_queue();
                 self.preload();
             }
+            Command::Move { id, from, to } => {
+                if self.queue.move_upcoming(id, from, to) {
+                    self.report_queue();
+                    self.preload();
+                }
+            }
             Command::Jump(offset) => {
                 let position = self.queue.position() + offset;
                 if self.queue.at(position).is_some() {

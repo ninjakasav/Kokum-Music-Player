@@ -263,6 +263,12 @@ pub fn present(page: Option<&str>) {
                 let new = || post(|c| c.new_playlist(0));
                 slint::Timer::single_shot(std::time::Duration::from_millis(500), new);
             }
+            // A track on its way up, once the playlist is there.
+            "dragging" => {
+                c.open_playlist(1);
+                let drag = || post(|c| c.show_dragging());
+                slint::Timer::single_shot(std::time::Duration::from_millis(500), drag);
+            }
             // Once the sidebar has its lists.
             "edit-station" | "rename-playlist" | "remove-playlist" => {
                 let (entry, id) =

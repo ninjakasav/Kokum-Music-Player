@@ -1026,6 +1026,52 @@ fn a_source_chooses_how_its_playlists_sync() {
 }
 
 #[test]
+fn a_new_order_reaches_each_server() {
+    let (url1, lists1, log1) = playlist_server("1");
+    let (url2, lists2, _) = playlist_server("2");
+    let (library, _) = library();
+    let (one, two) = (add_server(&library, &url1), add_server(&library, &url2));
+    let tracks = ["1a", "2a", "1b", "2b", "1c"].map(|title| track_id(&library, title));
+    let mix = library.db().create_playlist("Mix", &tracks).unwrap();
+    let move_row = |title: &str, from, to| {
+        let track = track_id(&library, title);
+        library.db().move_in_playlist(mix, track, from, to).unwrap()
+    };
+    let sync_both = || [one, two].map(|id| library.sync_playlists(id).unwrap());
+    sync_both();
+
+    // The last one to the top.
+    assert!(move_row("1c", 4, 0));
+    assert_eq!(in_kokum(&library)[0].1, "1c 1a 2a 1b 2b");
+    // Somebody took that row already, and rows that don't exist.
+    assert!(!move_row("1c", 4, 0));
+    assert!(!move_row("2b", 4, 5));
+    sync_both();
+    assert_eq!(on_server(&lists1), pairs(&[("Mix", "1c 1a 1b")]));
+    assert_eq!(on_server(&lists2), pairs(&[("Mix", "2a 2b")]));
+
+    // One server's order is the same when its track passes another's: nothing is written.
+    log1.lock().unwrap().clear();
+    assert!(move_row("1b", 3, 2));
+    sync_both();
+    assert_eq!(in_kokum(&library)[0].1, "1c 1a 1b 2a 2b");
+    assert!(log1.lock().unwrap().iter().all(|l| l.contains("getPlaylist")));
+
+    // Sorted here while a track was added there.
+    lists1.lock().unwrap()[0].3.push("1d".into());
+    assert!(move_row("1b", 2, 0));
+    sync_both();
+    assert_eq!(in_kokum(&library)[0].1, "1b 1c 1a 2a 2b 1d");
+    assert_eq!(on_server(&lists1), pairs(&[("Mix", "1b 1c 1a 1d")]));
+
+    // Removing leaves a gap in the places, and rows still are what is shown.
+    let removed = track_id(&library, "1c");
+    library.db().remove_from_playlist(mix, removed).unwrap();
+    assert!(move_row("2b", 3, 1));
+    assert_eq!(in_kokum(&library)[0].1, "1b 2b 1a 2a 1d");
+}
+
+#[test]
 fn long_playlists_change_in_parts() {
     let (url, lists, _) = playlist_server("");
     let all: Vec<String> = (0..230).map(|i| format!("t{i}")).collect();
