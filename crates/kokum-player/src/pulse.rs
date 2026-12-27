@@ -18,6 +18,9 @@ use crate::speakers::{Detected, Pairs, Speakers};
 /// From 21 on, outputs list the formats that they pass through. The crate doesn't know them all, such as
 /// the TrueHD of an AV receiver, and then can't read any output.
 const VERSION: u16 = 20;
+/// Of the key that programs show the server. Any other length is refused, but not a wrong key: the server
+/// sees that the same user is asking.
+const COOKIE_LENGTH: usize = 256;
 /// For an answer.
 const PATIENCE: Duration = Duration::from_secs(3);
 /// After the server went away: it may be restarting.
@@ -117,12 +120,15 @@ impl Connection {
         let stream = UnixStream::connect(path)?;
         stream.set_read_timeout(Some(PATIENCE))?;
         let mut connection = Self { stream: BufReader::new(stream), version: VERSION };
+        // Not every system has one, and a sandbox can't see it.
         let cookie = pulseaudio::cookie_path_from_env().and_then(|path| std::fs::read(path).ok());
+        let mut cookie = cookie.unwrap_or_default();
+        cookie.resize(COOKIE_LENGTH, 0);
         let auth: pa::AuthReply = connection.ask(&Command::Auth(pa::AuthParams {
             version: VERSION,
             supports_shm: false,
             supports_memfd: false,
-            cookie: cookie.unwrap_or_default(),
+            cookie,
         }))?;
         connection.version = auth.version.min(VERSION);
         let mut about = pa::Props::new();
