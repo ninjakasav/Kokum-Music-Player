@@ -45,6 +45,9 @@
   </branding>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.0" date="2026-12-27">
+      <url type="details">https://github.com/ninjakasav/Kokum-Music-Player/releases/tag/v0.4.0</url>
+    </release>
     <release version="0.3.8" date="2026-12-26">
       <url type="details">https://github.com/ninjakasav/Kokum-Music-Player/releases/tag/v0.3.8</url>
     </release>
