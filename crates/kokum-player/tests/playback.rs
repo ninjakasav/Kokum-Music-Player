@@ -255,8 +255,8 @@ fn levels_match_what_is_heard() {
     }
 }
 
-/// A Shoutcast-like server that announces a song. After `seconds` it goes off the air, until the flag
-/// is set again: some versions of FFmpeg connect again when a stream ends.
+/// A Shoutcast-like server that announces two songs, one after the other. After `seconds` it goes off
+/// the air, until the flag is set again: some versions of FFmpeg connect again when a stream ends.
 fn station(seconds: usize) -> (String, Arc<AtomicBool>) {
     let on_air = Arc::new(AtomicBool::new(true));
     let flag = on_air.clone();
@@ -282,8 +282,13 @@ fn station(seconds: usize) -> (String, Arc<AtomicBool>) {
                     "HTTP/1.0 200 OK\r\nContent-Type: audio/L16;rate=44100;channels=1\r\nicy-metaint: {EVERY}\r\n\r\n"
                 );
                 let _ = stream.write_all(head.as_bytes());
+                // A second at once, and the rest in real time as a station does: mpv only looks for a new title
+                // about once a second, and only while something arrives.
                 for i in 0..seconds * 10 {
-                    let song = if i < 10 { "Maren - Tide" } else { "KODA - Rain" };
+                    if i >= 10 {
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                    let song = if i < 15 { "Maren - Tide" } else { "KODA - Rain" };
                     let mut title = format!("StreamTitle='{song}';").into_bytes();
                     title.resize(title.len().next_multiple_of(16), 0);
                     let mut chunk = vec![0; EVERY];
@@ -315,7 +320,7 @@ fn radio_stations_announce_songs_and_never_turn_into_another() {
     });
     // It ended by itself, without going on to the second one.
     assert_eq!(started(&seen), [-1]);
-    assert_eq!(titles.last().map(String::as_str), Some("KODA - Rain"), "{titles:?}");
+    assert_eq!(titles, ["Maren - Tide", "KODA - Rain"]);
     assert!(seen.iter().all(|e| !matches!(e, Event::Position { duration_ms: 1.., .. })));
 
     // Play tunes in again; next and previous change the station.
