@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use kokum_core::{LibraryTrack, Move};
 
 use crate::speakers::Detected;
-use crate::{Device, Fill, Repeat, ReplayGain, Snapshot};
+use crate::{Device, Fill, Gains, Repeat, ReplayGain, Snapshot};
 
 pub enum Command {
     Queue(QueueCommand),
@@ -52,6 +52,7 @@ pub enum QueueCommand {
 
 pub enum SoundCommand {
     Volume(f32),
+    Equalizer(Gains),
     Device(Option<Device>),
     ReplayGain(ReplayGain),
     Fills(HashMap<String, Fill>),

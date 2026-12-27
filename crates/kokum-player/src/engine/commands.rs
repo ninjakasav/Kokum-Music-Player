@@ -95,6 +95,7 @@ impl Engine {
             SoundCommand::Volume(volume) => {
                 try_mpv("volume", self.mpv.set_property("volume", f64::from(volume.clamp(0.0, 1.0)) * 100.0));
             }
+            SoundCommand::Equalizer(gains) => self.sound.equalize(&self.mpv, gains),
             SoundCommand::Device(device) => {
                 self.empty_speakers();
                 if self.output.choose(&self.mpv, device) {

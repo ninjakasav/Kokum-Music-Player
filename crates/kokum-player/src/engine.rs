@@ -326,6 +326,7 @@ impl Engine {
                 return;
             }
             let seconds = format!("{:.3}", ms as f64 / 1000.0);
+            self.sound.settle(&self.mpv);
             try_mpv("seek", self.mpv.command("seek", &[&seconds, "absolute"]));
             self.sound.forget_levels();
             let duration_ms = self.duration_ms();

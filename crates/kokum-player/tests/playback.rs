@@ -12,7 +12,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use kokum_core::{LibraryTrack, Move, Station, StreamSource};
-use kokum_player::{Event, Options, Player, Repeat, Snapshot};
+use kokum_player::{EQ_BANDS, Event, Options, Player, Repeat, Snapshot};
 
 fn track(dir: &Path, id: i64, ms: u64) -> LibraryTrack {
     let path = dir.join(format!("{id}.wav"));
@@ -269,6 +269,34 @@ fn levels_match_what_is_heard() {
         // 735 to 1051 Hz.
         assert_eq!(band, 8);
         assert!(quiet > 15, "{quiet}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_equalizer_changes_what_is_heard() {
+    let dir = tempfile::tempdir().unwrap();
+    let (player, events) = player();
+    player.measure_levels(true);
+    player.set_repeat(Repeat::One);
+    player.play(vec![late_tone(dir.path(), 2)], 0);
+    // The tone is in this band.
+    let tone = |e: &Event| if let Event::Levels(l) = e { Some(l[8]) } else { None };
+    let next = |from: f32, to: f32| until(&events, |e| tone(e).is_some_and(|l| (from..to).contains(&l)));
+    next(-21.0, -17.0);
+    let mut gains = [0.0; EQ_BANDS];
+    gains[5] = -6.0;
+    player.set_equalizer(gains);
+    next(-27.0, -23.0);
+    gains[5] = -12.0;
+    player.set_equalizer(gains);
+    next(-33.0, -29.0);
+    // It is still so after a seek, and the next time.
+    player.seek(0);
+    for _ in 0..2 {
+        next(f32::MIN, -60.0);
+        let seen = next(-33.0, -29.0);
+        assert!(!seen.iter().filter_map(tone).any(|l| l > -29.0));
     }
 }
 

@@ -18,6 +18,7 @@ mod accent;
 mod artists;
 mod browse;
 mod dialogs;
+mod equalizer;
 mod events;
 mod favorites;
 mod find;
@@ -57,6 +58,7 @@ use self::accent::AccentChoice;
 use self::artists::ArtistPage;
 use self::browse::Browser;
 use self::dialogs::Editor;
+use self::equalizer::EqualizerState;
 use self::find::Finding;
 use self::lyrics::LyricsView;
 use self::moves::Moves;
@@ -150,6 +152,7 @@ pub struct Controller {
     selecting: Selecting,
     smart: SmartState,
     sound: SoundState,
+    equalizer: EqualizerState,
     window: WindowState,
     favorites_timer: slint::Timer,
     visualizer: Visualizer,
@@ -205,6 +208,7 @@ pub fn start(
         selecting: Selecting::default(),
         smart: SmartState::default(),
         sound: SoundState::default(),
+        equalizer: EqualizerState::default(),
         expanded: RefCell::new(ItemModel::new(Rows::Tracks(Vec::new()), &artwork)),
         recent_albums: RefCell::new(ItemModel::new(Rows::Groups(Vec::new()), &artwork)),
         stations: RefCell::default(),
@@ -238,6 +242,7 @@ pub fn start(
     controller.restore_settings();
     controller.restore_updates();
     controller.restore_sound();
+    controller.restore_equalizer();
     controller.restore_playback();
     controller.refresh_stations();
     controller.navigate(Page::Home);
@@ -356,6 +361,7 @@ impl Controller {
         self.connect_find(ui);
         self.connect_smart(ui);
         self.connect_sound(ui);
+        self.connect_equalizer(ui);
         let weak = Rc::downgrade(self);
         // From the taskbar or the keyboard, or because the session ends.
         ui.window().on_close_requested(move || {

@@ -83,7 +83,7 @@ export struct SortOption {
     chosen: bool,
 }
 
-export enum SettingsTab { general, appearance, sound, artists, sources, about }
+export enum SettingsTab { general, appearance, sound, equalizer, artists, sources, about }
 
 // What closing the window does.
 export enum CloseAction { quit, minimize, tray }
@@ -507,6 +507,25 @@ export global Sound {
     callback choose-fill-level(int);
     callback choose-fill-subwoofer(bool);
     callback confirm-fill();
+}
+
+export struct EqBand {
+    // Its frequency.
+    name: string,
+    // In dB.
+    gain: float,
+}
+
+export global Equalizer {
+    in property <bool> on;
+    in property <[string]> presets;
+    in property <int> preset;
+    in property <[EqBand]> bands;
+    // How far a band goes up and down, in dB.
+    in property <float> range: 12;
+    callback switch(bool);
+    callback choose(int);
+    callback set-band(int, float);
 }
 
 // When each track was played.

@@ -111,6 +111,7 @@ impl Controller {
         if self.volume_timer.running() {
             values.push((VOLUME, self.volume()));
         }
+        values.extend(self.unsaved_equalizer());
         let db = self.library.db();
         if let Err(e) = values.iter().try_for_each(|(key, value)| db.set_preference(key, value)) {
             log::warn!("the queue wasn't saved: {e}");

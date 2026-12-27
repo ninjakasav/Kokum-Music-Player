@@ -61,6 +61,7 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 | P8 | Internet radio: stations are added by address (a stream, HLS, or an M3U/PLS file). They play live, without seeking, show the song they announce, and never count as plays. | done; tried with a local test station |
 | P9 | The queue, the track and the place in it, volume, shuffle and repeat are the same after a restart. Kokum starts paused, and opens nothing until play is pressed. | done |
 | P10 | Surround fill plays stereo music from all speakers of a 4.0, 5.1 or 7.1 set: rear and side repeat the front of their side, the center gets half of each. Off by default and set for each output, with the level of the added speakers and bass for the subwoofer. Automatic takes the layout that the system reports, does nothing on stereo, and asks before it fills a virtual output. Music in surround stays as it is. When the music moves to other speakers, the fill ends first, or within the moment that the system needs. Settings says that it isn't advised for stereo setups. | done; measured with pretend outputs on PipeWire, and heard on a real 5.1 set; detection on Linux only |
+| P11 | An equalizer with ten bands from 31 Hz to 16 kHz, ±12 dB, with presets, the user's own setting and a switch to compare. Boosts lower the whole by as much as the bands reach together, so that nothing is distorted. Sliders are heard while they move, without clicks. | done; measured |
 
 ## 3. Interface
 

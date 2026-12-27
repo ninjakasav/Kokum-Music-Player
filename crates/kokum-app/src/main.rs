@@ -6,6 +6,7 @@ mod autoplay;
 mod choice;
 mod controller;
 mod demo;
+mod equalizer;
 mod identity;
 mod install;
 mod latest;

@@ -6,6 +6,7 @@
 mod command;
 mod device;
 mod engine;
+mod equalizer;
 mod events;
 mod fill;
 mod gain;
@@ -24,6 +25,7 @@ use kokum_core::{LibraryTrack, Move, StreamSource};
 
 use command::{Command, QueueCommand, SoundCommand};
 pub use device::Device;
+pub use equalizer::{EQ_BANDS, EQ_RANGE, Gains, frequency};
 pub use fill::{Fill, FillChoice, Layout, layout_for};
 pub use gain::ReplayGain;
 pub use levels::{BANDS, Levels};
@@ -191,6 +193,10 @@ impl Player {
     /// there.
     pub fn set_device(&self, device: Option<Device>) {
         self.send(Command::Sound(SoundCommand::Device(device)));
+    }
+    /// All zero for none. May come many times a second while something plays.
+    pub fn set_equalizer(&self, gains: Gains) {
+        self.send(Command::Sound(SoundCommand::Equalizer(gains)));
     }
     /// Surround fill for each output, by [`Speakers::name`]. The others have none.
     pub fn set_fills(&self, fills: HashMap<String, Fill>) {

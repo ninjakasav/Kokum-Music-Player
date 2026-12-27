@@ -37,6 +37,7 @@ impl Engine {
     /// what it has ready, still filled and thus too loud; going to the same place again drops that.
     pub(super) fn drop_buffered(&mut self) {
         if self.loaded && !self.live() {
+            self.sound.settle(&self.mpv);
             try_mpv("seek", self.mpv.command("seek", &["0", "relative+exact"]));
             self.sound.forget_levels();
         }
@@ -50,6 +51,7 @@ impl Engine {
     /// mpv waits meanwhile, so that the first sound of a track is right already.
     pub(super) fn file_opened(&mut self) {
         self.channels = channels(&self.mpv);
+        self.sound.settle(&self.mpv);
         self.fill_speakers();
     }
 }

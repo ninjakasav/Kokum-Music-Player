@@ -302,6 +302,11 @@ pub fn present(page: Option<&str>) {
                 c.show_update(&release, &install);
                 c.open_settings(SettingsTab::About);
             }
+            "equalizer" => {
+                c.switch_equalizer(true);
+                c.choose_preset(6);
+                c.open_settings(SettingsTab::Equalizer);
+            }
             "sound" | "sound-virtual" => {
                 let device = |name: &str| Device { name: name.into(), label: name.into() };
                 c.show_devices(

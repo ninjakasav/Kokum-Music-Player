@@ -1,6 +1,7 @@
 import { ListView } from "std-widgets.slint";
 import { App, CloseAction, History, SettingsTab, StartAction, Theme, VisualizerMode } from "state.slint";
 import { Label, Mark, PillButton, TextField, TextLink } from "widgets.slint";
+import { EqualizerTab } from "equalizer.slint";
 import { Choices, Setting } from "setting.slint";
 import { SoundTab } from "sound.slint";
 import { SourcesPage } from "sources.slint";
@@ -366,6 +367,7 @@ export component SettingsPage inherits VerticalLayout {
                 { text: "General", tab: SettingsTab.general },
                 { text: "Appearance", tab: SettingsTab.appearance },
                 { text: "Sound", tab: SettingsTab.sound },
+                { text: "Equalizer", tab: SettingsTab.equalizer },
                 { text: "Artists", tab: SettingsTab.artists },
                 { text: "Library sources", tab: SettingsTab.sources },
                 { text: "About", tab: SettingsTab.about },
@@ -384,6 +386,7 @@ export component SettingsPage inherits VerticalLayout {
     if App.settings-tab == SettingsTab.general: GeneralTab { vertical-stretch: 1; }
     if App.settings-tab == SettingsTab.appearance: AppearanceTab { vertical-stretch: 1; }
     if App.settings-tab == SettingsTab.sound: SoundTab { vertical-stretch: 1; }
+    if App.settings-tab == SettingsTab.equalizer: EqualizerTab { vertical-stretch: 1; }
     if App.settings-tab == SettingsTab.artists: ArtistsTab { vertical-stretch: 1; }
     if App.settings-tab == SettingsTab.sources: SourcesPage { vertical-stretch: 1; }
     if App.settings-tab == SettingsTab.about: AboutTab { vertical-stretch: 1; }

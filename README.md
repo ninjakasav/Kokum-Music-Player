@@ -45,6 +45,7 @@ Kokum is a native program written in Rust, with [Slint](https://slint.dev) for t
 - Queue, shuffle, repeat, 10-second jumps, media keys and your desktop's media controls
 - Picks up where you left off: the queue, the track and the volume survive a restart
 - Choose the output device; while it is unplugged, your system's default takes its place
+- **Equalizer** with ten bands, presets and your own setting; it doesn't distort when you turn something up
 - **Surround fill**: stereo music from all speakers of a 4.0, 5.1 or 7.1 set, also without an AV receiver
 - ReplayGain by track or by album, for tracks that have it
 - Lyrics from your files or your server; with times they scroll along, and a click on a line jumps there

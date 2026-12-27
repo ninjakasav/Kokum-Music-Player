@@ -1,0 +1,124 @@
+import { Equalizer, Theme } from "state.slint";
+import { Label } from "widgets.slint";
+import { Dropdown } from "dropdown.slint";
+import { Choices, Hint, Setting } from "setting.slint";
+
+// A vertical slider with zero in the middle.
+component Band inherits Rectangle {
+    in property <string> name;
+    in property <float> gain;
+    in property <bool> enabled;
+    callback moved(float);
+
+    property <length> room: self.height - 48px;
+    // From the top: 0 for the highest.
+    property <float> place: (0.5 - root.gain / (2 * Equalizer.range)).clamp(0, 1);
+
+    width: 48px;
+    opacity: root.enabled ? 1 : 0.45;
+    accessible-role: slider;
+    accessible-label: root.name + " hertz";
+    accessible-value: root.gain + " dB";
+    accessible-value-minimum: -Equalizer.range;
+    accessible-value-maximum: Equalizer.range;
+    accessible-value-step: 0.5;
+    accessible-action-increment => { root.moved(root.gain + 0.5); }
+    accessible-action-decrement => { root.moved(root.gain - 0.5); }
+
+    Label {
+        y: 0;
+        height: 16px;
+        width: 100%;
+        horizontal-alignment: center;
+        font-size: 11px;
+        color: root.gain == 0 ? Theme.text-faint : Theme.text;
+        text: root.gain > 0 ? "+" + root.gain : root.gain < 0 ? "\u{2212}" + -root.gain : "0";
+    }
+    track := Rectangle {
+        y: 24px;
+        width: 4px;
+        height: root.room;
+        border-radius: 2px;
+        background: Theme.surface-5;
+        // From zero to the knob.
+        Rectangle {
+            width: 100%;
+            y: parent.height * min(0.5, root.place);
+            height: parent.height * abs(0.5 - root.place);
+            background: Theme.accent;
+        }
+    }
+    Rectangle {
+        y: 24px + root.room / 2;
+        width: 14px;
+        height: 1px;
+        background: Theme.border;
+    }
+    Rectangle {
+        y: 24px + root.room * root.place - self.height / 2;
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: Theme.accent;
+    }
+    Label {
+        y: root.height - self.height;
+        height: 16px;
+        width: 100%;
+        horizontal-alignment: center;
+        font-size: 11px;
+        color: Theme.text-dim;
+        text: root.name;
+    }
+    area := TouchArea {
+        function report() {
+            root.moved((0.5 - (self.mouse-y - 24px) / root.room) * 2 * Equalizer.range);
+        }
+        enabled: root.enabled;
+        moved => { self.report(); }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { self.report(); }
+        }
+        double-clicked => { root.moved(0); }
+    }
+}
+
+export component EqualizerTab inherits VerticalLayout {
+    alignment: start;
+    spacing: 28px;
+    Setting {
+        title: "Equalizer";
+        note: "Makes parts of the sound louder or quieter, for all music and every output.";
+        HorizontalLayout {
+            alignment: start;
+            spacing: 24px;
+            Choices {
+                names: ["On", "Off"];
+                chosen: Equalizer.on ? 0 : 1;
+                picked(i) => { Equalizer.switch(i == 0); }
+            }
+            Dropdown {
+                width: 200px;
+                label: "Preset";
+                options: Equalizer.presets;
+                current: Equalizer.preset;
+                chosen(i) => { Equalizer.choose(i); }
+            }
+        }
+    }
+    HorizontalLayout {
+        alignment: start;
+        spacing: 14px;
+        for band[i] in Equalizer.bands: Band {
+            height: 260px;
+            name: band.name;
+            gain: band.gain;
+            enabled: Equalizer.on;
+            moved(gain) => { Equalizer.set-band(i, gain); }
+        }
+    }
+    Hint {
+        text: "From bass on the left to treble on the right, in dB. Moving a slider switches to Custom; a double click sets it to 0. "
+            + "When you make something louder, Kokum lowers the rest so that nothing distorts.";
+    }
+}
