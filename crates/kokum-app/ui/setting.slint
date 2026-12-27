@@ -1,0 +1,46 @@
+import { Theme } from "state.slint";
+import { Label, PillButton } from "widgets.slint";
+
+// A setting's name and explanation, with its choices below.
+export component Setting inherits VerticalLayout {
+    in property <string> title;
+    in property <string> note;
+    spacing: 8px;
+    alignment: start;
+    VerticalLayout {
+        spacing: 3px;
+        Label {
+            text: root.title;
+            font-size: 14px;
+            font-weight: 500;
+        }
+        if root.note != "": Text {
+            text: root.note;
+            color: Theme.text-faint;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+    }
+    @children
+}
+
+export component Hint inherits Text {
+    color: Theme.text-faint;
+    font-size: 12px;
+    wrap: word-wrap;
+}
+
+export component Choices inherits HorizontalLayout {
+    in property <[string]> names;
+    in property <int> chosen;
+    in property <bool> enabled: true;
+    callback picked(int);
+    alignment: start;
+    spacing: 8px;
+    for name[i] in root.names: PillButton {
+        text: name;
+        active: i == root.chosen;
+        enabled: root.enabled;
+        clicked => { root.picked(i); }
+    }
+}

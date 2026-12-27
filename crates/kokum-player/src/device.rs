@@ -64,6 +64,12 @@ impl Output {
         &self.devices
     }
 
+    /// The device in use, by name and label; `None` is the system's default.
+    pub fn used(&self) -> Option<(&str, &str)> {
+        let device = self.devices.iter().find(|d| d.name == self.used)?;
+        Some((&device.name, &device.label))
+    }
+
     /// Returns whether the devices have changed.
     pub fn choose(&mut self, mpv: &Mpv, device: Option<Device>) -> bool {
         self.chosen = device;

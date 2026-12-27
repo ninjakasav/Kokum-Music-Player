@@ -7,11 +7,16 @@ mod command;
 mod device;
 mod engine;
 mod events;
+mod fill;
 mod gain;
 mod levels;
+#[cfg(target_os = "linux")]
+mod pulse;
 mod queue;
 mod sound;
+mod speakers;
 
+use std::collections::HashMap;
 use std::sync::mpsc::{Sender, channel};
 use std::thread::JoinHandle;
 
@@ -19,9 +24,14 @@ use kokum_core::{LibraryTrack, Move, StreamSource};
 
 use command::{Command, QueueCommand, SoundCommand};
 pub use device::Device;
+pub use fill::{Fill, FillChoice, Layout, layout_for};
 pub use gain::ReplayGain;
 pub use levels::{BANDS, Levels};
 pub use queue::Repeat;
+pub use speakers::Speakers;
+
+/// What the system calls the program that plays.
+const CLIENT_NAME: &str = "Kokum";
 
 #[derive(Debug, thiserror::Error)]
 #[error("libmpv: {0}")]
@@ -55,6 +65,9 @@ pub enum Event {
     Levels(Levels),
     /// The outputs that can be chosen; sent once at the start, and when one comes or goes.
     Devices(Vec<Device>),
+    /// The output that the music comes from has changed, or what is known about it; `None` if it isn't
+    /// known at all.
+    Speakers(Option<Speakers>),
     /// The queue ended.
     Stopped,
     /// A track couldn't be played and was skipped.
@@ -178,6 +191,10 @@ impl Player {
     /// there.
     pub fn set_device(&self, device: Option<Device>) {
         self.send(Command::Sound(SoundCommand::Device(device)));
+    }
+    /// Surround fill for each output, by [`Speakers::name`]. The others have none.
+    pub fn set_fills(&self, fills: HashMap<String, Fill>) {
+        self.send(Command::Sound(SoundCommand::Fills(fills)));
     }
     pub fn set_replay_gain(&self, mode: ReplayGain) {
         self.send(Command::Sound(SoundCommand::ReplayGain(mode)));

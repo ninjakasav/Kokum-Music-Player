@@ -1,8 +1,11 @@
 //! What [`Player`](crate::Player) asks of its thread.
 
+use std::collections::HashMap;
+
 use kokum_core::{LibraryTrack, Move};
 
-use crate::{Device, Repeat, ReplayGain, Snapshot};
+use crate::speakers::Detected;
+use crate::{Device, Fill, Repeat, ReplayGain, Snapshot};
 
 pub enum Command {
     Queue(QueueCommand),
@@ -51,5 +54,9 @@ pub enum SoundCommand {
     Volume(f32),
     Device(Option<Device>),
     ReplayGain(ReplayGain),
+    Fills(HashMap<String, Fill>),
+    /// The sound server has news.
+    #[cfg_attr(not(target_os = "linux"), expect(dead_code, reason = "only Linux detects them"))]
+    Detected(Option<Detected>),
     MeasureLevels(bool),
 }

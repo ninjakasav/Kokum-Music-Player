@@ -3,11 +3,12 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use kokum_player::{Device, ReplayGain};
+use kokum_player::{Device, ReplayGain, Speakers};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::Controller;
 use crate::choice::Choice;
+use crate::surround::Fills;
 use crate::{GainMode, MainWindow, Sound, outputs};
 
 /// The device's name for the player, and the one to show while it isn't there.
@@ -20,6 +21,9 @@ pub(super) struct SoundState {
     /// `None` is the system's default.
     chosen: RefCell<Option<Device>>,
     devices: RefCell<Vec<Device>>,
+    /// Those that the music comes from now, if that is known.
+    pub(super) speakers: RefCell<Option<Speakers>>,
+    pub(super) fills: RefCell<Fills>,
 }
 
 fn replay_gain(mode: GainMode) -> ReplayGain {
@@ -35,9 +39,13 @@ impl Controller {
         let sound = ui.global::<Sound>();
         connect!(self, sound.on_set_device, |c, row| c.set_device(row as usize));
         connect!(self, sound.on_set_gain, |c, mode| c.set_gain(mode));
+        connect!(self, sound.on_choose_fill, |c, mode| c.set_fill(mode));
+        connect!(self, sound.on_choose_fill_level, |c, row| c.set_fill_level(row as usize));
+        connect!(self, sound.on_choose_fill_subwoofer, |c, on| c.set_fill_subwoofer(on));
+        connect!(self, sound.on_confirm_fill, |c| c.confirm_fill());
     }
 
-    fn with_sound(&self, f: impl FnOnce(Sound)) {
+    pub(super) fn with_sound(&self, f: impl FnOnce(Sound)) {
         if let Some(ui) = self.ui.upgrade() {
             f(ui.global::<Sound>());
         }
@@ -48,6 +56,7 @@ impl Controller {
         let mode = GainMode::named(self.saved(GAIN).as_deref());
         self.with_sound(|sound| sound.set_gain(mode));
         self.player.set_replay_gain(replay_gain(mode));
+        self.restore_fills();
         let device = self.saved(DEVICE).filter(|name| !name.is_empty()).map(|name| {
             let label = self.saved(DEVICE_LABEL).unwrap_or_else(|| name.clone());
             Device { name, label }

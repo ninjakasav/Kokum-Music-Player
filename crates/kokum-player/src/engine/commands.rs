@@ -96,9 +96,11 @@ impl Engine {
                 try_mpv("volume", self.mpv.set_property("volume", f64::from(volume.clamp(0.0, 1.0)) * 100.0));
             }
             SoundCommand::Device(device) => {
+                self.empty_speakers();
                 if self.output.choose(&self.mpv, device) {
                     self.report_devices();
                 }
+                self.fill_speakers();
             }
             SoundCommand::ReplayGain(mode) => {
                 self.replay_gain = mode;
@@ -107,6 +109,18 @@ impl Engine {
                 try_mpv("replaygain-fallback", self.mpv.set_property("replaygain-fallback", fallback));
                 // The waiting track was opened with the old one.
                 self.preload();
+            }
+            SoundCommand::Fills(fills) => {
+                self.fills = fills;
+                self.fill_speakers();
+            }
+            SoundCommand::Detected(detected) => {
+                self.follower.update(detected);
+                let filled = self.sound.is_filling();
+                self.fill_speakers();
+                if filled && !self.sound.is_filling() {
+                    self.drop_buffered();
+                }
             }
             SoundCommand::MeasureLevels(on) => self.sound.measure(&self.mpv, on),
         }

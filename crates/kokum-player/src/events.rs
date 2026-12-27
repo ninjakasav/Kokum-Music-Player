@@ -19,10 +19,28 @@ pub enum MpvEvent {
     Property,
     /// An output came or went.
     Devices,
+    /// A file is open, and waits for [`go_on`] before it plays.
+    Opened {
+        hook: u64,
+    },
 }
 
 /// The `id` under which to observe the list of outputs; any other is a [`MpvEvent::Property`].
 pub const DEVICES: u64 = 1;
+
+/// Makes mpv wait whenever it has opened a file.
+pub fn stop_when_opened(mpv: &Mpv) {
+    // SAFETY: the handle is valid for as long as `mpv`, and mpv copies the name.
+    let result = unsafe { sys::mpv_hook_add(mpv.ctx.as_ptr(), 0, c"on_preloaded".as_ptr(), 0) };
+    if result < 0 {
+        log::warn!("mpv has no hooks: {result}");
+    }
+}
+
+pub fn go_on(mpv: &Mpv, hook: u64) {
+    // SAFETY: the handle is valid for as long as `mpv`. The number comes from mpv.
+    unsafe { sys::mpv_hook_continue(mpv.ctx.as_ptr(), hook) };
+}
 
 /// The next waiting event, without blocking.
 pub fn poll(mpv: &Mpv) -> Option<MpvEvent> {
@@ -42,6 +60,10 @@ pub fn poll(mpv: &Mpv) -> Option<MpvEvent> {
                     return Some(MpvEvent::Devices);
                 }
                 sys::mpv_event_id_MPV_EVENT_PROPERTY_CHANGE => return Some(MpvEvent::Property),
+                sys::mpv_event_id_MPV_EVENT_HOOK => {
+                    let hook = &*event.data.cast::<sys::mpv_event_hook>();
+                    return Some(MpvEvent::Opened { hook: hook.id });
+                }
                 sys::mpv_event_id_MPV_EVENT_END_FILE => {
                     let end = &*event.data.cast::<sys::mpv_event_end_file>();
                     if end.reason == sys::mpv_end_file_reason_MPV_END_FILE_REASON_ERROR {

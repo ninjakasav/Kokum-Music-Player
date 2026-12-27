@@ -477,6 +477,9 @@ export global Lyrics {
 // Which of a track's loudness values counts.
 export enum GainMode { track, album, off }
 
+// Which speakers surround fill uses.
+export enum FillMode { off, automatic, quad, surround51, surround71 }
+
 // Settings, under Sound.
 export global Sound {
     // The outputs that can be chosen. The first is the system's default.
@@ -489,6 +492,21 @@ export global Sound {
     in property <int> gain-tracks;
     callback set-device(int);
     callback set-gain(GainMode);
+
+    // Surround fill, for the output that the music comes from now.
+    // That output and its speakers; empty if it isn't known.
+    in property <string> speakers;
+    in property <FillMode> fill;
+    in property <int> fill-level;
+    in property <bool> fill-subwoofer;
+    // Automatic finds nothing to fill.
+    in property <bool> fill-useless;
+    // Automatic waits for the user, because the output is a virtual one.
+    in property <bool> fill-ask;
+    callback choose-fill(FillMode);
+    callback choose-fill-level(int);
+    callback choose-fill-subwoofer(bool);
+    callback confirm-fill();
 }
 
 // When each track was played.

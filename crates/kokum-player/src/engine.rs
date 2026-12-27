@@ -1,7 +1,9 @@
 //! The thread that owns mpv: it keeps mpv's short playlist in step with the queue, and reports what happens.
 
 mod commands;
+mod surround;
 
+use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
@@ -13,7 +15,8 @@ use crate::device::{self, Output};
 use crate::events::{self, MpvEvent};
 use crate::queue::Queue;
 use crate::sound::SoundChain;
-use crate::{Event, Options, ReplayGain, Resolver};
+use crate::speakers::{Follower, Speakers};
+use crate::{CLIENT_NAME, Event, Fill, Options, ReplayGain, Resolver};
 
 /// How often the position is reported while playing.
 const TICK: Duration = Duration::from_millis(250);
@@ -57,6 +60,16 @@ pub struct Engine {
     /// After `mpv`, which must be gone before the pipe it writes to.
     sound: SoundChain,
     output: Output,
+    /// Finds out where the music comes from.
+    follower: Follower,
+    #[cfg(target_os = "linux")]
+    _watch: Option<crate::pulse::WatchGuard>,
+    /// The last ones reported.
+    speakers: Option<Speakers>,
+    /// By the speakers' name.
+    fills: HashMap<String, Fill>,
+    /// Those of the current track, once it is open.
+    channels: Option<i64>,
     replay_gain: ReplayGain,
     /// Tracks that failed in a row.
     failures: usize,
@@ -100,7 +113,7 @@ impl Engine {
             init.set_option("idle", "yes")?;
             init.set_option("vid", "no")?;
             init.set_option("audio-display", "no")?;
-            init.set_option("audio-client-name", "Kokum")?;
+            init.set_option("audio-client-name", CLIENT_NAME)?;
             init.set_option("gapless-audio", "weak")?;
             init.set_option("prefetch-playlist", "yes")?;
             init.set_option("replaygain", ReplayGain::default().name())?;
@@ -118,6 +131,9 @@ impl Engine {
         if !options.silent {
             mpv.observe_property(device::LIST, Format::String, events::DEVICES)?;
         }
+        events::stop_when_opened(&mpv);
+        #[cfg(target_os = "linux")]
+        let watch = if options.silent { None } else { surround::watch(wake.clone()) };
         mpv.set_wakeup_callback(move || {
             let _ = wake.send(Command::Wake);
         });
@@ -135,6 +151,12 @@ impl Engine {
             stream_title: String::new(),
             sound: SoundChain::default(),
             output: Output::new(options.silent),
+            follower: Follower::default(),
+            #[cfg(target_os = "linux")]
+            _watch: watch,
+            speakers: None,
+            fills: HashMap::new(),
+            channels: None,
             replay_gain: ReplayGain::default(),
             failures: 0,
             resolve,
@@ -335,10 +357,19 @@ impl Engine {
                     self.report_stream_title();
                     self.idle_changed();
                 }
+                MpvEvent::Opened { hook } => {
+                    self.file_opened();
+                    events::go_on(&self.mpv, hook);
+                }
                 MpvEvent::Devices => {
+                    let before = self.output.used().map(|(name, _)| name.to_owned());
                     if self.output.refresh(&self.mpv) {
                         self.report_devices();
                     }
+                    if self.output.used().map(|(name, _)| name) != before.as_deref() {
+                        self.follower.moved();
+                    }
+                    self.fill_speakers();
                 }
                 // From a file that has been replaced since.
                 MpvEvent::Loaded | MpvEvent::Failed { .. } => {}

@@ -22,6 +22,7 @@ mod saved;
 mod secrets;
 mod selection;
 mod session;
+mod surround;
 mod tray;
 mod visual;
 

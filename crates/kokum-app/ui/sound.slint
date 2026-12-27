@@ -1,0 +1,97 @@
+import { FillMode, GainMode, Sound, Theme } from "state.slint";
+import { Label, PillButton } from "widgets.slint";
+import { Dropdown } from "dropdown.slint";
+import { Choices, Hint, Setting } from "setting.slint";
+
+export component SoundTab inherits VerticalLayout {
+    alignment: start;
+    spacing: 28px;
+    Setting {
+        title: "Output device";
+        note: Sound.missing ? "It isn't connected, so the music goes to the system default. Kokum returns to it when it is back."
+            : Sound.device == 0 ? "Kokum follows the output that is chosen in the system."
+            : "The music always goes here, whatever is chosen in the system.";
+        HorizontalLayout {
+            alignment: start;
+            Dropdown {
+                width: 460px;
+                label: "Output device";
+                options: Sound.devices;
+                current: Sound.device;
+                chosen(i) => { Sound.set-device(i); }
+            }
+        }
+    }
+    Setting {
+        title: "Surround fill";
+        note: "Plays stereo music from all speakers of a surround set. Music in surround stays as it is. "
+            + (Sound.speakers == "" ? "Kokum can't tell which output the system uses: choose one above first."
+            : "This is for " + Sound.speakers + ".");
+        Choices {
+            names: ["Off", "Automatic", "4.0", "5.1", "7.1"];
+            enabled: Sound.speakers != "";
+            chosen: Sound.fill == FillMode.off ? 0 : Sound.fill == FillMode.automatic ? 1
+                : Sound.fill == FillMode.quad ? 2 : Sound.fill == FillMode.surround51 ? 3 : 4;
+            picked(i) => {
+                Sound.choose-fill(i == 0 ? FillMode.off : i == 1 ? FillMode.automatic : i == 2 ? FillMode.quad
+                    : i == 3 ? FillMode.surround51 : FillMode.surround71);
+            }
+        }
+        if Sound.fill-useless: Hint {
+            text: "Nothing is filled now: no surround speakers were detected. If there are some, set them up in the system, or choose their number here.";
+        }
+        if Sound.fill-ask: HorizontalLayout {
+            alignment: start;
+            spacing: 12px;
+            VerticalLayout {
+                alignment: center;
+                Label {
+                    text: "This is a virtual output. It may end in headphones.";
+                    font-size: 12px;
+                }
+            }
+            PillButton {
+                text: "Fill it anyway";
+                clicked => { Sound.confirm-fill(); }
+            }
+        }
+        if Sound.fill != FillMode.off: HorizontalLayout {
+            alignment: start;
+            spacing: 32px;
+            VerticalLayout {
+                spacing: 6px;
+                Hint { text: "Level of the added speakers"; }
+                Choices {
+                    names: ["Full", "\u{2212}3 dB", "\u{2212}6 dB", "\u{2212}9 dB", "\u{2212}12 dB"];
+                    chosen: Sound.fill-level;
+                    picked(i) => { Sound.choose-fill-level(i); }
+                }
+            }
+            if Sound.fill != FillMode.quad: VerticalLayout {
+                spacing: 6px;
+                Hint { text: "Send bass to the subwoofer"; }
+                Choices {
+                    names: ["On", "Off"];
+                    chosen: Sound.fill-subwoofer ? 0 : 1;
+                    picked(i) => { Sound.choose-fill-subwoofer(i == 0); }
+                }
+            }
+        }
+        Hint {
+            text: "Only for surround speakers. Not advised for stereo speakers or headphones: the sound gets louder and may distort.";
+            color: Theme.text-dim;
+        }
+    }
+    Setting {
+        title: "ReplayGain";
+        note: "Plays tracks equally loud. By album, quiet tracks of an album stay quieter than its loud ones. "
+            + (Sound.gain-tracks == 0 ? "None of your tracks has the value that this needs; tools such as rsgain can add it to the files."
+            : Sound.gain-tracks == 1 ? "1 of your tracks has the value that this needs."
+            : Sound.gain-tracks + " of your tracks have the value that this needs.");
+        Choices {
+            names: ["By track", "By album", "Off"];
+            chosen: Sound.gain == GainMode.track ? 0 : Sound.gain == GainMode.album ? 1 : 2;
+            picked(i) => { Sound.set-gain(i == 0 ? GainMode.track : i == 1 ? GainMode.album : GainMode.off); }
+        }
+    }
+}

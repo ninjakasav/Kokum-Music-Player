@@ -16,7 +16,11 @@ impl Controller {
     pub(super) fn player_event(self: &Rc<Self>, event: Event) {
         let changes_tray = !matches!(
             event,
-            Event::Position { .. } | Event::Levels(_) | Event::Devices(_) | Event::Failed { .. }
+            Event::Position { .. }
+                | Event::Levels(_)
+                | Event::Devices(_)
+                | Event::Speakers(_)
+                | Event::Failed { .. }
         );
         match event {
             Event::Queue { upcoming } => {
@@ -44,6 +48,7 @@ impl Controller {
             Event::Position { ms, duration_ms } => self.position(ms, duration_ms),
             Event::Levels(levels) => self.show_levels(&levels),
             Event::Devices(devices) => self.show_devices(devices),
+            Event::Speakers(speakers) => self.show_speakers(speakers),
             Event::Paused(paused) => {
                 self.with_app(|app| app.set_playing(!paused && app.get_has_track()));
                 self.update_media(Some(!paused));

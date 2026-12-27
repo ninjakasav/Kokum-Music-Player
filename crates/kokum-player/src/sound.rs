@@ -11,6 +11,8 @@ use crate::levels::{Levels, Meter};
 pub struct SoundChain {
     /// Set while levels are wanted.
     meter: Option<Meter>,
+    /// The filter for surround fill, while there is something to fill.
+    fill: Option<String>,
 }
 
 impl SoundChain {
@@ -19,11 +21,20 @@ impl SoundChain {
             return;
         }
         let meter = if on { Meter::new() } else { None };
-        match mpv.set_property("af", filters(meter.as_ref()).as_str()) {
-            // The old meter goes only now, when mpv no longer writes to it.
-            Ok(()) => self.meter = meter,
-            Err(e) => log::warn!("mpv can't measure levels: {e}"),
+        // The old meter goes only afterwards, when mpv no longer writes to it.
+        if write(mpv, meter.as_ref(), self.fill.as_deref()) {
+            self.meter = meter;
         }
+    }
+
+    pub fn fill(&mut self, mpv: &Mpv, filter: Option<String>) {
+        if filter != self.fill && write(mpv, self.meter.as_ref(), filter.as_deref()) {
+            self.fill = filter;
+        }
+    }
+
+    pub fn is_filling(&self) -> bool {
+        self.fill.is_some()
     }
 
     pub fn is_measuring(&self) -> bool {
@@ -44,7 +55,10 @@ impl SoundChain {
     }
 }
 
-/// The value for `af`, in the order the sound goes through.
-fn filters(meter: Option<&Meter>) -> String {
-    meter.map(Meter::filter).unwrap_or_default()
+/// Returns whether mpv accepts the filters. The meter comes first: it is there for the music, not for
+/// the speakers.
+fn write(mpv: &Mpv, meter: Option<&Meter>, fill: Option<&str>) -> bool {
+    let parts: Vec<_> = meter.map(Meter::filter).into_iter().chain(fill.map(Into::into)).collect();
+    let result = mpv.set_property("af", parts.join(",").as_str());
+    result.inspect_err(|e| log::warn!("mpv doesn't accept the filters: {e}")).is_ok()
 }

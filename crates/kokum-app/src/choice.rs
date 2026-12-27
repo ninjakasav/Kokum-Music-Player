@@ -2,7 +2,7 @@
 //!
 //! A name that was released never changes: it is in people's libraries.
 
-use crate::{CloseAction, GainMode, RepeatMode, StartAction, ViewMode, VisualizerMode};
+use crate::{CloseAction, FillMode, GainMode, RepeatMode, StartAction, ViewMode, VisualizerMode};
 
 /// One of a few options that is kept for the next start.
 pub trait Choice: Sized {
@@ -34,6 +34,7 @@ macro_rules! choice {
 }
 
 choice!(CloseAction: Quit = "quit", Minimize = "minimize", Tray = "tray");
+choice!(FillMode: Off = "off", Automatic = "automatic", Quad = "4.0", Surround51 = "5.1", Surround71 = "7.1");
 choice!(GainMode: Track = "track", Album = "album", Off = "off");
 choice!(RepeatMode: Off = "off", All = "all", One = "one");
 choice!(StartAction: Window = "window", Minimized = "minimized", Tray = "tray");
@@ -67,6 +68,14 @@ mod tests {
             VisualizerMode as M,
         };
         check(&[(C::Quit, "quit"), (C::Minimize, "minimize"), (C::Tray, "tray")]);
+        use FillMode as F;
+        check(&[
+            (F::Off, "off"),
+            (F::Automatic, "automatic"),
+            (F::Quad, "4.0"),
+            (F::Surround51, "5.1"),
+            (F::Surround71, "7.1"),
+        ]);
         check(&[(G::Track, "track"), (G::Album, "album"), (G::Off, "off")]);
         check(&[(R::Off, "off"), (R::All, "all"), (R::One, "one")]);
         check(&[(S::Window, "window"), (S::Minimized, "minimized"), (S::Tray, "tray")]);

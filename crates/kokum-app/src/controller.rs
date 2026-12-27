@@ -34,6 +34,7 @@ mod smart;
 mod sound;
 mod sources;
 mod stations;
+mod surround;
 mod texts;
 mod updates;
 mod visualizer;

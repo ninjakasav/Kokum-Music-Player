@@ -7,11 +7,11 @@ use image::{ImageFormat, Rgb, RgbImage};
 use kokum_core::smart::{Condition, NumberField, Rules, SmartSort, TextField, TextTest, TimeField};
 use kokum_core::update::Release;
 use kokum_core::*;
-use kokum_player::Device;
+use kokum_player::{Device, Layout, Speakers};
 
 use crate::controller::post;
 use crate::install::Install;
-use crate::{ArtistTab, Entry, EntryAction, Page, SettingsTab, ViewMode};
+use crate::{ArtistTab, Entry, EntryAction, FillMode, Page, SettingsTab, ViewMode};
 
 /// Title, artist, seconds, genre, year and cover colours.
 type Sample = (&'static str, &'static str, u64, &'static str, i32, u32, u32);
@@ -302,11 +302,21 @@ pub fn present(page: Option<&str>) {
                 c.show_update(&release, &install);
                 c.open_settings(SettingsTab::About);
             }
-            "sound" => {
+            "sound" | "sound-virtual" => {
                 let device = |name: &str| Device { name: name.into(), label: name.into() };
                 c.show_devices(
                     ["Built-in Audio Stereo", "HDMI Surround 5.1", "Headphones"].map(device).into(),
                 );
+                let speakers = Speakers {
+                    name: "hdmi".into(),
+                    label: "HDMI Surround 5.1".into(),
+                    channels: Some(6),
+                    subwoofer: true,
+                    layout: Some(Layout::Surround51),
+                    is_virtual: page == "sound-virtual",
+                };
+                c.show_speakers(Some(speakers));
+                c.set_fill(FillMode::Automatic);
                 c.open_settings(SettingsTab::Sound);
             }
             "appearance" => c.open_settings(SettingsTab::Appearance),
