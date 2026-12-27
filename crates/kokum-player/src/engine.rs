@@ -376,6 +376,7 @@ impl Engine {
                         self.report_devices();
                     }
                     if self.output.used().map(|(name, _)| name) != before.as_deref() {
+                        self.sound.settle(&self.mpv);
                         self.follower.moved();
                     }
                     self.fill_speakers();

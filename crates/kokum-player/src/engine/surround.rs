@@ -17,9 +17,11 @@ pub(super) fn watch(
 }
 
 impl Engine {
-    /// Before the music goes to another output: headphones must not get it.
+    /// Before the music goes to another output: headphones must not get it. mpv makes its filters anew
+    /// there.
     pub(super) fn empty_speakers(&mut self) {
         self.sound.fill(&self.mpv, None);
+        self.sound.settle(&self.mpv);
         self.follower.moved();
     }
 
