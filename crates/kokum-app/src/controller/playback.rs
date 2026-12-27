@@ -31,7 +31,7 @@ impl Controller {
     }
 
     /// Those that have an order are heard in it; otherwise Autoplay goes on from the one track.
-    fn play_from(&self, mut tracks: Vec<LibraryTrack>, row: usize, has_an_order: bool) {
+    pub(super) fn play_from(&self, mut tracks: Vec<LibraryTrack>, row: usize, has_an_order: bool) {
         if row >= tracks.len() {
             return;
         }

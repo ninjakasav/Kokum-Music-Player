@@ -214,6 +214,8 @@ for another server, user or folder, add a new source.
 Some things that are easy to miss:
 
 - **Right-click** a track to add it to your favorites, to a playlist, or to the queue: next or last.
+- **Ctrl + K** searches everything, on any page: artists, albums, playlists, stations and tracks. The arrow keys
+  and Enter are enough.
 - **Ctrl + click** and **Shift + click** select several tracks, Ctrl + A selects all of the list, and Esc ends
   it. The bar below the list, the right-click menu and dragging are then for all of them.
 - **Drag** a track in a playlist or in the expanded queue to move it. The right-click menu also has
@@ -271,8 +273,9 @@ sync. If you delete a playlist on a server, only that server's tracks leave the 
 | Space | Play or pause |
 | Left, Right | 10 seconds back or forward |
 | Ctrl + Left, Ctrl + Right | Previous or next track |
+| Ctrl + K | Search everything |
 | Ctrl + A | Select all tracks of the list |
-| Esc | End the selection, or close the lyrics |
+| Esc | Close the search or the lyrics, or end the selection |
 
 ## Your data
 

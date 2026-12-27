@@ -4,6 +4,7 @@ pub mod artists;
 pub mod autoplay;
 pub mod db;
 pub mod error;
+pub mod find;
 pub mod library;
 pub mod lyrics;
 pub mod model;
@@ -17,6 +18,7 @@ pub mod update;
 use std::sync::{Mutex, MutexGuard};
 
 pub use error::{Error, Result};
+pub use find::{Finder, Found};
 pub use library::{FavoriteChange, Library, PlaylistServers, SyncReport};
 pub use lyrics::{Lyrics, LyricsLine};
 pub use model::*;

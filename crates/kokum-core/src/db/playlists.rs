@@ -6,7 +6,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use super::Db;
 use super::merge::{Entry, interleave, merge, move_entry};
-use crate::{Error, LibraryTrack, Move, Playlist, PlaylistSync, RemotePlaylist, Result, TrackQuery};
+use crate::{Error, LibraryTrack, Move, Playlist, PlaylistSync, RemotePlaylist, Result, TrackQuery, radio};
 
 /// What a server has to do to have the same as Kokum.
 #[derive(Debug, Clone, PartialEq)]
@@ -88,6 +88,15 @@ impl Db {
             Ok(Playlist { id: r.get(0)?, name: r.get(1)?, track_count: r.get(2)?, picture: r.get(3)? })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// With the tracks that its artwork is made from: the user's own picture, or up to three covers.
+    pub fn with_covers(&self, playlist: Playlist) -> Result<(Playlist, Vec<LibraryTrack>)> {
+        let covers = match playlist.picture {
+            Some(picture) => vec![radio::picture(picture)],
+            None => self.playlist_covers(playlist.id, 3)?,
+        };
+        Ok((playlist, covers))
     }
 
     pub fn create_playlist(&mut self, name: &str, tracks: &[i64]) -> Result<i64> {

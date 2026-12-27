@@ -1,0 +1,126 @@
+import { ScrollView } from "std-widgets.slint";
+import { Find, Theme } from "state.slint";
+import { Label, MediaRow, TextField } from "widgets.slint";
+import { TrackMenu } from "track-menu.slint";
+
+// One search for everything, over any page. The arrow keys choose, Enter opens.
+export component SearchLayer inherits Rectangle {
+    property <length> heading-height: 30px;
+    property <length> row-height: 48px;
+    // Below the field.
+    property <length> results-height: Find.sections.length * root.heading-height + Find.count * root.row-height;
+    // Brings a part of the results into view.
+    function reveal(top: length, bottom: length) {
+        if top < -view.viewport-y {
+            view.viewport-y = -top;
+        } else if bottom > view.visible-height - view.viewport-y {
+            view.viewport-y = view.visible-height - bottom;
+        }
+    }
+    background: #00000080;
+    init => {
+        Find.text = "";
+        Find.search("");
+        field.focus();
+    }
+    // Nothing below can be clicked meanwhile.
+    TouchArea { clicked => { Find.shown = false; } }
+    FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        // Before the field, which has its own use for the arrow keys.
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape {
+                Find.shown = false;
+            } else if event.text == Key.DownArrow {
+                Find.current = min(Find.current + 1, max(Find.count - 1, 0));
+            } else if event.text == Key.UpArrow {
+                Find.current = max(Find.current - 1, 0);
+            } else if event.text == Key.Return {
+                if !event.repeat { Find.accept(); }
+            } else if event.text != Key.Tab && event.text != Key.Backtab {
+                return reject;
+            }
+            return accept;
+        }
+        card := Rectangle {
+            y: 72px;
+            width: 600px;
+            height: min(content.preferred-height, root.height - 2 * self.y);
+            border-radius: 16px;
+            background: #2a2433;
+            border-width: 1px;
+            border-color: Theme.border;
+            drop-shadow-blur: 32px;
+            drop-shadow-color: #00000080;
+            accessible-role: groupbox;
+            accessible-label: "Search everything";
+            TouchArea { }
+            content := VerticalLayout {
+                padding: 12px;
+                spacing: 8px;
+                field := TextField {
+                    placeholder: "Search artists, albums, playlists, stations and tracks";
+                    icon: @image-url("icons/search.svg");
+                    has-icon: true;
+                    text <=> Find.text;
+                    edited(text) => {
+                        view.viewport-y = 0;
+                        Find.search(text);
+                    }
+                }
+                if Find.nothing: Label {
+                    height: 40px;
+                    text: "Nothing found";
+                    color: Theme.text-dim;
+                    horizontal-alignment: center;
+                }
+                view := ScrollView {
+                    preferred-height: root.results-height;
+                    min-height: 0px;
+                    vertical-stretch: 1;
+                    viewport-width: self.visible-width;
+                    viewport-height: root.results-height;
+                    for section[s] in Find.sections: part := Rectangle {
+                        property <length> top: (s + 1) * root.heading-height + section.first * root.row-height;
+                        x: 0;
+                        y: self.top - root.heading-height;
+                        width: view.visible-width;
+                        height: root.heading-height + section.items.length * root.row-height;
+                        Label {
+                            x: 6px;
+                            y: 0;
+                            height: root.heading-height;
+                            text: section.title;
+                            font-size: 11px;
+                            font-weight: 500;
+                            color: Theme.text-dim;
+                        }
+                        for item[i] in section.items: TrackMenu {
+                            property <bool> chosen: Find.current == section.first + i;
+                            changed chosen => {
+                                if self.chosen {
+                                    // The first one with its heading.
+                                    root.reveal(part.top + i * root.row-height - (i == 0 ? root.heading-height : 0px), part.top + (i + 1) * root.row-height);
+                                }
+                            }
+                            x: 0;
+                            y: root.heading-height + i * root.row-height;
+                            width: parent.width - 8px;
+                            height: root.row-height;
+                            item: item;
+                            enabled: section.tracks;
+                            in-page: false;
+                            MediaRow {
+                                item: item;
+                                art-size: 36px;
+                                fill: parent.chosen ? Theme.accent-soft : transparent;
+                                clicked => { Find.open(section.first + i); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

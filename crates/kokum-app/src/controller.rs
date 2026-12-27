@@ -20,6 +20,7 @@ mod browse;
 mod dialogs;
 mod events;
 mod favorites;
+mod find;
 mod history;
 mod home;
 mod lyrics;
@@ -53,6 +54,7 @@ use self::accent::AccentChoice;
 use self::artists::ArtistPage;
 use self::browse::Browser;
 use self::dialogs::Editor;
+use self::find::Finding;
 use self::lyrics::LyricsView;
 use self::moves::Moves;
 use self::selection::Selecting;
@@ -139,6 +141,7 @@ pub struct Controller {
     messages: Latest,
     moves: Moves,
     lyrics: LyricsView,
+    finding: Finding,
     selecting: Selecting,
     window: WindowState,
     favorites_timer: slint::Timer,
@@ -191,6 +194,7 @@ pub fn start(
         updates: Updates::default(),
         moves: Moves::default(),
         lyrics: LyricsView::default(),
+        finding: Finding::default(),
         selecting: Selecting::default(),
         expanded: RefCell::new(ItemModel::new(Rows::Tracks(Vec::new()), &artwork)),
         recent_albums: RefCell::new(ItemModel::new(Rows::Groups(Vec::new()), &artwork)),
@@ -339,6 +343,7 @@ impl Controller {
         self.connect_sources(ui);
         self.connect_lyrics(ui);
         self.connect_selection(ui);
+        self.connect_find(ui);
         let weak = Rc::downgrade(self);
         // From the taskbar or the keyboard, or because the session ends.
         ui.window().on_close_requested(move || {

@@ -1,16 +1,17 @@
-import { App, Dialog, Entry, EntryAction, History, Item, Lyrics, Page, Selection, SortOption, Sources, Theme, ViewMode } from "state.slint";
+import { App, Dialog, Entry, EntryAction, Find, History, Item, Lyrics, Page, Selection, SortOption, Sources, Theme, ViewMode } from "state.slint";
 import {
     Art, ChevronButton, IconButton, Label, MediaRow, MessageBar, NavItem, PillButton, TextField, ViewSwitch
 } from "widgets.slint";
 import { NowPlaying, TitleBar, Visualizer } from "player.slint";
 import { ArtistPage, EmptyLibrary, ExpandedSection, HomePage, ListPage } from "pages.slint";
 import { LyricsPage } from "lyrics.slint";
+import { SearchLayer } from "search.slint";
 import { SelectionBar } from "selection.slint";
 import { SettingsPage } from "settings.slint";
 import { DialogLayer } from "dialog.slint";
 import { Tray } from "tray.slint";
 
-export { App, History, Lyrics, Selection, Sources, Theme, Tray }
+export { App, Find, History, Lyrics, Selection, Sources, Theme, Tray }
 
 component Line inherits Rectangle {
     height: 1px;
@@ -439,36 +440,6 @@ export component MainWindow inherits Window {
     min-height: App.mini ? 513px : 640px;
     forward-focus: keys;
 
-    keys := FocusScope {
-        key-pressed(event) => {
-            if event.text == " " {
-                App.toggle();
-                return accept;
-            }
-            if event.text == Key.Escape && Lyrics.shown {
-                Lyrics.shown = false;
-                return accept;
-            }
-            if event.text == Key.Escape && Selection.count > 0 {
-                Selection.clear();
-                return accept;
-            }
-            if event.text == "a" && event.modifiers.control && !Lyrics.shown && !App.compact {
-                Selection.all();
-                return accept;
-            }
-            if event.text == Key.RightArrow {
-                if event.modifiers.control { App.next(); } else { App.seek-by(10000); }
-                return accept;
-            }
-            if event.text == Key.LeftArrow {
-                if event.modifiers.control { App.previous(); } else { App.seek-by(-10000); }
-                return accept;
-            }
-            return reject;
-        }
-    }
-
     // The selection belongs to the list that is shown.
     property <Page> page: App.page;
     property <int> playlist: App.playlist;
@@ -478,6 +449,15 @@ export component MainWindow inherits Window {
     changed playlist => { Selection.clear(); }
     changed list-title => { Selection.clear(); }
     changed expanded => { Selection.clear(); }
+    property <bool> finding: Find.shown;
+    changed finding => {
+        if !root.finding && App.dialog == Dialog.none { keys.focus(); }
+    }
+    property <Dialog> dialog: App.dialog;
+    // From the menu of something that was found.
+    changed dialog => {
+        if root.dialog != Dialog.none { Find.shown = false; }
+    }
     property <int> selected: Selection.count;
     // Escape and Ctrl+A are for the list now, not for the search field.
     changed selected => {
@@ -494,123 +474,167 @@ export component MainWindow inherits Window {
     property <length> mini-width: 359px;
     property <length> mini-height: 513px;
 
-    // Changes its size inside the window, which is transparent.
-    frame := Rectangle {
-        x: App.anchored ? root.width - self.width : 0;
-        y: 0;
-        width: root.openness == 1 ? root.width : root.mini-width + (root.width - root.mini-width) * root.openness;
-        height: root.openness == 1 ? root.height : root.mini-height + (root.height - root.mini-height) * root.openness;
-        border-radius: root.maximized && !root.moving && !App.compact ? 0px : 16px;
-        clip: root.moving;
-        background: @linear-gradient(180deg, #7c3aed 0%, #ec4899 33.3%, #f59e0b 66.7%, #22d3ee 100%);
-        if root.openness < 1: Rectangle {
-            border-radius: frame.border-radius;
-            opacity: 1 - root.openness;
-            background: @linear-gradient(180deg, #0ea5e9 0%, #7c6cff 50%, #f472b6 100%);
-        }
-        // Blurred beforehand, once per track.
-        if App.has-backdrop: Rectangle {
-            border-radius: frame.border-radius;
-            clip: true;
-            Image {
-                width: 100%;
-                height: 100%;
-                source: App.backdrop;
-                image-fit: fill;
+    // Around everything, so that these keys also work in text fields.
+    FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        capture-key-pressed(event) => {
+            if event.text == "k" && event.modifiers.control && !App.compact && App.dialog == Dialog.none {
+                Find.shown = !Find.shown;
+                return accept;
             }
-        }
-        Rectangle {
-            border-radius: frame.border-radius;
-            background: Theme.panel;
+            return reject;
         }
 
-        // One for both players, so that it moves on while one turns into the other.
-        Rectangle {
-            x: frame.width - self.width;
-            width: root.mini-width + (340px - root.mini-width) * root.openness;
-            border-bottom-right-radius: frame.border-radius;
-            border-bottom-left-radius: frame.border-radius * (1 - root.openness);
-            clip: true;
-            Visualizer {
-                y: parent.height - self.height;
-                height: min(parent.height * 0.42, 420px);
-                strength: 0.55 + 0.45 * root.openness;
-            }
-        }
-
-        // Keeps its size and its place at the right edge, so that the button stays where it is.
-        if root.openness > 0: Rectangle {
-            x: frame.width - self.width;
-            y: 0;
-            width: root.width;
-            height: root.height;
-            opacity: ((root.openness - 0.15) / 0.6).clamp(0, 1);
-            VerticalLayout {
-                padding: 1px;
-                TitleBar {
-                    height: 40px;
-                    maximized <=> root.maximized;
+        keys := FocusScope {
+            key-pressed(event) => {
+                if event.text == " " {
+                    App.toggle();
+                    return accept;
                 }
-                // One line for all three columns; the vertical ones start from it.
-                Line { background: Theme.line; }
-                HorizontalLayout {
-                    LeftSidebar { }
-                    Separator { }
-                    Center {
-                        horizontal-stretch: 1;
-                        narrow: root.width < 1280px;
+                if event.text == Key.Escape && Lyrics.shown {
+                    Lyrics.shown = false;
+                    return accept;
+                }
+                if event.text == Key.Escape && Selection.count > 0 {
+                    Selection.clear();
+                    return accept;
+                }
+                if event.text == "a" && event.modifiers.control && !Lyrics.shown && !App.compact {
+                    Selection.all();
+                    return accept;
+                }
+                if event.text == Key.RightArrow {
+                    if event.modifiers.control { App.next(); } else { App.seek-by(10000); }
+                    return accept;
+                }
+                if event.text == Key.LeftArrow {
+                    if event.modifiers.control { App.previous(); } else { App.seek-by(-10000); }
+                    return accept;
+                }
+                return reject;
+            }
+        }
+
+        // Changes its size inside the window, which is transparent.
+        frame := Rectangle {
+            x: App.anchored ? root.width - self.width : 0;
+            y: 0;
+            width: root.openness == 1 ? root.width : root.mini-width + (root.width - root.mini-width) * root.openness;
+            height: root.openness == 1 ? root.height : root.mini-height + (root.height - root.mini-height) * root.openness;
+            border-radius: root.maximized && !root.moving && !App.compact ? 0px : 16px;
+            clip: root.moving;
+            background: @linear-gradient(180deg, #7c3aed 0%, #ec4899 33.3%, #f59e0b 66.7%, #22d3ee 100%);
+            if root.openness < 1: Rectangle {
+                border-radius: frame.border-radius;
+                opacity: 1 - root.openness;
+                background: @linear-gradient(180deg, #0ea5e9 0%, #7c6cff 50%, #f472b6 100%);
+            }
+            // Blurred beforehand, once per track.
+            if App.has-backdrop: Rectangle {
+                border-radius: frame.border-radius;
+                clip: true;
+                Image {
+                    width: 100%;
+                    height: 100%;
+                    source: App.backdrop;
+                    image-fit: fill;
+                }
+            }
+            Rectangle {
+                border-radius: frame.border-radius;
+                background: Theme.panel;
+            }
+
+            // One for both players, so that it moves on while one turns into the other.
+            Rectangle {
+                x: frame.width - self.width;
+                width: root.mini-width + (340px - root.mini-width) * root.openness;
+                border-bottom-right-radius: frame.border-radius;
+                border-bottom-left-radius: frame.border-radius * (1 - root.openness);
+                clip: true;
+                Visualizer {
+                    y: parent.height - self.height;
+                    height: min(parent.height * 0.42, 420px);
+                    strength: 0.55 + 0.45 * root.openness;
+                }
+            }
+
+            // Keeps its size and its place at the right edge, so that the button stays where it is.
+            if root.openness > 0: Rectangle {
+                x: frame.width - self.width;
+                y: 0;
+                width: root.width;
+                height: root.height;
+                opacity: ((root.openness - 0.15) / 0.6).clamp(0, 1);
+                VerticalLayout {
+                    padding: 1px;
+                    TitleBar {
+                        height: 40px;
+                        maximized <=> root.maximized;
                     }
-                    Separator { }
-                    RightSidebar { }
+                    // One line for all three columns; the vertical ones start from it.
+                    Line { background: Theme.line; }
+                    HorizontalLayout {
+                        LeftSidebar { }
+                        Separator { }
+                        Center {
+                            horizontal-stretch: 1;
+                            narrow: root.width < 1280px;
+                        }
+                        Separator { }
+                        RightSidebar { }
+                    }
                 }
             }
-        }
-        if root.openness < 1: Rectangle {
-            x: frame.width - self.width;
-            y: 0;
-            width: root.mini-width;
-            height: root.mini-height;
-            opacity: (1 - root.openness / 0.5).clamp(0, 1);
-            VerticalLayout {
-                padding: 13px;
-                padding-top: 5px;
-                spacing: 8px;
-                alignment: start;
-                TitleBar {
-                    height: 36px;
-                    inset: 12px;
-                    resizable: false;
-                }
-                Line { }
-                // For the button below.
-                Rectangle { height: 36px; }
-                NowPlaying {
+            if root.openness < 1: Rectangle {
+                x: frame.width - self.width;
+                y: 0;
+                width: root.mini-width;
+                height: root.mini-height;
+                opacity: (1 - root.openness / 0.5).clamp(0, 1);
+                VerticalLayout {
+                    padding: 13px;
+                    padding-top: 5px;
                     spacing: 8px;
-                    art-size: 200px;
-                    bar-width: 180px;
-                    control-spacing: 10px;
-                    inset: 10px;
+                    alignment: start;
+                    TitleBar {
+                        height: 36px;
+                        inset: 12px;
+                        resizable: false;
+                    }
+                    Line { }
+                    // For the button below.
+                    Rectangle { height: 36px; }
+                    NowPlaying {
+                        spacing: 8px;
+                        art-size: 200px;
+                        bar-width: 180px;
+                        control-spacing: 10px;
+                        inset: 10px;
+                    }
                 }
             }
-        }
-        // One button for both, so that no click is lost while one turns into the other.
-        ChevronButton {
-            x: frame.width - 32px - self.width / 2;
-            y: 72px - self.height / 2;
-            width: 22px;
-            height: 22px;
-            back: root.openness < 0.5;
-            label: App.compact ? "Full player" : "Mini player";
-            clicked => { App.set-mini(!App.compact); }
-        }
-        if App.dialog != Dialog.none && !App.compact: DialogLayer {
-            border-radius: frame.border-radius;
-            closed => { keys.focus(); }
-        }
-        Rectangle {
-            border-radius: parent.border-radius;
-            border-width: 1px;
-            border-color: Theme.border;
+            // One button for both, so that no click is lost while one turns into the other.
+            ChevronButton {
+                x: frame.width - 32px - self.width / 2;
+                y: 72px - self.height / 2;
+                width: 22px;
+                height: 22px;
+                back: root.openness < 0.5;
+                label: App.compact ? "Full player" : "Mini player";
+                clicked => { App.set-mini(!App.compact); }
+            }
+            if Find.shown && !App.compact: SearchLayer { border-radius: frame.border-radius; }
+            if App.dialog != Dialog.none && !App.compact: DialogLayer {
+                border-radius: frame.border-radius;
+                closed => { keys.focus(); }
+            }
+            Rectangle {
+                border-radius: parent.border-radius;
+                border-width: 1px;
+                border-color: Theme.border;
+            }
         }
     }
 }

@@ -16,6 +16,8 @@ export component TrackMenu inherits Rectangle {
     // In a list where tracks can be selected.
     in property <bool> selectable;
     callback select();
+    // The track is in the list of the page, not in one over it.
+    in property <bool> in-page: true;
     property <bool> many: root.item.selected && Selection.count > 1;
     function act(action: TrackAction) {
         if root.many { Selection.act(action); } else { App.track-action(action, root.item.id); }
@@ -71,8 +73,8 @@ export component TrackMenu inherits Rectangle {
                 title: root.item.selected ? "Unselect" : "Select";
                 activated => { root.select(); }
             }
-            if App.page == Page.playlist: MenuSeparator { }
-            if App.page == Page.playlist: MenuItem {
+            if root.in-page && App.page == Page.playlist: MenuSeparator { }
+            if root.in-page && App.page == Page.playlist: MenuItem {
                 title: "Remove from this playlist";
                 activated => { root.act(TrackAction.remove-from-playlist); }
             }

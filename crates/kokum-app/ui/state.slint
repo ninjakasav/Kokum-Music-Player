@@ -371,6 +371,32 @@ export global Selection {
     callback new-playlist();
 }
 
+// What the search found of one kind.
+export struct FoundSection {
+    title: string,
+    // How many are in the sections above it.
+    first: int,
+    items: [Item],
+    tracks: bool,
+}
+
+// The search for everything, over any page.
+export global Find {
+    in-out property <bool> shown;
+    in-out property <string> text;
+    in property <[FoundSection]> sections;
+    // In all sections.
+    in property <int> count;
+    // The row that Enter opens, counted through all sections.
+    in-out property <int> current;
+    // Something was typed, and there is no such thing.
+    in property <bool> nothing;
+    callback search(string);
+    callback open(row: int);
+    // Opens the current row, or the first one as soon as the search is done.
+    callback accept();
+}
+
 export enum LyricsState { loading, none, failed, plain, timed }
 
 // Of the current track. They are only looked for while they are shown.

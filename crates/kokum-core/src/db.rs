@@ -3,6 +3,7 @@
 mod artists;
 mod autoplay;
 mod credits;
+mod find;
 mod history;
 mod merge;
 mod pictures;

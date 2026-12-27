@@ -1705,3 +1705,74 @@ fn tracks_are_sorted_both_ways() {
     let again: Vec<_> = again.iter().map(|t| t.as_ref().map(|t| t.title.as_str())).collect();
     assert_eq!(again, [Some("a"), Some("FM"), None, Some("B"), None, Some("a")]);
 }
+
+#[test]
+fn one_search_finds_every_kind() {
+    let (library, _) = library();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().to_str().unwrap();
+    let id = library.add_source("local-folder", "", &settings(&[("path", path)])).unwrap();
+    let mut db = library.db();
+    let track = |title: &str, artist: &str, album: &str, plays| {
+        ScanItem::Track(Box::new(Track {
+            remote_id: title.into(),
+            title: title.into(),
+            artist: artist.into(),
+            album: album.into(),
+            play_count: Some(plays),
+            ..Track::default()
+        }))
+    };
+    let mut items = vec![
+        track("Night Call", "A.R. Rahman", "Road", 1),
+        track("Midnight", "A. R. Rahman", "Night Songs", 9),
+        track("Last Night", "Nightwish", "Road", 0),
+        track("Night Bus", "Ann", "Road", 5),
+        track("Sun", "Nightwish", "Day", 3),
+    ];
+    items.extend((0..12).map(|n| track(&format!("Rain {n:02}"), "Bob", "Weather", 0)));
+    let scan = db.begin_scan(id).unwrap();
+    db.store(id, scan, &items).unwrap();
+    db.update_artists().unwrap();
+    db.create_playlist("Good night", &[]).unwrap();
+    db.add_station("Tonight FM", "https://fm.example/live").unwrap();
+    let find = |typed: &str| -> Vec<String> {
+        let line = |found: &Found| match found {
+            Found::Artists(found) => format!("artists {:?}", names(found.clone())),
+            Found::Albums(found) => format!("albums {:?}", names(found.clone())),
+            Found::Playlists(found) => {
+                format!("playlists {:?}", found.iter().map(|(p, _)| p.name.as_str()).collect::<Vec<_>>())
+            }
+            Found::Stations(found) => {
+                format!("stations {:?}", found.iter().map(|s| s.name.as_str()).collect::<Vec<_>>())
+            }
+            Found::Tracks(found) => {
+                format!("tracks {:?}", found.iter().map(|t| t.title.as_str()).collect::<Vec<_>>())
+            }
+        };
+        db.find(typed).unwrap().iter().map(line).collect()
+    };
+    // By how well they fit, then by plays; "Sun" is there because of its artist.
+    assert_eq!(
+        find("night"),
+        [
+            r#"artists ["Nightwish"]"#,
+            r#"albums ["Night Songs"]"#,
+            r#"tracks ["Night Bus", "Night Call", "Last Night", "Midnight", "Sun"]"#,
+            r#"playlists ["Good night"]"#,
+            r#"stations ["Tonight FM"]"#,
+        ]
+    );
+    // The kind with the best one comes first, and other spellings count.
+    assert_eq!(find("good"), [r#"playlists ["Good night"]"#]);
+    assert!(find("ar rahman")[0].starts_with("artists [\"A"));
+    assert_eq!(find("bus")[0], r#"tracks ["Night Bus"]"#);
+    // Words of the title and of the artist together.
+    assert_eq!(find("wish sun"), Vec::<String>::new());
+    assert_eq!(find("nightwish sun"), [r#"tracks ["Sun"]"#]);
+    let Found::Tracks(rain) = &db.find("rain").unwrap()[0] else { panic!() };
+    assert_eq!((rain.len(), rain[0].title.as_str()), (10, "Rain 00"));
+    for nothing in ["", "  ", "xyz", "\"", "%"] {
+        assert_eq!(find(nothing), Vec::<String>::new(), "{nothing}");
+    }
+}

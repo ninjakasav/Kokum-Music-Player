@@ -311,6 +311,12 @@ pub fn present(page: Option<&str>) {
                 let drag = || post(|c| c.show_dragging());
                 slint::Timer::single_shot(std::time::Duration::from_millis(500), drag);
             }
+            "find" => {
+                c.navigate(Page::Tracks);
+                c.show_find();
+                let search = || post(|c| c.type_to_find("neon"));
+                slint::Timer::single_shot(std::time::Duration::from_millis(500), search);
+            }
             // Some tracks of a playlist, once it is there.
             "selection" => {
                 c.open_playlist(1);

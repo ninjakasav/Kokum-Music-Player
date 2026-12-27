@@ -5,8 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::{Rc, Weak};
 
-use kokum_core::artists::{finder, plain};
-use kokum_core::{Group, LibraryTrack, Move, Playlist, radio};
+use kokum_core::{Finder, Group, LibraryTrack, Move, Playlist, radio};
 use slint::{Color, Model, ModelNotify, ModelRc, ModelTracker, SharedString, VecModel};
 
 use crate::Item;
@@ -221,24 +220,24 @@ impl ItemModel {
 
     /// Tracks are found by title, artist and album, everything else by its name.
     pub fn search(&self, typed: &str) -> Rows {
-        let finds = finder(typed);
+        let finder = Finder::new(typed);
         match &*self.rows.borrow() {
             Rows::Tracks(tracks) => {
                 let text = |t: &LibraryTrack| format!("{} {} {}", t.title, t.artist, t.album);
-                Rows::Tracks(tracks.iter().filter(|t| finds(&text(t))).cloned().collect())
+                Rows::Tracks(tracks.iter().filter(|t| finder.finds(&text(t))).cloned().collect())
             }
             Rows::Groups(groups) => {
-                let mut found: Vec<_> = groups.iter().filter(|g| finds(&g.name)).cloned().collect();
                 // "kk" is first of all K.K., then Kakkar.
-                let start = plain(typed);
-                found.sort_by_cached_key(|g| !plain(&g.name).starts_with(&start));
-                Rows::Groups(found)
+                let fits = |g: &Group| finder.fit(&g.name).map(|fit| (fit, g.clone()));
+                let mut found: Vec<_> = groups.iter().filter_map(fits).collect();
+                found.sort_by_key(|(fit, _)| *fit);
+                Rows::Groups(found.into_iter().map(|(_, group)| group).collect())
             }
             Rows::Playlists(playlists) => {
-                Rows::Playlists(playlists.iter().filter(|(p, _)| finds(&p.name)).cloned().collect())
+                Rows::Playlists(playlists.iter().filter(|(p, _)| finder.finds(&p.name)).cloned().collect())
             }
             Rows::Stations(stations) => {
-                Rows::Stations(stations.iter().filter(|s| finds(&s.title)).cloned().collect())
+                Rows::Stations(stations.iter().filter(|s| finder.finds(&s.title)).cloned().collect())
             }
         }
     }

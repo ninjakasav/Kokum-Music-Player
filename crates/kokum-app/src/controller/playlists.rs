@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use kokum_core::{Error, Library, LibraryTrack, Playlist, PlaylistSync, Result, TrackQuery, radio};
+use kokum_core::{Error, Library, LibraryTrack, PlaylistSync, Result, TrackQuery};
 use slint::ComponentHandle;
 
 use super::Controller;
@@ -25,14 +25,8 @@ impl Controller {
     pub(super) fn refresh_playlists(&self) {
         let load = |library: &Library| {
             let db = library.db();
-            let with_covers = |p: Playlist| {
-                let covers = match p.picture {
-                    Some(picture) => vec![radio::picture(picture)],
-                    None => db.playlist_covers(p.id, 3)?,
-                };
-                Ok((p, covers))
-            };
-            let playlists = db.playlists()?.into_iter().map(with_covers).collect::<Result<Vec<_>>>()?;
+            let playlists = db.playlists()?.into_iter().map(|p| db.with_covers(p));
+            let playlists = playlists.collect::<Result<Vec<_>>>()?;
             Ok((playlists, db.hidden_playlists()?))
         };
         self.query(load, |c, (playlists, hidden)| {
