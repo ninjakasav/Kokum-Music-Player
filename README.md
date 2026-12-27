@@ -233,9 +233,9 @@ Some things that are easy to miss:
 
 ### Autoplay
 
-An album, a playlist and your favorites play in their own order, and then the music ends. Anywhere else (in
-Tracks, on Home, in a genre, at an artist or in the search) the track you play is only the beginning: Kokum
-makes a queue of tracks that go with it, and adds more before it ends. It looks at:
+An album, a playlist, an artist, a genre and your favorites play in the order you see, and then the music ends.
+Anywhere else (in Tracks, on Home or in the search) the track you play is only the beginning: Kokum makes a
+queue of tracks that go with it, and adds more before it ends. It looks at:
 
 | Quality | Where it comes from |
 |---|---|

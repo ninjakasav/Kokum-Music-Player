@@ -51,10 +51,23 @@ pub struct Request {
     pub count: usize,
 }
 
-/// Whether a list is meant to be heard as it is. In the others, a track is only where the music
-/// begins: their order, such as the alphabet, says nothing about what goes together.
+/// Whether a list is meant to be heard as it is, and nothing else after it. In the others, a track is
+/// only where the music begins: their order, such as the alphabet, says nothing about what goes together.
 pub fn has_an_order(list: &TrackQuery) -> bool {
-    matches!(list, TrackQuery::Album { .. } | TrackQuery::Playlist(_) | TrackQuery::Favorites)
+    match list {
+        TrackQuery::Album { .. }
+        | TrackQuery::Artist(_)
+        | TrackQuery::Genre(_)
+        | TrackQuery::Playlist(_)
+        | TrackQuery::Favorites => true,
+        TrackQuery::All
+        | TrackQuery::RecentlyPlayed
+        | TrackQuery::MostPlayed
+        | TrackQuery::RecentlyAdded
+        | TrackQuery::Random
+        | TrackQuery::Similar(_)
+        | TrackQuery::Search(_) => false,
+    }
 }
 
 impl Autoplay {
@@ -216,9 +229,11 @@ mod tests {
     }
 
     #[test]
-    fn only_albums_playlists_and_favorites_have_an_order() {
+    fn lists_that_belong_together_have_an_order() {
         let album = TrackQuery::Album { name: "A".into(), artist: "B".into() };
-        assert!([album, TrackQuery::Playlist(1), TrackQuery::Favorites].iter().all(has_an_order));
+        let (artist, genre) = (TrackQuery::Artist("a".into()), TrackQuery::Genre("G".into()));
+        let lists = [album, artist, genre, TrackQuery::Playlist(1), TrackQuery::Favorites];
+        assert!(lists.iter().all(has_an_order));
         let others = [
             TrackQuery::All,
             TrackQuery::Random,
@@ -226,8 +241,6 @@ mod tests {
             TrackQuery::RecentlyPlayed,
             TrackQuery::MostPlayed,
             TrackQuery::RecentlyAdded,
-            TrackQuery::Genre("G".into()),
-            TrackQuery::Artist("a".into()),
             TrackQuery::Search("s".into()),
         ];
         assert!(!others.iter().any(has_an_order));
