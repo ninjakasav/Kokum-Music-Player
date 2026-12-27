@@ -10,7 +10,7 @@ use super::Controller;
 use crate::art;
 use crate::listening::Listening;
 use crate::model::{ItemModel, Rows, time, track_item};
-use crate::{Item, Page};
+use crate::{Item, Page, TrackList};
 
 impl Controller {
     pub(super) fn player_event(self: &Rc<Self>, event: Event) {
@@ -75,6 +75,7 @@ impl Controller {
                 app.set_queue(ItemModel::new(Rows::Tracks(upcoming.to_vec()), &self.artwork).into());
             }
         });
+        self.keep_selection(TrackList::Queue);
     }
 
     fn clear_player(&self) {

@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
-use kokum_core::{LibraryTrack, Station, StreamSource};
+use kokum_core::{LibraryTrack, Move, Station, StreamSource};
 use kokum_player::{Event, Options, Player, Repeat, Snapshot};
 
 fn track(dir: &Path, id: i64, ms: u64) -> LibraryTrack {
@@ -195,9 +195,9 @@ fn a_moved_track_is_the_one_that_plays_next() {
     player.play(tracks, 0);
     // By now the second track is open already.
     until(&events, |e| matches!(e, Event::Position { ms: 1.., .. }));
-    player.move_upcoming(4, 3, 1);
+    player.move_upcoming(vec![Move { track: 4, from: 3, to: 1 }]);
     // Too late: track 4 is there now.
-    player.move_upcoming(2, 1, 3);
+    player.move_upcoming(vec![Move { track: 2, from: 1, to: 3 }, Move { track: 3, from: 3, to: 1 }]);
     player.seek(59_800);
     assert_eq!(started(&until(&events, |e| matches!(e, Event::Started(_)))), [4]);
     player.next();

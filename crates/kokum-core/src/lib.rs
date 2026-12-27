@@ -7,6 +7,7 @@ pub mod error;
 pub mod library;
 pub mod lyrics;
 pub mod model;
+pub mod moves;
 pub mod provider;
 pub mod providers;
 pub mod radio;
@@ -16,9 +17,10 @@ pub mod update;
 use std::sync::{Mutex, MutexGuard};
 
 pub use error::{Error, Result};
-pub use library::{Library, PlaylistServers, SyncReport};
+pub use library::{FavoriteChange, Library, PlaylistServers, SyncReport};
 pub use lyrics::{Lyrics, LyricsLine};
 pub use model::*;
+pub use moves::Move;
 pub use provider::*;
 
 /// Locks a mutex. It only fails after a thread has panicked while holding it: what it guards may then be

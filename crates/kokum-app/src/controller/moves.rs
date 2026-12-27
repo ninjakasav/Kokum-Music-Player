@@ -5,6 +5,8 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::time::Duration;
 
+use kokum_core::Move;
+use kokum_core::moves::moves;
 use slint::platform::{PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition};
 
@@ -31,15 +33,21 @@ impl Controller {
         self.with_app(|app| app.set_drag_token(token));
     }
 
-    /// The track is in row `from`, and gets the row `to`.
-    pub(super) fn move_track(&self, list: TrackList, track: i64, from: usize, to: usize) {
+    /// The track in row `from` goes in front of the row `gap`, with the others that are selected if it is
+    /// one of them.
+    pub(super) fn move_track(&self, list: TrackList, track: i64, from: usize, gap: usize) {
+        let rows = self.rows_to_move(list, track, from);
+        let moves = moves(&rows, gap);
+        if moves.is_empty() {
+            return;
+        }
         match list {
             TrackList::Queue => {
-                // It is the user's own choice now, and Autoplay doesn't take it out again.
-                self.autoplay.borrow_mut().adopt(track);
-                self.player.move_upcoming(track, from, to);
+                // They are the user's own choice now, and Autoplay doesn't take them out again.
+                rows.iter().for_each(|(_, track)| self.autoplay.borrow_mut().adopt(*track));
+                self.player.move_upcoming(moves);
             }
-            TrackList::Page => self.move_in_playlist(track, from, to),
+            TrackList::Page => self.move_in_playlist(moves),
             // These have no order of their own.
             TrackList::Expanded => {}
         }
@@ -56,16 +64,17 @@ impl Controller {
         }
     }
 
-    fn move_in_playlist(&self, track: i64, from: usize, to: usize) {
+    fn move_in_playlist(&self, moves: Vec<Move>) {
         let Some(playlist) = self.open_playlist_id() else { return };
-        let Some(source) = self.browser.move_row(track, from, to) else { return };
+        let list = self.browser.shown();
+        let sources: BTreeSet<_> = moves.iter().filter_map(|&step| list.move_track(step)).collect();
         self.query(
-            move |library| library.db().move_in_playlist(playlist, track, from, to),
+            move |library| library.db().move_in_playlist(playlist, &moves),
             move |c, moved| {
                 if moved {
                     // Its artwork is made of the first covers.
                     c.refresh_playlists();
-                    c.moves.sources.borrow_mut().insert(source);
+                    c.moves.sources.borrow_mut().extend(sources);
                     c.moves.timer.start(slint::TimerMode::SingleShot, QUIET, || post(Self::sync_moves));
                 }
                 // Shows how it really is, if that is different.

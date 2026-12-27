@@ -185,8 +185,10 @@ impl Engine {
                 self.report_queue();
                 self.preload();
             }
-            Command::Move { id, from, to } => {
-                if self.queue.move_upcoming(id, from, to) {
+            Command::Move(moves) => {
+                // Each counts on those before it.
+                let moved = moves.into_iter().take_while(|m| self.queue.move_upcoming(m.track, m.from, m.to));
+                if moved.count() > 0 {
                     self.report_queue();
                     self.preload();
                 }

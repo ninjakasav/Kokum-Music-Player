@@ -1,11 +1,25 @@
 //! Playlists, and their sync with the sources.
 
+use std::collections::BTreeSet;
+
 use kokum_core::{Error, Library, LibraryTrack, Playlist, PlaylistSync, Result, TrackQuery, radio};
 use slint::ComponentHandle;
 
 use super::Controller;
+use super::texts::added_note;
 use crate::model::{ItemModel, Rows};
 use crate::{App, Dialog, Item, Page};
+
+/// Those of the tracks that the library still has.
+pub(super) fn existing(library: &Library, tracks: &[i64]) -> Vec<LibraryTrack> {
+    let db = library.db();
+    tracks.iter().filter_map(|&id| db.track(id).ok()).collect()
+}
+
+/// Where the tracks are from, each source once.
+fn sources(tracks: &[LibraryTrack]) -> Vec<i64> {
+    tracks.iter().map(|t| t.source_id).collect::<BTreeSet<_>>().into_iter().collect()
+}
 
 impl Controller {
     pub(super) fn refresh_playlists(&self) {
@@ -60,20 +74,24 @@ impl Controller {
         });
     }
 
-    /// Asks for the name of a new playlist, which begins with this track unless it is 0.
-    pub fn new_playlist(&self, track: i64) {
-        let queue = if track == 0 { self.queued().len() } else { 0 };
+    /// Asks for the name of a new playlist, which begins with these tracks.
+    pub fn new_playlist(&self, tracks: Vec<i64>) {
+        let queue = if tracks.is_empty() { self.queued().len() } else { 0 };
         self.query(
-            move |library| Ok(if track == 0 { None } else { library.db().track(track).ok() }),
+            move |library| Ok(existing(library, &tracks)),
             move |c, first| {
                 c.editor.edited.set(0);
-                c.editor.first_track.set(first.as_ref().map_or(0, |t| t.id));
+                *c.editor.first_tracks.borrow_mut() = first.iter().map(|t| t.id).collect();
                 c.open_dialog(Dialog::NewPlaylist, &Item::default(), "");
                 c.with_app(|app| {
                     app.set_dialog_queue(queue as i32);
-                    if let Some(first) = first {
-                        let note = format!("\u{201c}{}\u{201d} will be its first track.", first.title);
-                        app.set_dialog_note(note.into());
+                    match &*first {
+                        [] => {}
+                        [one] => {
+                            let note = format!("\u{201c}{}\u{201d} will be its first track.", one.title);
+                            app.set_dialog_note(note.into());
+                        }
+                        more => app.set_dialog_note(format!("It begins with {} tracks.", more.len()).into()),
                     }
                 });
             },
@@ -85,8 +103,8 @@ impl Controller {
         self.queue.borrow().iter().filter(|t| !t.is_radio()).map(|t| t.id).collect()
     }
 
-    pub(super) fn create_playlist(&self, name: String, tracks: Vec<i64>) {
-        let from_menu = self.editor.first_track.get() != 0;
+    /// With `stay`, the page that is open stays open.
+    pub(super) fn create_playlist(&self, name: String, tracks: Vec<i64>, stay: bool) {
         self.query(
             move |library| {
                 let mut db = library.db();
@@ -95,8 +113,7 @@ impl Controller {
             },
             move |c, (id, name, sources)| {
                 c.playlists_changed(sources);
-                if from_menu {
-                    // The user stays where the track is.
+                if stay {
                     c.message(&format!("Added to the new playlist \u{201c}{name}\u{201d}"));
                 } else {
                     c.open_playlist(id as i32);
@@ -105,31 +122,31 @@ impl Controller {
         );
     }
 
-    pub(super) fn add_to_playlist(&self, track: i64, playlist: i64) {
+    pub(super) fn add_to_playlist(&self, tracks: Vec<i64>, playlist: i64) {
         self.query(
             move |library| {
                 let mut db = library.db();
-                let added = db.add_to_playlist(playlist, &[track])? > 0;
+                let added = db.add_to_playlist(playlist, &tracks)?;
                 let name = db.playlists()?.into_iter().find(|p| p.id == playlist).map(|p| p.name);
-                Ok((added, db.track(track)?, name.unwrap_or_default()))
+                drop(db);
+                Ok((added, existing(library, &tracks), name.unwrap_or_default()))
             },
-            |c, (added, track, name)| {
-                let how = if added { "was added to" } else { "is already in" };
-                c.message(&format!("\u{201c}{}\u{201d} {how} \u{201c}{name}\u{201d}", track.title));
-                if added {
-                    c.playlists_changed(vec![track.source_id]);
+            |c, (added, tracks, name)| {
+                c.message(&added_note(&tracks, added, &name));
+                if added > 0 {
+                    c.playlists_changed(sources(&tracks));
                 }
             },
         );
     }
 
-    /// Takes it out of the playlist that is open.
-    pub(super) fn remove_from_playlist(&self, track: &LibraryTrack) {
-        let (track, source) = (track.id, track.source_id);
+    /// Takes them out of the playlist that is open.
+    pub(super) fn remove_from_playlist(&self, tracks: &[LibraryTrack]) {
+        let (ids, sources) = (tracks.iter().map(|t| t.id).collect::<Vec<_>>(), sources(tracks));
         let Some(playlist) = self.open_playlist_id() else { return };
         self.query(
-            move |library| library.db().remove_from_playlist(playlist, track),
-            move |c, ()| c.playlists_changed(vec![source]),
+            move |library| library.db().remove_from_playlist(playlist, &ids),
+            move |c, ()| c.playlists_changed(sources),
         );
     }
 

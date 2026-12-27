@@ -1,4 +1,4 @@
-import { App, Item, Page, Theme, TrackAction, ViewMode } from "state.slint";
+import { App, Item, Selection, Theme, ViewMode } from "state.slint";
 
 export component Label inherits Text {
     color: Theme.text;
@@ -310,6 +310,8 @@ component NameLink inherits HorizontalLayout {
         overflow: clip;
     }
     area := TouchArea {
+        // A click that selects is for the row.
+        enabled: !Selection.picking;
         min-width: name.preferred-width;
         mouse-cursor: pointer;
         accessible-role: button;
@@ -396,7 +398,7 @@ export component MediaRow inherits Rectangle {
     callback clicked <=> area.clicked;
 
     border-radius: 10px;
-    background: area.has-hover ? Theme.surface-3 : root.fill;
+    background: root.item.selected ? Theme.accent-soft : area.has-hover ? Theme.surface-3 : root.fill;
     accessible-role: button;
     accessible-label: root.item.title + ", " + root.item.subtitle;
     accessible-action-default => { area.clicked(); }
@@ -564,7 +566,7 @@ export component CompactRow inherits Rectangle {
     in property <bool> links;
     callback clicked <=> area.clicked;
     border-radius: 6px;
-    background: area.has-hover ? Theme.surface-3 : transparent;
+    background: root.item.selected ? Theme.accent-soft : area.has-hover ? Theme.surface-3 : transparent;
     accessible-role: button;
     accessible-label: root.item.title + ", " + root.item.subtitle;
     accessible-action-default => { area.clicked(); }
@@ -629,73 +631,6 @@ export component CompactRow inherits Rectangle {
     }
 }
 
-// Gives a track a menu for the right mouse button.
-export component TrackMenu inherits Rectangle {
-    in property <Item> item;
-    in property <bool> enabled: true;
-    // In a list that can be sorted by hand: the place in it, the first one that a track can move to,
-    // and how many there are.
-    in property <bool> movable;
-    in property <int> place;
-    in property <int> first-place;
-    in property <int> places;
-    callback move(to: int);
-    ContextMenuArea {
-        // Radio stations are no tracks.
-        enabled: root.enabled && root.item.id > 0;
-        Menu {
-            MenuItem {
-                title: root.item.favorite ? "Remove from favorites" : "Add to favorites";
-                activated => { App.track-action(TrackAction.favorite, root.item.id); }
-            }
-            MenuSeparator { }
-            MenuItem {
-                title: "Play next";
-                activated => { App.track-action(TrackAction.play-next, root.item.id); }
-            }
-            MenuItem {
-                title: "Play last";
-                activated => { App.track-action(TrackAction.play-last, root.item.id); }
-            }
-            MenuSeparator { }
-            Menu {
-                title: "Add to playlist";
-                MenuItem {
-                    title: "New playlist…";
-                    activated => { App.new-playlist(root.item.id); }
-                }
-                MenuSeparator { }
-                for playlist in App.playlists: MenuItem {
-                    title: playlist.title;
-                    activated => { App.add-to-playlist(root.item.id, playlist.id); }
-                }
-            }
-            if root.movable: MenuSeparator { }
-            if root.movable: MenuItem {
-                title: "Move to top";
-                enabled: root.place > root.first-place;
-                activated => { root.move(root.first-place); }
-            }
-            if root.movable: MenuItem {
-                title: "Move up";
-                enabled: root.place > root.first-place;
-                activated => { root.move(root.place - 1); }
-            }
-            if root.movable: MenuItem {
-                title: "Move down";
-                enabled: root.place < root.places - 1;
-                activated => { root.move(root.place + 1); }
-            }
-            if App.page == Page.playlist: MenuSeparator { }
-            if App.page == Page.playlist: MenuItem {
-                title: "Remove from this playlist";
-                activated => { App.track-action(TrackAction.remove-from-playlist, root.item.id); }
-            }
-        }
-        @children
-    }
-}
-
 // A cover as wide as the card, with two lines below it.
 export component MediaCard inherits Rectangle {
     in property <Item> item;
@@ -722,9 +657,9 @@ export component MediaCard inherits Rectangle {
             width: root.width;
             height: root.width;
             border-radius: 12px;
-            border-width: root.current ? 2px : 0px;
+            border-width: root.item.selected ? 3px : root.current ? 2px : 0px;
             border-color: Theme.accent;
-            background: area.has-hover ? #ffffff1a : transparent;
+            background: root.item.selected ? Theme.accent.with-alpha(0.35) : area.has-hover ? #ffffff1a : transparent;
         }
         HorizontalLayout {
             x: 0;

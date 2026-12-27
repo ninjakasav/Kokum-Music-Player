@@ -20,6 +20,8 @@ export struct Item {
     top: color,
     bottom: color,
     favorite: bool,
+    // Of several tracks that an action is for.
+    selected: bool,
     // Such as "3 plays"; empty before the first.
     plays: string,
 }
@@ -273,13 +275,14 @@ export global App {
     callback play(TrackList, row: int);
     callback play-in-section(section: int, row: int);
     // For the queue and an open playlist, which have an order of their own.
-    callback move-track(TrackList, track: int, from: int, to: int);
+    // The track goes in front of the row `gap`, which counts all rows as they are now.
+    callback move-track(TrackList, track: int, from: int, gap: int);
     // What a dragged row carries. It means nothing, but without it nothing can be dragged.
     in property <data-transfer> drag-token;
     callback track-action(TrackAction, track: int);
     callback add-to-playlist(track: int, playlist: int);
-    // With this track, or 0.
-    callback new-playlist(track: int);
+    callback new-playlist();
+    callback new-playlist-with(track: int);
     // Expands a Home section; an empty title brings the others back.
     callback expand(title: string);
     // Remembers the views and which sidebar lists are open.
@@ -349,6 +352,23 @@ export global Sources {
     callback sync-playlists(source: int);
     callback set-playlist-sync(source: int, mode: int);
     callback remove(source: int);
+}
+
+// The tracks that are selected in the list on the screen.
+export global Selection {
+    in property <int> count;
+    in property <bool> all-favorites;
+    // Ctrl or Shift is held, and a click selects.
+    in property <bool> picking;
+    // A click with one of these keys.
+    callback pick(TrackList, row: int);
+    // Selects one more, or one less.
+    callback toggle(TrackList, row: int);
+    callback all();
+    callback clear();
+    callback act(TrackAction);
+    callback add-to-playlist(playlist: int);
+    callback new-playlist();
 }
 
 export enum LyricsState { loading, none, failed, plain, timed }

@@ -619,9 +619,12 @@ impl LibraryProvider for SubsonicProvider {
         Ok(reply.starred2.song.into_iter().map(|s| s.id).collect())
     }
 
-    fn set_favorite(&self, remote_id: &str, favorite: bool) -> Result<()> {
+    fn set_favorites(&self, remote_ids: &[&str], favorite: bool) -> Result<()> {
         let method = if favorite { "star" } else { "unstar" };
-        self.call::<Value>(method, &[("id", remote_id)]).map(drop)
+        remote_ids.chunks(PER_CHANGE).try_for_each(|ids| {
+            let ids: Vec<_> = ids.iter().map(|id| ("id", *id)).collect();
+            self.call::<Value>(method, &ids).map(drop)
+        })
     }
 
     fn report_playback(&self, remote_id: &str, report: PlaybackReport) -> Result<()> {

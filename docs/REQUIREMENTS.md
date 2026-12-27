@@ -91,6 +91,7 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 | U24 | Tracks in a playlist and in the queue can be put in another order, by dragging or from the menu. Servers get a playlist's new order 2 seconds after the last move, and it survives tracks being added or removed there meanwhile. | done; tried with made-up pointer events and mock servers |
 | U25 | A source's address, user, password, folder and name can be changed. Nothing is saved unless it works, and unless some of the source's tracks and playlists are there: with other music, the next sync would remove what Kokum knows. The saved password never reaches the window. | done; tried with mock servers and local folders |
 | U26 | Lyrics of the current track in place of the page: from an `.lrc` file, tags, or the server, never from a website. With times, the current line is marked and stays in the middle, and a click on a line jumps to it. | done; tried with sample data, files and mock servers |
+| U27 | Several tracks can be selected with Ctrl, Shift, Ctrl + A or the menu, in every list of tracks and every view: play next or last, add to a playlist, favorite, remove and move. A plain click still plays. | done; tried with sample data and mock servers |
 
 ## 4. Quality
 

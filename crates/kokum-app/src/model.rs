@@ -1,11 +1,12 @@
 //! List models. Rows are built when Slint asks for them, so long lists cost little.
 
 use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::{Rc, Weak};
 
 use kokum_core::artists::{finder, plain};
-use kokum_core::{Group, LibraryTrack, Playlist, radio};
+use kokum_core::{Group, LibraryTrack, Move, Playlist, radio};
 use slint::{Color, Model, ModelNotify, ModelRc, ModelTracker, SharedString, VecModel};
 
 use crate::Item;
@@ -129,6 +130,7 @@ impl Rows {
 
 pub struct ItemModel {
     rows: RefCell<Rows>,
+    selected: RefCell<HashSet<i64>>,
     artwork: Rc<Artwork>,
     notify: ModelNotify,
 }
@@ -141,6 +143,7 @@ impl ItemModel {
     pub fn new(rows: Rows, artwork: &Rc<Artwork>) -> Rc<Self> {
         let model = Rc::new(Self {
             rows: RefCell::new(rows),
+            selected: RefCell::default(),
             artwork: artwork.clone(),
             notify: ModelNotify::default(),
         });
@@ -158,8 +161,33 @@ impl ItemModel {
         }
     }
 
+    /// The tracks' ids.
+    pub fn ids(&self) -> Vec<i64> {
+        match &*self.rows.borrow() {
+            Rows::Tracks(t) => t.iter().map(|t| t.id).collect(),
+            Rows::Groups(_) | Rows::Playlists(_) | Rows::Stations(_) => Vec::new(),
+        }
+    }
+
+    /// Marks these tracks, and no others.
+    pub fn select(&self, ids: &HashSet<i64>) {
+        let before = self.selected.replace(ids.clone());
+        let changed = |id: &i64| before.contains(id) != ids.contains(id);
+        let rows = self.ids().into_iter().enumerate().filter(|(_, id)| changed(id));
+        rows.for_each(|(row, _)| self.notify.row_changed(row));
+    }
+
+    /// Whether all that are selected are favorites.
+    pub fn all_favorites(&self) -> bool {
+        let selected = self.selected.borrow();
+        match &*self.rows.borrow() {
+            Rows::Tracks(t) => t.iter().filter(|t| selected.contains(&t.id)).all(|t| t.favorite),
+            Rows::Groups(_) | Rows::Playlists(_) | Rows::Stations(_) => false,
+        }
+    }
+
     /// Moves a row, if it has this track. Returns the track's source.
-    pub fn move_track(&self, id: i64, from: usize, to: usize) -> Option<i64> {
+    pub fn move_track(&self, Move { track: id, from, to }: Move) -> Option<i64> {
         let source = {
             let mut rows = self.rows.borrow_mut();
             let Rows::Tracks(tracks) = &mut *rows else { return None };
@@ -241,11 +269,12 @@ pub fn artwork_changed(key: &Key) {
 
 /// Puts these tracks' new state into every list, which keeps its scroll position.
 pub fn tracks_changed(changed: &[LibraryTrack]) {
+    let changed: HashMap<i64, &LibraryTrack> = changed.iter().map(|t| (t.id, t)).collect();
     for model in models() {
         let mut rows = Vec::new();
         if let Rows::Tracks(tracks) = &mut *model.rows.borrow_mut() {
             for (row, track) in tracks.iter_mut().enumerate() {
-                if let Some(new) = changed.iter().find(|t| t.id == track.id && *t != track) {
+                if let Some(&new) = changed.get(&track.id).filter(|new| **new != track) {
                     *track = new.clone();
                     rows.push(row);
                 }
@@ -280,7 +309,10 @@ impl Model for ItemModel {
                     ..Item::default()
                 });
             }
-            Rows::Tracks(tracks) => track_item(tracks.get(row)?),
+            Rows::Tracks(tracks) => {
+                let track = tracks.get(row)?;
+                Item { selected: self.selected.borrow().contains(&track.id), ..track_item(track) }
+            }
             Rows::Stations(stations) => {
                 let station = stations.get(row)?;
                 Item {
@@ -363,10 +395,13 @@ mod tests {
         // Moved, and replaced by as many others.
         let ids = |model: &ItemModel| model.tracks().iter().map(|t| t.id).collect::<Vec<_>>();
         let moving = ItemModel::new(Rows::Tracks([1, 2, 3, 4].map(track).into()), &artwork);
-        assert_eq!(moving.move_track(2, 1, 3), Some(0));
-        assert_eq!(moving.move_track(4, 2, 0), Some(0));
+        let step = |track, from, to| Move { track, from, to };
+        moving.select(&HashSet::from([4, 2, 9]));
+        assert_eq!(moving.move_track(step(2, 1, 3)), Some(0));
+        assert_eq!(moving.move_track(step(4, 2, 0)), Some(0));
         assert_eq!(ids(&moving), [4, 1, 3, 2]);
-        assert!(moving.move_track(4, 1, 0).is_none() && moving.move_track(2, 3, 4).is_none());
+        assert!(moving.move_track(step(4, 1, 0)).is_none() && moving.move_track(step(2, 3, 4)).is_none());
+        assert_eq!([0, 1, 3].map(|row| moving.row_data(row).unwrap().selected), [true, false, true]);
         assert!(!moving.replace_tracks(&[track(1)]) && moving.replace_tracks(&[5, 1, 3, 6].map(track)));
         assert_eq!(ids(&moving), [5, 1, 3, 6]);
         let group = |name: &str| Group {

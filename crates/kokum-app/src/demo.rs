@@ -203,7 +203,7 @@ pub fn fill(library: &Library) -> Result<()> {
         for _ in 0..plays {
             db.record_play(track.id, last)?;
         }
-        db.set_favorite(track.id, i % 3 == 1)?;
+        db.set_favorites(&[track.id], i % 3 == 1)?;
     }
     for name in ["Coast FM", "Night Signal", "Radio Fjord"] {
         let host = name.to_lowercase().replace(' ', "-");
@@ -302,7 +302,7 @@ pub fn present(page: Option<&str>) {
             }
             "new-playlist" => {
                 // Once the queue is there.
-                let new = || post(|c| c.new_playlist(0));
+                let new = || post(|c| c.new_playlist(Vec::new()));
                 slint::Timer::single_shot(std::time::Duration::from_millis(500), new);
             }
             // A track on its way up, once the playlist is there.
@@ -310,6 +310,12 @@ pub fn present(page: Option<&str>) {
                 c.open_playlist(1);
                 let drag = || post(|c| c.show_dragging());
                 slint::Timer::single_shot(std::time::Duration::from_millis(500), drag);
+            }
+            // Some tracks of a playlist, once it is there.
+            "selection" => {
+                c.open_playlist(1);
+                let select = || post(|c| c.select_rows(&[1, 2, 4]));
+                slint::Timer::single_shot(std::time::Duration::from_millis(500), select);
             }
             // Once the sidebar has its lists.
             "edit-station" | "rename-playlist" | "remove-playlist" => {

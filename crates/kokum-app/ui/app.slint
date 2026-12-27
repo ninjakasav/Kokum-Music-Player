@@ -1,15 +1,16 @@
-import { App, Dialog, Entry, EntryAction, History, Item, Lyrics, Page, SortOption, Sources, Theme, ViewMode } from "state.slint";
+import { App, Dialog, Entry, EntryAction, History, Item, Lyrics, Page, Selection, SortOption, Sources, Theme, ViewMode } from "state.slint";
 import {
     Art, ChevronButton, IconButton, Label, MediaRow, MessageBar, NavItem, PillButton, TextField, ViewSwitch
 } from "widgets.slint";
 import { NowPlaying, TitleBar, Visualizer } from "player.slint";
 import { ArtistPage, EmptyLibrary, ExpandedSection, HomePage, ListPage } from "pages.slint";
 import { LyricsPage } from "lyrics.slint";
+import { SelectionBar } from "selection.slint";
 import { SettingsPage } from "settings.slint";
 import { DialogLayer } from "dialog.slint";
 import { Tray } from "tray.slint";
 
-export { App, History, Lyrics, Sources, Theme, Tray }
+export { App, History, Lyrics, Selection, Sources, Theme, Tray }
 
 component Line inherits Rectangle {
     height: 1px;
@@ -150,7 +151,7 @@ component LeftSidebar inherits Rectangle {
                     }
                     add => {
                         App.playlists-open = true;
-                        App.new-playlist(0);
+                        App.new-playlist();
                     }
                 }
                 if App.playlists-open: VerticalLayout {
@@ -385,6 +386,7 @@ component Center inherits Rectangle {
         if App.page == Page.settings: SettingsPage { vertical-stretch: 1; }
         if App.page == Page.artist: ArtistPage { vertical-stretch: 1; }
         if App.page != Page.home && App.page != Page.settings && App.page != Page.artist: ListPage { vertical-stretch: 1; }
+        if Selection.count > 0: SelectionBar { narrow: root.narrow; }
     }
 }
 
@@ -447,6 +449,14 @@ export component MainWindow inherits Window {
                 Lyrics.shown = false;
                 return accept;
             }
+            if event.text == Key.Escape && Selection.count > 0 {
+                Selection.clear();
+                return accept;
+            }
+            if event.text == "a" && event.modifiers.control && !Lyrics.shown && !App.compact {
+                Selection.all();
+                return accept;
+            }
             if event.text == Key.RightArrow {
                 if event.modifiers.control { App.next(); } else { App.seek-by(10000); }
                 return accept;
@@ -457,6 +467,21 @@ export component MainWindow inherits Window {
             }
             return reject;
         }
+    }
+
+    // The selection belongs to the list that is shown.
+    property <Page> page: App.page;
+    property <int> playlist: App.playlist;
+    property <string> list-title: App.list-title;
+    property <string> expanded: App.expanded;
+    changed page => { Selection.clear(); }
+    changed playlist => { Selection.clear(); }
+    changed list-title => { Selection.clear(); }
+    changed expanded => { Selection.clear(); }
+    property <int> selected: Selection.count;
+    // Escape and Ctrl+A are for the list now, not for the search field.
+    changed selected => {
+        if root.selected > 0 { keys.focus(); }
     }
 
     // 1 is the full player, 0 the mini player.

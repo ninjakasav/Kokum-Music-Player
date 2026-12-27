@@ -27,6 +27,12 @@ fn titles(library: &Library, query: TrackQuery) -> Vec<String> {
     library.db().tracks(&query, None).unwrap().into_iter().map(|t| t.title).collect()
 }
 
+fn set_favorite(library: &Library, track: &LibraryTrack, favorite: bool) -> Result<()> {
+    let change = library.set_favorites(std::slice::from_ref(track), favorite);
+    assert_eq!(change.changed.is_empty(), change.error.is_some());
+    change.error.map_or(Ok(()), Err)
+}
+
 fn sync(library: &Library, id: i64) -> Result<SyncReport> {
     library.sync(id, &mut |_| {})
 }
@@ -83,7 +89,7 @@ fn local_folder_scans_incrementally_and_removes_deleted_files() {
     assert!(library.stream(&track).unwrap().location.ends_with("a/one.wav"));
 
     // The favorite is local, and a rescan that re-reads the file keeps it.
-    library.set_favorite(&track, true).unwrap();
+    set_favorite(&library, &track, true).unwrap();
     write_wav(&dir.path().join("a/one.wav"), "One again", "Ann");
     std::fs::remove_file(dir.path().join("a/two.wav")).unwrap();
     assert_eq!(sync(&library, id).unwrap(), SyncReport { found: 1, removed: 1, complete: true });
@@ -127,7 +133,7 @@ fn an_emptied_local_folder_keeps_its_tracks() {
     write_wav(&file, "One", "Ann");
     sync(&library, id).unwrap();
     let track = library.db().tracks(&TrackQuery::All, None).unwrap().remove(0);
-    library.set_favorite(&track, true).unwrap();
+    set_favorite(&library, &track, true).unwrap();
     library.report_playback(&track, PlaybackReport::Played).unwrap();
 
     std::fs::remove_file(&file).unwrap();
@@ -300,9 +306,9 @@ fn navidrome_and_subsonic() {
         assert!(library.refresh_favorites(id).unwrap().is_empty());
 
         // This server ignores changes, which must not go unnoticed.
-        assert!(matches!(library.set_favorite(&tide, true), Err(Error::Remote(_))));
+        assert!(matches!(set_favorite(&library, &tide, true), Err(Error::Remote(_))));
         assert_eq!(titles(&library, TrackQuery::Favorites), ["Rain"]);
-        library.set_favorite(&tide, false).unwrap();
+        set_favorite(&library, &tide, false).unwrap();
         library.report_playback(&tide, PlaybackReport::Played).unwrap();
         // The mock server still says 7: the new play isn't lost.
         sync(&library, id).unwrap();
@@ -376,13 +382,13 @@ fn jellyfin_signs_in_again_when_its_token_expires() {
     assert_eq!(library.db().playlists().unwrap()[0].track_count, 1);
     assert_eq!(track.play_count, 3);
     assert_eq!(titles(&library, TrackQuery::RecentlyPlayed), ["Orbit"]);
-    library.db().set_favorite(track.id, false).unwrap();
+    library.db().set_favorites(&[track.id], false).unwrap();
     assert_eq!(library.refresh_favorites(id).unwrap(), [track.id]);
     let stream = library.stream(&track).unwrap();
     assert_eq!(stream.location, format!("{url}/Audio/j1/stream?static=true"));
     assert_eq!(stream.headers[0].1, "MediaBrowser Token=\"t2\"");
     assert_eq!(lyrics(&library, "Orbit").unwrap(), "1000 One|2500 Two");
-    library.set_favorite(&track, false).unwrap();
+    set_favorite(&library, &track, false).unwrap();
     assert_eq!(lyrics(&library, "Orbit"), None);
     library.report_playback(&track, PlaybackReport::Started).unwrap();
     library.report_playback(&track, PlaybackReport::Played).unwrap();
@@ -600,8 +606,8 @@ fn a_favorite_set_during_a_sync_survives_it() {
     // The server's answer, from before these changes, has Tide as the only favorite.
     library
         .sync(id, &mut |_| {
-            library.set_favorite(&find("Rain"), true).unwrap();
-            library.set_favorite(&find("Tide"), false).unwrap();
+            set_favorite(&library, &find("Rain"), true).unwrap();
+            set_favorite(&library, &find("Tide"), false).unwrap();
         })
         .unwrap();
     assert_eq!(titles(&library, TrackQuery::Favorites), ["Rain"]);
@@ -803,10 +809,12 @@ fn playlist_names(library: &Library) -> Vec<String> {
 /// A server's playlists: id, name, owner and tracks.
 type Lists = Arc<Mutex<Vec<(String, String, &'static str, Vec<String>)>>>;
 
-/// A Subsonic server with the tracks a to f. The playlist "stubborn" never changes.
+/// A Subsonic server with the tracks a to f. The playlist "stubborn" never changes, e can't become a
+/// favorite, and f doesn't although the server says so.
 fn playlist_server(prefix: &'static str) -> (String, Lists, Arc<Mutex<Vec<String>>>) {
     let lists = Lists::default();
     let on_server = lists.clone();
+    let starred = Mutex::new(Vec::<String>::new());
     let (url, log) = serve(move |r| {
         let ok = |body: String| {
             let reply = format!(r#"{{"subsonic-response":{{"status":"ok"{body}}}}}"#);
@@ -829,6 +837,20 @@ fn playlist_server(prefix: &'static str) -> (String, Lists, Arc<Mutex<Vec<String
         } else if path.contains("getSong") && !one("id").unwrap().starts_with(prefix) {
             let missing = r#"{"subsonic-response":{"status":"failed","error":{"code":70,"message":"None"}}}"#;
             return (200, "application/json", missing.into());
+        } else if path.contains("getStarred2") {
+            return ok(format!(r#","starred2":{{"song":[{}]}}"#, songs(&starred.lock().unwrap())));
+        } else if path.contains("star.") {
+            for id in get("id") {
+                let mut starred = starred.lock().unwrap();
+                starred.retain(|s| *s != id);
+                if id.ends_with('e') {
+                    let failed =
+                        r#"{"subsonic-response":{"status":"failed","error":{"code":0,"message":"No"}}}"#;
+                    return (200, "application/json", failed.into());
+                } else if path.contains("/star.") && !id.ends_with('f') {
+                    starred.push(id);
+                }
+            }
         } else if path.contains("search3") {
             let ids: Vec<_> = "abcdef".chars().map(|c| format!("{prefix}{c}")).collect();
             let page = if one("songOffset").as_deref() == Some("0") { songs(&ids) } else { String::new() };
@@ -944,7 +966,7 @@ fn a_playlist_has_tracks_of_every_source_and_servers_get_their_own() {
     lists1.lock().unwrap()[0].3 = ["1b", "1c"].map(String::from).to_vec();
     let (added, removed) = (t("1d"), t("2a"));
     library.db().add_to_playlist(mix, &[added]).unwrap();
-    library.db().remove_from_playlist(mix, removed).unwrap();
+    library.db().remove_from_playlist(mix, &[removed]).unwrap();
     library.db().rename_playlist(mix, "Road").unwrap();
     for id in [one, two] {
         library.sync_playlists(id).unwrap();
@@ -1056,7 +1078,7 @@ fn a_new_order_reaches_each_server() {
     let mix = library.db().create_playlist("Mix", &tracks).unwrap();
     let move_row = |title: &str, from, to| {
         let track = track_id(&library, title);
-        library.db().move_in_playlist(mix, track, from, to).unwrap()
+        library.db().move_in_playlist(mix, &[Move { track, from, to }]).unwrap()
     };
     let sync_both = || [one, two].map(|id| library.sync_playlists(id).unwrap());
     sync_both();
@@ -1087,9 +1109,60 @@ fn a_new_order_reaches_each_server() {
 
     // Removing leaves a gap in the places, and rows still are what is shown.
     let removed = track_id(&library, "1c");
-    library.db().remove_from_playlist(mix, removed).unwrap();
+    library.db().remove_from_playlist(mix, &[removed]).unwrap();
     assert!(move_row("2b", 3, 1));
     assert_eq!(in_kokum(&library)[0].1, "1b 2b 1a 2a 1d");
+
+    // Several at once: all of them, or none.
+    let rows = [("2b", 1), ("1d", 4)].map(|(title, row)| (row, track_id(&library, title)));
+    let up = moves::moves(&rows, 0);
+    assert!(library.db().move_in_playlist(mix, &up).unwrap());
+    assert_eq!(in_kokum(&library)[0].1, "2b 1d 1b 1a 2a");
+    let first_fits = [Move { track: rows[0].1, from: 0, to: 4 }, Move { track: rows[1].1, from: 3, to: 0 }];
+    assert!(!library.db().move_in_playlist(mix, &first_fits).unwrap());
+    assert_eq!(in_kokum(&library)[0].1, "2b 1d 1b 1a 2a");
+    library.db().remove_from_playlist(mix, &rows.map(|(_, track)| track)).unwrap();
+    assert_eq!(in_kokum(&library)[0].1, "1b 1a 2a");
+}
+
+#[test]
+fn several_favorites_at_once() {
+    let (url1, _, log1) = playlist_server("1");
+    let (url2, _, log2) = playlist_server("2");
+    let (library, _) = library();
+    add_server(&library, &url1);
+    add_server(&library, &url2);
+    let tracks = |titles: &[&str]| {
+        let ids = titles.iter().map(|title| track_id(&library, title)).collect::<Vec<_>>();
+        ids.into_iter().map(|id| library.db().track(id).unwrap()).collect::<Vec<_>>()
+    };
+    let favorites = || {
+        let mut titles = titles(&library, TrackQuery::Favorites);
+        titles.sort();
+        titles.join(" ")
+    };
+    for log in [&log1, &log2] {
+        log.lock().unwrap().clear();
+    }
+    let change = library.set_favorites(&tracks(&["1a", "2a", "1b", "2b"]), true);
+    assert!(change.error.is_none() && change.changed.len() == 4);
+    assert_eq!(favorites(), "1a 1b 2a 2b");
+    // Each server was told once, and looked at once.
+    for log in [log1, log2] {
+        assert_eq!(log.lock().unwrap().len(), 2);
+    }
+
+    // One of them doesn't change, although the server says so.
+    let change = library.set_favorites(&tracks(&["1c", "1f", "2c"]), true);
+    assert!(matches!(change.error, Some(Error::Remote(_))) && change.changed.len() == 2);
+    assert_eq!(favorites(), "1a 1b 1c 2a 2b 2c");
+
+    // The server stops at the second one. The first was changed already, and that is shown.
+    let change = library.set_favorites(&tracks(&["1b", "1e", "1a"]), false);
+    // It isn't a favorite, which was all that was wanted.
+    assert_eq!(change.changed.len(), 2);
+    assert!(change.error.is_some());
+    assert_eq!(favorites(), "1a 1c 2a 2b 2c");
 }
 
 #[test]
@@ -1259,7 +1332,7 @@ fn a_moved_folder_keeps_favorites_and_playlists() {
     let id = library.add_source("local-folder", "", &folder(&old)).unwrap();
     sync(&library, id).unwrap();
     let track = library.db().tracks(&TrackQuery::All, None).unwrap().remove(0);
-    library.set_favorite(&track, true).unwrap();
+    set_favorite(&library, &track, true).unwrap();
     library.db().create_playlist("Mix", &[track.id]).unwrap();
 
     std::fs::rename(&old, &new).unwrap();
@@ -1348,7 +1421,7 @@ fn long_playlists_change_in_parts() {
     let playlist = library.db().playlists().unwrap()[0].id;
     for i in (0..230).filter(|i| i % 2 == 0) {
         let track = track_id(&library, &format!("t{i}"));
-        library.db().remove_from_playlist(playlist, track).unwrap();
+        library.db().remove_from_playlist(playlist, &[track]).unwrap();
     }
     let a = track_id(&library, "a");
     library.db().add_to_playlist(playlist, &[a]).unwrap();

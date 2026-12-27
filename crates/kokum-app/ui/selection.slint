@@ -1,0 +1,88 @@
+import { App, Page, Selection, Theme, TrackAction } from "state.slint";
+import { IconButton, Label, PillButton } from "widgets.slint";
+
+// What can be done with the selected tracks. Below the list, so that its rows stay where they are.
+export component SelectionBar inherits Rectangle {
+    // The window has little room.
+    in property <bool> narrow;
+    height: 44px;
+    border-radius: 12px;
+    background: Theme.surface-3;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 8px;
+        spacing: 6px;
+        Label {
+            text: root.narrow ? Selection.count : Selection.count + " selected";
+            accessible-label: Selection.count + " selected";
+            overflow: clip;
+            font-weight: 500;
+            horizontal-stretch: 1;
+        }
+        VerticalLayout {
+            alignment: center;
+            PillButton {
+                height: 28px;
+                text: "Play next";
+                clicked => { Selection.act(TrackAction.play-next); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            PillButton {
+                height: 28px;
+                text: "Play last";
+                clicked => { Selection.act(TrackAction.play-last); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            menu := ContextMenuArea {
+                Menu {
+                    MenuItem {
+                        title: "New playlist…";
+                        activated => { Selection.new-playlist(); }
+                    }
+                    MenuSeparator { }
+                    for playlist in App.playlists: MenuItem {
+                        title: playlist.title;
+                        activated => { Selection.add-to-playlist(playlist.id); }
+                    }
+                }
+                HorizontalLayout {
+                    PillButton {
+                        height: 28px;
+                        text: root.narrow ? "Add to…" : "Add to playlist";
+                        clicked => { menu.show({ x: 0, y: self.height + 4px }); }
+                    }
+                }
+            }
+        }
+        if App.page == Page.playlist: VerticalLayout {
+            alignment: center;
+            PillButton {
+                height: 28px;
+                text: "Remove";
+                clicked => { Selection.act(TrackAction.remove-from-playlist); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: @image-url("icons/heart.svg");
+                tint: Selection.all-favorites ? Theme.accent : Theme.text;
+                label: Selection.all-favorites ? "Remove from favorites" : "Add to favorites";
+                clicked => { Selection.act(TrackAction.favorite); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: @image-url("icons/close.svg");
+                icon-size: 10px;
+                label: "End the selection";
+                clicked => { Selection.clear(); }
+            }
+        }
+    }
+}

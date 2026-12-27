@@ -12,7 +12,7 @@ use crate::autoplay;
 use crate::latest::Latest;
 use crate::model::{ItemModel, Rows};
 use crate::order::Order;
-use crate::{App, Page, tray};
+use crate::{App, Page, TrackList, tray};
 
 /// The list of the page that is open.
 pub(super) struct Browser {
@@ -49,9 +49,8 @@ impl Browser {
         self.whole.borrow().tracks()
     }
 
-    /// Moves a row of the list, if it has this track. Returns the track's source.
-    pub(super) fn move_row(&self, track: i64, from: usize, to: usize) -> Option<i64> {
-        self.list.borrow().move_track(track, from, to)
+    pub(super) fn shown(&self) -> Rc<ItemModel> {
+        self.list.borrow().clone()
     }
 
     /// Whether the list is meant to be heard as it is.
@@ -264,6 +263,7 @@ impl Controller {
         };
         app.set_list(list.clone().into());
         *self.browser.list.borrow_mut() = list;
+        self.keep_selection(TrackList::Page);
     }
 
     pub fn search(&self, text: &str) {

@@ -27,6 +27,7 @@ mod moves;
 mod playback;
 mod playlists;
 mod resume;
+mod selection;
 mod settings;
 mod sources;
 mod stations;
@@ -54,6 +55,7 @@ use self::browse::Browser;
 use self::dialogs::Editor;
 use self::lyrics::LyricsView;
 use self::moves::Moves;
+use self::selection::Selecting;
 use self::updates::Updates;
 use self::visualizer::Visualizer;
 use self::window::WindowState;
@@ -137,6 +139,7 @@ pub struct Controller {
     messages: Latest,
     moves: Moves,
     lyrics: LyricsView,
+    selecting: Selecting,
     window: WindowState,
     favorites_timer: slint::Timer,
     visualizer: Visualizer,
@@ -188,6 +191,7 @@ pub fn start(
         updates: Updates::default(),
         moves: Moves::default(),
         lyrics: LyricsView::default(),
+        selecting: Selecting::default(),
         expanded: RefCell::new(ItemModel::new(Rows::Tracks(Vec::new()), &artwork)),
         recent_albums: RefCell::new(ItemModel::new(Rows::Groups(Vec::new()), &artwork)),
         stations: RefCell::default(),
@@ -290,12 +294,15 @@ impl Controller {
         on!(on_search, |c, text| c.search(&text));
         on!(on_play, |c, list, row| c.play(list, row as usize));
         on!(on_play_in_section, |c, section, row| c.play_in_section(section as usize, row as usize));
-        on!(on_move_track, |c, list, track, from, to| {
-            c.move_track(list, track.into(), from as usize, to as usize);
+        on!(on_move_track, |c, list, track, from, gap| {
+            c.move_track(list, track.into(), from as usize, gap as usize);
         });
-        on!(on_track_action, |c, action, track| c.track_action(action, track.into()));
-        on!(on_add_to_playlist, |c, track, playlist| c.add_to_playlist(track.into(), playlist.into()));
-        on!(on_new_playlist, |c, track| c.new_playlist(track.into()));
+        on!(on_track_action, |c, action, track| c.track_action(action, vec![track.into()]));
+        on!(on_add_to_playlist, |c, track, playlist| {
+            c.add_to_playlist(vec![track.into()], playlist.into());
+        });
+        on!(on_new_playlist, |c| c.new_playlist(Vec::new()));
+        on!(on_new_playlist_with, |c, track| c.new_playlist(vec![track.into()]));
         on!(on_expand, |c, title| c.expand(&title));
         on!(on_save_layout, |c| c.save_layout());
         on!(on_open_recent_album, |c, row| c.open_recent_album(row as usize));
@@ -331,6 +338,7 @@ impl Controller {
         connect!(self, history.on_delete, |c| c.ask_to_delete_history());
         self.connect_sources(ui);
         self.connect_lyrics(ui);
+        self.connect_selection(ui);
         let weak = Rc::downgrade(self);
         // From the taskbar or the keyboard, or because the session ends.
         ui.window().on_close_requested(move || {

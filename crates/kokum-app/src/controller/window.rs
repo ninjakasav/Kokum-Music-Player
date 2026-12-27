@@ -87,6 +87,9 @@ impl Controller {
         if let WinitEvent::Focused(focused) = event {
             self.focus_changed(*focused);
         }
+        if let WinitEvent::ModifiersChanged(keys) = event {
+            self.keys_held(keys.state());
+        }
         if matches!(event, WinitEvent::RedrawRequested) {
             if self.window.raise_new.take() {
                 slint::Timer::single_shot(NEW_WINDOW, || post(|c| c.raise()));

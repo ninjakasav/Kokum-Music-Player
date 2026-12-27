@@ -107,7 +107,8 @@ pub trait LibraryProvider: Send + Sync {
         Err(Error::Unsupported("favorites"))
     }
 
-    fn set_favorite(&self, _remote_id: &str, _favorite: bool) -> Result<()> {
+    /// Ends with the first failure, so some may be changed even then.
+    fn set_favorites(&self, _remote_ids: &[&str], _favorite: bool) -> Result<()> {
         Err(Error::Unsupported("favorites"))
     }
 

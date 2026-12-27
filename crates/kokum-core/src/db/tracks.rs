@@ -188,8 +188,11 @@ impl Db {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    pub fn set_favorite(&self, id: i64, favorite: bool) -> Result<()> {
-        self.conn.execute("UPDATE tracks SET favorite = ? WHERE id = ?", params![favorite, id])?;
+    pub fn set_favorites(&self, ids: &[i64], favorite: bool) -> Result<()> {
+        self.conn.execute(
+            "UPDATE tracks SET favorite = ? WHERE id IN (SELECT value FROM json_each(?))",
+            params![favorite, serde_json::to_string(ids)?],
+        )?;
         Ok(())
     }
 

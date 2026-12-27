@@ -146,6 +146,20 @@ impl JellyfinProvider {
         let page: Page = serde_json::from_slice(&http::bytes(response)?)?;
         Ok(page.items)
     }
+
+    fn set_favorite(&self, remote_id: &str, favorite: bool) -> Result<()> {
+        let url = format!("{}/UserFavoriteItems/{}", self.base, http::encode(remote_id));
+        self.with_session(|session, auth| {
+            if favorite {
+                let request = self.agent.post(&url).query("userId", &session.user);
+                request.header("Authorization", auth).send_empty()
+            } else {
+                let request = self.agent.delete(&url).query("userId", &session.user);
+                request.header("Authorization", auth).call()
+            }
+        })
+        .map(drop)
+    }
 }
 
 /// Without commas, because mpv splits header lists on them.
@@ -356,18 +370,8 @@ impl LibraryProvider for JellyfinProvider {
         Ok(self.items("/Items", &filter)?.into_iter().map(|i| i.id).collect())
     }
 
-    fn set_favorite(&self, remote_id: &str, favorite: bool) -> Result<()> {
-        let url = format!("{}/UserFavoriteItems/{}", self.base, http::encode(remote_id));
-        self.with_session(|session, auth| {
-            if favorite {
-                let request = self.agent.post(&url).query("userId", &session.user);
-                request.header("Authorization", auth).send_empty()
-            } else {
-                let request = self.agent.delete(&url).query("userId", &session.user);
-                request.header("Authorization", auth).call()
-            }
-        })
-        .map(drop)
+    fn set_favorites(&self, remote_ids: &[&str], favorite: bool) -> Result<()> {
+        remote_ids.iter().try_for_each(|id| self.set_favorite(id, favorite))
     }
 
     fn report_playback(&self, remote_id: &str, report: PlaybackReport) -> Result<()> {

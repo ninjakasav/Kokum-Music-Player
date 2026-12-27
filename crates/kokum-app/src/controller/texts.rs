@@ -3,7 +3,42 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use kokum_core::db::Source;
-use kokum_core::{Error, PlaylistServers, PlaylistSync};
+use kokum_core::{Error, LibraryTrack, PlaylistServers, PlaylistSync};
+
+use crate::model::count;
+
+/// The title of a track, or how many there are; and whether it is one.
+fn subject(tracks: &[LibraryTrack]) -> (String, bool) {
+    match tracks {
+        [one] => (format!("\u{201c}{}\u{201d}", one.title), true),
+        more => (count(more.len()), false),
+    }
+}
+
+pub(super) fn queued_note(tracks: &[LibraryTrack], next: bool) -> String {
+    let (what, one) = subject(tracks);
+    let place = match (next, one) {
+        (true, true) => "plays next",
+        (true, false) => "play next",
+        (false, true) => "is at the end of the queue",
+        (false, false) => "are at the end of the queue",
+    };
+    format!("{what} {place}")
+}
+
+/// After adding tracks to a playlist, which had some of them already.
+pub(super) fn added_note(tracks: &[LibraryTrack], added: usize, playlist: &str) -> String {
+    let (what, one) = subject(tracks);
+    let all = tracks.len();
+    let playlist = format!("\u{201c}{playlist}\u{201d}");
+    match added {
+        0 if one => format!("{what} is already in {playlist}"),
+        0 => format!("{what} are already in {playlist}"),
+        _ if one => format!("{what} was added to {playlist}"),
+        _ if added >= all => format!("{what} were added to {playlist}"),
+        _ => format!("{added} of {what} were added to {playlist}, the others are in it already"),
+    }
+}
 
 /// What removing a playlist does, and where.
 pub(super) fn removal_note(name: &str, servers: &PlaylistServers) -> String {
@@ -77,6 +112,22 @@ pub(super) fn sentence(error: &Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notes_about_tracks() {
+        let track = LibraryTrack { title: "Tide".into(), ..Default::default() };
+        let (one, three) = (vec![track.clone()], vec![track; 3]);
+        assert_eq!(queued_note(&one, true), "\u{201c}Tide\u{201d} plays next");
+        assert_eq!(queued_note(&three, false), "3 tracks are at the end of the queue");
+        let mix = |tracks: &[LibraryTrack], added| {
+            added_note(tracks, added, "Mix").replace(['\u{201c}', '\u{201d}'], "'")
+        };
+        assert_eq!(mix(&one, 1), "'Tide' was added to 'Mix'");
+        assert_eq!(mix(&one, 0), "'Tide' is already in 'Mix'");
+        assert_eq!(mix(&three, 3), "3 tracks were added to 'Mix'");
+        assert_eq!(mix(&three, 2), "2 of 3 tracks were added to 'Mix', the others are in it already");
+        assert_eq!(mix(&three, 0), "3 tracks are already in 'Mix'");
+    }
 
     #[test]
     fn playlist_texts() {

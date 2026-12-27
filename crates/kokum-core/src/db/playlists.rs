@@ -6,7 +6,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use super::Db;
 use super::merge::{Entry, interleave, merge, move_entry};
-use crate::{Error, LibraryTrack, Playlist, PlaylistSync, RemotePlaylist, Result, TrackQuery};
+use crate::{Error, LibraryTrack, Move, Playlist, PlaylistSync, RemotePlaylist, Result, TrackQuery};
 
 /// What a server has to do to have the same as Kokum.
 #[derive(Debug, Clone, PartialEq)]
@@ -120,30 +120,27 @@ impl Db {
         Ok(all.len() - before)
     }
 
-    /// Takes a track out, however often it is in it.
-    pub fn remove_from_playlist(&mut self, id: i64, track: i64) -> Result<()> {
+    /// Takes tracks out, however often they are in it.
+    pub fn remove_from_playlist(&mut self, id: i64, tracks: &[i64]) -> Result<()> {
         self.conn.execute(
-            "DELETE FROM playlist_entries WHERE playlist_id = ?1 AND (source_id, remote_id) =
-                 (SELECT source_id, remote_id FROM tracks WHERE id = ?2)",
-            [id, track],
+            "DELETE FROM playlist_entries WHERE playlist_id = ?1 AND (source_id, remote_id) IN
+                 (SELECT source_id, remote_id FROM tracks WHERE id IN (SELECT value FROM json_each(?2)))",
+            params![id, serde_json::to_string(tracks)?],
         )?;
         Ok(())
     }
 
-    /// Moves the track in row `from` of the list that is shown to row `to`. Returns false if another
-    /// track is there by now.
-    pub fn move_in_playlist(&mut self, id: i64, track: i64, from: usize, to: usize) -> Result<bool> {
+    /// Moves tracks to other rows of the list that is shown. Returns false, and leaves everything as it
+    /// is, if another track is in one of their rows by now.
+    pub fn move_in_playlist(&mut self, id: i64, moves: &[Move]) -> Result<bool> {
         let tx = self.conn.transaction()?;
-        let shown: Vec<(usize, i64)> = tx
+        let mut shown: Vec<(usize, i64)> = tx
             .prepare_cached(
                 "SELECT p.position, t.id FROM playlist_entries p JOIN tracks t USING (source_id, remote_id)
                  WHERE p.playlist_id = ? ORDER BY p.position",
             )?
             .query_map([id], |r| Ok((r.get::<_, i64>(0)? as usize, r.get(1)?)))?
             .collect::<Result<_, _>>()?;
-        if shown.get(from).is_none_or(|row| row.1 != track) {
-            return Ok(false);
-        }
         // Removed tracks leave gaps in the positions.
         let positions: Vec<usize> = tx
             .prepare_cached("SELECT position FROM playlist_entries WHERE playlist_id = ? ORDER BY position")?
@@ -151,8 +148,12 @@ impl Db {
             .collect::<Result<_, _>>()?;
         let rows: Vec<_> = shown.iter().filter_map(|row| positions.binary_search(&row.0).ok()).collect();
         let mut all = entries(&tx, id)?;
-        if !move_entry(&mut all, &rows, from, to) {
-            return Ok(false);
+        for &Move { track, from, to } in moves {
+            if shown.get(from).is_none_or(|row| row.1 != track) || !move_entry(&mut all, &rows, from, to) {
+                return Ok(false);
+            }
+            let row = shown.remove(from);
+            shown.insert(to, row);
         }
         set_entries(&tx, id, &all)?;
         tx.commit()?;

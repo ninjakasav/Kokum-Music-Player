@@ -5,7 +5,7 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 
 use super::{Controller, HIDDEN_SECTIONS, Hidden, HomeSection, SECTIONS};
 use crate::model::{ItemModel, Rows};
-use crate::{App, Section, SectionChoice};
+use crate::{App, Section, SectionChoice, TrackList};
 
 /// Tracks a Home section queues when one of them is played; four are shown.
 const SECTION: u32 = 50;
@@ -115,6 +115,7 @@ impl Controller {
             *self.expanded.borrow_mut() = ItemModel::new(Rows::Tracks(tracks), &self.artwork);
         }
         app.set_expanded_items(self.expanded.borrow().clone().into());
+        self.keep_selection(TrackList::Expanded);
     }
 
     pub(super) fn refresh_recent_albums(&self) {

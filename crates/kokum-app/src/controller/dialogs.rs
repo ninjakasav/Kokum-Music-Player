@@ -17,8 +17,8 @@ use crate::{App, Dialog, Entry, EntryAction, Item};
 pub(super) struct Editor {
     /// The playlist or station, or 0 for a new one.
     pub(super) edited: Cell<i64>,
-    /// The track that a new playlist begins with, or 0.
-    pub(super) first_track: Cell<i64>,
+    /// The tracks that a new playlist begins with.
+    pub(super) first_tracks: RefCell<Vec<i64>>,
     pub(super) new_art: RefCell<NewArt>,
     /// The desktop's file dialog is open.
     choosing: Cell<bool>,
@@ -199,12 +199,10 @@ impl Controller {
             Dialog::NewPlaylist | Dialog::RenamePlaylist if name.is_empty() => {}
             Dialog::NewPlaylist => {
                 close(&app);
-                let tracks = match self.editor.first_track.get() {
-                    0 if app.get_dialog_use_queue() => self.queued(),
-                    0 => Vec::new(),
-                    track => vec![track],
-                };
-                self.create_playlist(name, tracks);
+                let first = self.editor.first_tracks.take();
+                let stay = !first.is_empty();
+                let tracks = if app.get_dialog_use_queue() { self.queued() } else { first };
+                self.create_playlist(name, tracks, stay);
             }
             Dialog::RenamePlaylist => {
                 close(&app);

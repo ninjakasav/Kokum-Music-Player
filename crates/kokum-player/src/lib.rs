@@ -11,7 +11,7 @@ mod queue;
 use std::sync::mpsc::{Sender, channel};
 use std::thread::JoinHandle;
 
-use kokum_core::{LibraryTrack, StreamSource};
+use kokum_core::{LibraryTrack, Move, StreamSource};
 
 pub use levels::{BANDS, Levels};
 pub use queue::Repeat;
@@ -88,11 +88,7 @@ pub(crate) enum Command {
         after: i64,
     },
     RemoveUpcoming(Vec<i64>),
-    Move {
-        id: i64,
-        from: usize,
-        to: usize,
-    },
+    Move(Vec<Move>),
     /// Plays the nth upcoming track; 0 is the current one.
     Jump(usize),
     Toggle,
@@ -167,10 +163,10 @@ impl Player {
     pub fn remove_upcoming(&self, ids: Vec<i64>) {
         self.send(Command::RemoveUpcoming(ids));
     }
-    /// Moves the track `from` places after the current one to another place after it, unless another
-    /// track is there by now.
-    pub fn move_upcoming(&self, id: i64, from: usize, to: usize) {
-        self.send(Command::Move { id, from, to });
+    /// Moves tracks to other places after the current one, whose row is 0, until one of them isn't in its
+    /// row by now.
+    pub fn move_upcoming(&self, moves: Vec<Move>) {
+        self.send(Command::Move(moves));
     }
     pub fn jump(&self, upcoming: usize) {
         self.send(Command::Jump(upcoming));

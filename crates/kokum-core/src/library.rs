@@ -2,7 +2,7 @@
 
 mod sources;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -21,6 +21,15 @@ pub struct SyncReport {
     pub removed: usize,
     /// False when parts of the source couldn't be read.
     pub complete: bool,
+}
+
+/// What became of a change to favorites.
+#[derive(Debug, Default)]
+pub struct FavoriteChange {
+    /// The tracks that are as wanted now.
+    pub changed: Vec<i64>,
+    /// Why the others aren't.
+    pub error: Option<Error>,
 }
 
 /// The servers that have a version of a playlist, by name.
@@ -286,29 +295,71 @@ impl Library {
         if track.is_radio() { Ok(None) } else { self.provider(track.source_id)?.lyrics(track) }
     }
 
-    /// Updates the server first when it keeps favorites, so the two can't disagree.
-    pub fn set_favorite(&self, track: &LibraryTrack, favorite: bool) -> Result<()> {
-        let provider = self.provider(track.source_id)?;
-        if provider.capabilities().favorites {
-            provider.set_favorite(&track.remote_id, favorite)?;
-            // Some servers accept a change without making it, so look.
-            match provider.favorites() {
-                Ok(ids) if ids.contains(&track.remote_id) != favorite => {
-                    return Err(Error::Remote("the server accepted the change but didn't keep it".into()));
-                }
-                Ok(_) => log::info!("the server confirms: {} favorite={favorite}", track.title),
-                Err(e) => log::warn!("couldn't confirm the favorite {}: {e}", track.title),
-            }
+    /// Updates the servers first where they keep favorites, so the two can't disagree. Some of the tracks
+    /// may be changed even if others can't be.
+    pub fn set_favorites(&self, tracks: &[LibraryTrack], favorite: bool) -> FavoriteChange {
+        let mut by_source: BTreeMap<i64, Vec<&LibraryTrack>> = BTreeMap::new();
+        for track in tracks {
+            by_source.entry(track.source_id).or_default().push(track);
         }
-        let mut changes = locked(&self.favorite_changes);
-        changes.push((track.id, favorite));
-        self.db().set_favorite(track.id, favorite)
+        let mut change = FavoriteChange::default();
+        for (source, tracks) in by_source {
+            let (kept, error) = self.send_favorites(source, &tracks, favorite);
+            let mut changes = locked(&self.favorite_changes);
+            changes.extend(kept.iter().map(|&id| (id, favorite)));
+            let saved = self.db().set_favorites(&kept, favorite);
+            drop(changes);
+            change.error = change.error.or(error).or(saved.err());
+            change.changed.extend(kept);
+        }
+        change
+    }
+
+    /// Returns the tracks that the source has as wanted now, and why others are missing.
+    fn send_favorites(
+        &self,
+        source: i64,
+        tracks: &[&LibraryTrack],
+        favorite: bool,
+    ) -> (Vec<i64>, Option<Error>) {
+        let provider = match self.provider(source) {
+            Ok(provider) => provider,
+            Err(e) => return (Vec::new(), Some(e)),
+        };
+        let all = || tracks.iter().map(|t| t.id).collect();
+        if !provider.capabilities().favorites {
+            return (all(), None);
+        }
+        let ids: Vec<_> = tracks.iter().map(|t| t.remote_id.as_str()).collect();
+        let sent = provider.set_favorites(&ids, favorite);
+        if sent.is_err() && tracks.len() == 1 {
+            return (Vec::new(), sent.err());
+        }
+        // Some servers accept a change without making it, and after a failure some may be changed, so look.
+        match (provider.favorites(), sent) {
+            (Ok(now), sent) => {
+                let now: HashSet<_> = now.iter().map(String::as_str).collect();
+                let kept = tracks.iter().filter(|t| now.contains(t.remote_id.as_str()) == favorite);
+                let kept: Vec<_> = kept.map(|t| t.id).collect();
+                log::info!("the server confirms favorite={favorite} for {} of {}", kept.len(), tracks.len());
+                let error = (kept.len() < tracks.len()).then(|| {
+                    let ignored = "the server accepted the change but didn't keep it";
+                    sent.err().unwrap_or_else(|| Error::Remote(ignored.into()))
+                });
+                (kept, error)
+            }
+            (Err(e), Ok(())) => {
+                log::warn!("couldn't confirm the favorites: {e}");
+                (all(), None)
+            }
+            (Err(_), Err(e)) => (Vec::new(), Some(e)),
+        }
     }
 
     /// Repeats the changes made here after the first `from`.
     fn restore_favorites(&self, from: usize) -> Result<()> {
         let changes = locked(&self.favorite_changes);
-        changes[from..].iter().try_for_each(|&(id, favorite)| self.db().set_favorite(id, favorite))
+        changes[from..].iter().try_for_each(|&(id, favorite)| self.db().set_favorites(&[id], favorite))
     }
 
     /// Fetches the favorites of a source that keeps them, which is much quicker than a sync.

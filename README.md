@@ -214,6 +214,8 @@ for another server, user or folder, add a new source.
 Some things that are easy to miss:
 
 - **Right-click** a track to add it to your favorites, to a playlist, or to the queue: next or last.
+- **Ctrl + click** and **Shift + click** select several tracks, Ctrl + A selects all of the list, and Esc ends
+  it. The bar below the list, the right-click menu and dragging are then for all of them.
 - **Drag** a track in a playlist or in the expanded queue to move it. The right-click menu also has
   **Move to top**, **Move up** and **Move down**.
 - **Lyrics**, above the cover, shows the words of the current track in place of the page. They come from an
@@ -269,6 +271,8 @@ sync. If you delete a playlist on a server, only that server's tracks leave the 
 | Space | Play or pause |
 | Left, Right | 10 seconds back or forward |
 | Ctrl + Left, Ctrl + Right | Previous or next track |
+| Ctrl + A | Select all tracks of the list |
+| Esc | End the selection, or close the lyrics |
 
 ## Your data
 

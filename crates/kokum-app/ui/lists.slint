@@ -1,0 +1,208 @@
+import { ListView } from "std-widgets.slint";
+import { App, Item, Selection, Theme, TrackList, ViewMode } from "state.slint";
+import { CompactRow, MediaCard, MediaRow } from "widgets.slint";
+import { TrackMenu } from "track-menu.slint";
+
+// Rows below each other, which can be dragged to another place if the list is `movable`.
+component RowsView inherits Rectangle {
+    in property <[Item]> items;
+    in property <bool> compact;
+    in property <bool> tracks;
+    in property <bool> movable;
+    // For selecting its tracks.
+    in property <TrackList> place;
+    // The rows before this one stay where they are.
+    in property <int> first-row;
+    callback picked(int);
+    callback moved(track: int, from: int, gap: int);
+
+    property <length> row-height: root.compact ? 30px : 56px;
+    // The row that is dragged, its track, and the line between rows where it would go.
+    property <int> dragged: -1;
+    property <int> dragged-track;
+    // The others that are selected go with it.
+    property <bool> dragging-selected;
+    property <int> gap;
+    property <length> pointer;
+    function aim() {
+        root.gap = clamp(round((root.pointer - list.content-y) / root.row-height), root.first-row, root.items.length);
+    }
+    function scroll(by: length) {
+        list.content-y = clamp(list.content-y + by, min(0px, root.height - root.items.length * root.row-height), 0px);
+        root.aim();
+    }
+    function drop() {
+        if root.dragged >= 0 {
+            root.moved(root.dragged-track, root.dragged, root.gap);
+        }
+        root.dragged = -1;
+    }
+
+    function clicked(row: int) {
+        if root.tracks && Selection.picking { Selection.pick(root.place, row); } else { root.picked(row); }
+    }
+
+    drop-area := DropArea {
+        // Larger than the list, because one easily goes too far on the way to its top or end.
+        property <length> above: 56px;
+        y: -self.above;
+        height: root.height + self.above + 16px;
+        enabled: root.movable;
+        can-drop(event) => {
+            root.pointer = event.position.y - self.above;
+            root.aim();
+            event.proposed-action
+        }
+        // The row's own `drag-finished` doesn't come if the list has scrolled the row away.
+        dropped(event) => {
+            root.drop();
+            event.proposed-action
+        }
+        list := ListView {
+            y: parent.above;
+            height: root.height;
+            for item[i] in root.items: Rectangle {
+                height: root.row-height;
+                DragArea {
+                    x: 0;
+                    y: 0;
+                    width: parent.width - 14px;
+                    height: root.compact ? 30px : 52px;
+                    enabled: root.movable && i >= root.first-row;
+                    data: App.drag-token;
+                    allow-move: true;
+                    changed dragging => {
+                        if self.dragging {
+                            root.dragged = i;
+                            root.dragged-track = item.id;
+                            root.dragging-selected = item.selected;
+                        }
+                    }
+                    TrackMenu {
+                        enabled: root.tracks;
+                        item: item;
+                        movable: root.movable && i >= root.first-row;
+                        place: i;
+                        first-place: root.first-row;
+                        places: root.items.length;
+                        move(gap) => { root.moved(item.id, i, gap); }
+                        selectable: root.tracks;
+                        select => { Selection.toggle(root.place, i); }
+                        opacity: drop-area.has-drag && (root.dragged == i || (root.dragging-selected && item.selected)) ? 0.4 : 1;
+                        if !root.compact: MediaRow {
+                            art-size: 40px;
+                            item: item;
+                            show-plays: true;
+                            links: root.tracks;
+                            current: root.tracks && App.has-track && item.id == App.now.id;
+                            clicked => { root.clicked(i); }
+                        }
+                        if root.compact: CompactRow {
+                            links: root.tracks;
+                            item: item;
+                            current: root.tracks && App.has-track && item.id == App.now.id;
+                            clicked => { root.clicked(i); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if drop-area.has-drag: Rectangle {
+        x: 0;
+        y: clamp(root.gap * root.row-height + list.content-y - (root.compact ? 1px : 3px), 0px, root.height - self.height);
+        width: root.width - 14px;
+        height: 2px;
+        border-radius: 1px;
+        background: Theme.accent;
+    }
+    // Near an edge the list scrolls, also while the pointer rests; faster the closer it is.
+    Timer {
+        property <length> edge: 48px;
+        interval: 16ms;
+        running: drop-area.has-drag;
+        triggered => {
+            if root.pointer < self.edge {
+                root.scroll((self.edge - max(root.pointer, 0px)) / 4);
+            } else if root.pointer > root.height - self.edge {
+                root.scroll((root.height - self.edge - min(root.pointer, root.height)) / 4);
+            }
+        }
+    }
+}
+
+// A list of any length in the chosen view; only what is visible gets drawn.
+export component ItemsView inherits Rectangle {
+    in property <[Item]> items;
+    in property <ViewMode> view;
+    // Tracks can be the one that is playing; albums, artists and genres can't.
+    in property <bool> tracks: true;
+    // Which list of tracks it is.
+    in property <TrackList> place;
+    // Its tracks can be put in another order, from this row on.
+    in property <bool> movable;
+    in property <int> first-row;
+    callback picked(int);
+    callback moved(track: int, from: int, gap: int);
+
+    // One for each view, so that each begins at the top.
+    if root.view == ViewMode.list: RowsView {
+        items: root.items;
+        tracks: root.tracks;
+        movable: root.movable;
+        place: root.place;
+        first-row: root.first-row;
+        picked(i) => { root.picked(i); }
+        moved(track, from, gap) => { root.moved(track, from, gap); }
+    }
+    if root.view == ViewMode.compact: RowsView {
+        compact: true;
+        items: root.items;
+        tracks: root.tracks;
+        movable: root.movable;
+        place: root.place;
+        first-row: root.first-row;
+        picked(i) => { root.picked(i); }
+        moved(track, from, gap) => { root.moved(track, from, gap); }
+    }
+    if root.view == ViewMode.grid: grid := ListView {
+        property <length> gap: 16px;
+        property <length> space: root.width - 14px + self.gap;
+        property <int> columns: max(1, floor(self.space / 166px));
+        property <length> card: self.space / self.columns - self.gap;
+        property <length> text: root.tracks ? 60px : 44px;
+        for row in ceil(root.items.length / grid.columns): Rectangle {
+            height: grid.card + grid.text + 16px;
+            for column in grid.columns: Rectangle {
+                property <int> index: row * grid.columns + column;
+                x: column * (grid.card + grid.gap);
+                y: 0;
+                width: grid.card;
+                height: grid.card + grid.text;
+                if self.index < root.items.length: TrackMenu {
+                    enabled: root.tracks;
+                    item: root.items[parent.index];
+                    movable: root.movable && parent.index >= root.first-row;
+                    place: parent.index;
+                    first-place: root.first-row;
+                    places: root.items.length;
+                    move(gap) => { root.moved(self.item.id, self.place, gap); }
+                    selectable: root.tracks;
+                    select => { Selection.toggle(root.place, self.place); }
+                    MediaCard {
+                        item: parent.item;
+                        links: root.tracks;
+                        current: root.tracks && App.has-track && self.item.id == App.now.id;
+                        clicked => {
+                            if root.tracks && Selection.picking {
+                                Selection.pick(root.place, row * grid.columns + column);
+                            } else {
+                                root.picked(row * grid.columns + column);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

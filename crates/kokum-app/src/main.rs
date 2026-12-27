@@ -18,6 +18,7 @@ mod place;
 mod pointer;
 mod saved;
 mod secrets;
+mod selection;
 mod session;
 mod tray;
 mod visual;

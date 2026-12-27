@@ -7,6 +7,8 @@ use kokum_player::Repeat;
 use slint::ComponentHandle;
 use slint::platform::{PointerEventButton, WindowEvent};
 
+use super::playlists::existing;
+use super::texts::queued_note;
 use super::{Controller, REPEAT, VOLUME, post};
 use crate::choice::Choice;
 use crate::{App, RepeatMode, TrackAction, TrackList};
@@ -85,29 +87,32 @@ impl Controller {
         }
     }
 
-    /// From a track's menu.
-    pub(super) fn track_action(&self, action: TrackAction, id: i64) {
+    /// From a track's menu, or for all that are selected.
+    pub(super) fn track_action(&self, action: TrackAction, ids: Vec<i64>) {
         self.query(
-            move |library| library.db().track(id),
-            move |c, track| match action {
+            move |library| Ok(existing(library, &ids)),
+            move |c, tracks| match action {
+                _ if tracks.is_empty() => {}
                 TrackAction::Favorite => {
-                    let favorite = !track.favorite;
-                    c.set_favorite(track, favorite);
+                    let favorite = !tracks.iter().all(|t| t.favorite);
+                    c.set_favorites(tracks, favorite);
                 }
                 TrackAction::PlayNext | TrackAction::PlayLast => {
-                    let next = action == TrackAction::PlayNext;
-                    let place = if next { "plays next" } else { "is at the end of the queue" };
-                    c.message(&format!("\u{201c}{}\u{201d} {place}", track.title));
-                    if !next && !c.repeats() {
-                        // The user's own tracks come before those, and others follow.
-                        c.drop_autoplay();
-                    }
-                    c.autoplay.borrow_mut().adopt(track.id);
-                    c.player.add(vec![track], next);
+                    c.add_to_queue(tracks, action == TrackAction::PlayNext);
                 }
-                TrackAction::RemoveFromPlaylist => c.remove_from_playlist(&track),
+                TrackAction::RemoveFromPlaylist => c.remove_from_playlist(&tracks),
             },
         );
+    }
+
+    fn add_to_queue(&self, tracks: Vec<LibraryTrack>, next: bool) {
+        self.message(&queued_note(&tracks, next));
+        if !next && !self.repeats() {
+            // The user's own tracks come before those, and others follow.
+            self.drop_autoplay();
+        }
+        tracks.iter().for_each(|t| self.autoplay.borrow_mut().adopt(t.id));
+        self.player.add(tracks, next);
     }
 
     pub(super) fn toggle_shuffle(&self) {
