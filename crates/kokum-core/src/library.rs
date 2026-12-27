@@ -1,5 +1,7 @@
 //! Ties the providers, the index and the keychain together.
 
+mod sources;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -66,44 +68,6 @@ impl Library {
         &self.registry
     }
 
-    /// Checks that the source works, then saves it. It is empty until [`sync`](Self::sync).
-    pub fn add_source(&self, kind: &str, name: &str, settings: &Settings) -> Result<i64> {
-        let descriptor = self.registry.get(kind)?;
-        let settings = descriptor.clean(settings)?;
-        let provider = (descriptor.build)(&settings)?;
-        provider.check()?;
-
-        let is_secret =
-            |key: &str| descriptor.fields.iter().any(|f| f.key == key && f.kind == FieldKind::Secret);
-        let (secret, public): (Settings, Settings) = settings.into_iter().partition(|(k, _)| is_secret(k));
-        let name = if name.trim().is_empty() { descriptor.name } else { name.trim() };
-        let id = self.db().add_source(kind, name, &public)?;
-        for (key, value) in &secret {
-            if let Err(e) = self.secrets.set(&secret_key(id, key), value) {
-                self.remove_source(id)?;
-                return Err(e);
-            }
-        }
-        locked(&self.providers).insert(id, provider);
-        Ok(id)
-    }
-
-    /// Removes a source and its tracks from Kokum. The music itself isn't touched.
-    pub fn remove_source(&self, id: i64) -> Result<()> {
-        let source = self.source(id)?;
-        self.db().remove_source(id)?;
-        self.db().update_artists()?;
-        locked(&self.providers).remove(&id);
-        if let Ok(descriptor) = self.registry.get(&source.kind) {
-            for field in descriptor.fields.iter().filter(|f| f.kind == FieldKind::Secret) {
-                if let Err(e) = self.secrets.delete(&secret_key(id, field.key)) {
-                    log::warn!("couldn't delete a secret of source {id}: {e}");
-                }
-            }
-        }
-        Ok(())
-    }
-
     /// Up to `count` tracks to follow the `seeds`, the latest of a queue, newest first. None of the
     /// `heard` ones is among them.
     pub fn autoplay(&self, seeds: &[i64], heard: &[i64], count: usize) -> Result<Vec<LibraryTrack>> {
@@ -111,33 +75,6 @@ impl Library {
         let picked = Catalog::new(&songs).follow(seeds, heard, count, now(), &mut rand::rng());
         let db = self.db();
         picked.into_iter().map(|id| db.track(id)).collect()
-    }
-
-    fn source(&self, id: i64) -> Result<Source> {
-        let sources = self.db().sources()?;
-        sources.into_iter().find(|s| s.id == id).ok_or(Error::NotFound("source"))
-    }
-
-    fn provider(&self, id: i64) -> Result<Arc<dyn LibraryProvider>> {
-        if let Some(provider) = locked(&self.providers).get(&id) {
-            return Ok(provider.clone());
-        }
-        let source = self.source(id)?;
-        let descriptor = self.registry.get(&source.kind)?;
-        let mut settings = source.settings;
-        for field in descriptor.fields.iter().filter(|f| f.kind == FieldKind::Secret) {
-            match self.secrets.get(&secret_key(id, field.key))? {
-                Some(value) => {
-                    settings.insert(field.key.into(), value);
-                }
-                None if field.required => {
-                    return Err(Error::Auth(format!("{} is missing from the keychain", field.label)));
-                }
-                None => {}
-            }
-        }
-        let provider = (descriptor.build)(&settings)?;
-        Ok(locked(&self.providers).entry(id).or_insert(provider).clone())
     }
 
     /// Brings the index up to date, then the playlists; those have their own result, in
@@ -397,10 +334,6 @@ impl Library {
         }
         Ok(())
     }
-}
-
-fn secret_key(source_id: i64, field: &str) -> String {
-    format!("source-{source_id}-{field}")
 }
 
 fn now() -> i64 {

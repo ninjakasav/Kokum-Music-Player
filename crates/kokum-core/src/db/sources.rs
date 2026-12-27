@@ -4,7 +4,7 @@ use rusqlite::params;
 
 use super::Db;
 use crate::provider::Settings;
-use crate::{PlaylistSync, Result};
+use crate::{Error, PlaylistSync, Result};
 
 /// A configured source, without its secrets.
 #[derive(Debug, Clone, PartialEq)]
@@ -31,6 +31,29 @@ impl Db {
             params![kind, name, serde_json::to_string(settings)?],
         )?;
         Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn edit_source(&self, id: i64, name: &str, settings: &Settings) -> Result<()> {
+        let changed = self.conn.execute(
+            "UPDATE sources SET name = ?, settings = ? WHERE id = ?",
+            params![name, serde_json::to_string(settings)?, id],
+        )?;
+        if changed == 0 { Err(Error::NotFound("source")) } else { Ok(()) }
+    }
+
+    /// The source's ids of a few of its tracks, picked at random.
+    pub fn some_tracks(&self, id: i64, count: usize) -> Result<Vec<String>> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT remote_id FROM tracks WHERE source_id = ? ORDER BY random() LIMIT ?")?;
+        Ok(statement.query_map(params![id, count as i64], |r| r.get(0))?.collect::<Result<_, _>>()?)
+    }
+
+    /// The playlists that the source has, by its ids, and whether they can't be changed there.
+    pub fn source_playlists(&self, id: i64) -> Result<Vec<(String, bool)>> {
+        let mut statement =
+            self.conn.prepare("SELECT remote_id, read_only FROM playlist_versions WHERE source_id = ?")?;
+        Ok(statement.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?)
     }
 
     pub fn remove_source(&mut self, id: i64) -> Result<()> {

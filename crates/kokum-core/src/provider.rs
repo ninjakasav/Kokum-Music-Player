@@ -64,6 +64,11 @@ pub trait LibraryProvider: Send + Sync {
 
     fn stream(&self, remote_id: &str) -> Result<StreamSource>;
 
+    /// Whether a track is there. It tells the same library at a new address from another one.
+    fn has_track(&self, _remote_id: &str) -> Result<bool> {
+        Ok(true)
+    }
+
     /// Encoded image data, or `None` when there is no artwork.
     fn artwork(&self, artwork_id: &str, size: u32) -> Result<Option<Vec<u8>>>;
 
@@ -115,7 +120,7 @@ pub enum FieldKind {
     Secret,
 }
 
-/// One setting; the "Add source" form is built from these.
+/// One setting; the forms to add and edit a source are built from these.
 #[derive(Debug, Clone, Copy)]
 pub struct Field {
     pub key: &'static str,
@@ -143,6 +148,10 @@ pub struct ProviderDescriptor {
 }
 
 impl ProviderDescriptor {
+    pub fn secrets(&self) -> impl Iterator<Item = &'static Field> + use<> {
+        self.fields.iter().filter(|f| f.kind == FieldKind::Secret)
+    }
+
     /// Trims the values, drops unknown and empty ones, and checks the required ones.
     pub fn clean(&self, settings: &Settings) -> Result<Settings> {
         let mut out = Settings::new();

@@ -167,6 +167,10 @@ impl LibraryProvider for FolderProvider {
         Ok(StreamSource { location, headers: Vec::new() })
     }
 
+    fn has_track(&self, remote_id: &str) -> Result<bool> {
+        Ok(self.resolve(remote_id)?.is_file())
+    }
+
     /// The embedded cover, else `cover.jpg` and friends beside the file.
     fn artwork(&self, artwork_id: &str, _size: u32) -> Result<Option<Vec<u8>>> {
         let path = self.resolve(artwork_id)?;

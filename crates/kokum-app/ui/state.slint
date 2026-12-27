@@ -52,6 +52,8 @@ export struct FieldItem {
     key: string,
     label: string,
     placeholder: string,
+    // What it has now; never a secret.
+    value: string,
     secret: bool,
 }
 
@@ -252,13 +254,6 @@ export global App {
     in property <string> update-how;
     in property <string> update-command;
 
-    // Sources
-    in property <[SourceItem]> sources;
-    in property <[ProviderItem]> providers;
-    in-out property <string> source-name;
-    in property <string> source-error;
-    in property <bool> adding;
-
     callback navigate(Page);
     callback shuffle-list();
     callback sort-list(int);
@@ -323,14 +318,6 @@ export global App {
     callback set-auto-update(bool);
     callback check-for-updates();
 
-    callback set-field(key: string, value: string);
-    callback add-source(kind: string, name: string);
-    callback clear-source-form();
-    callback sync-source(int);
-    callback sync-playlists(source: int);
-    callback set-playlist-sync(source: int, mode: int);
-    callback remove-source(int);
-
     callback set-mini(bool);
     // The window can be resized with its top right corner in place.
     in property <bool> anchored;
@@ -338,6 +325,30 @@ export global App {
     callback collapsed();
     callback minimize();
     callback close();
+}
+
+// Library sources, and the form to add or edit one.
+export global Sources {
+    in property <[SourceItem]> items;
+    in property <[ProviderItem]> providers;
+    // The source that the form is for; 0 for a new one.
+    in property <int> editing;
+    in property <[FieldItem]> edit-fields;
+    in-out property <string> name;
+    in property <string> error;
+    // Trying the settings.
+    in property <bool> working;
+
+    callback set-field(key: string, value: string);
+    callback add(kind: string);
+    callback edit(source: int);
+    callback save();
+    // Forgets what was typed.
+    callback close-form();
+    callback sync(source: int);
+    callback sync-playlists(source: int);
+    callback set-playlist-sync(source: int, mode: int);
+    callback remove(source: int);
 }
 
 // When each track was played.

@@ -275,6 +275,10 @@ impl LibraryProvider for JellyfinProvider {
         Ok(Scan::Complete)
     }
 
+    fn has_track(&self, remote_id: &str) -> Result<bool> {
+        Ok(self.items("/Items", &[("ids", remote_id)])?.iter().any(|i| i.id == remote_id))
+    }
+
     fn stream(&self, remote_id: &str) -> Result<StreamSource> {
         let session = self.session()?;
         Ok(StreamSource {

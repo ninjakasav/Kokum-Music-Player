@@ -3,6 +3,17 @@
 //! The controller lives on the interface thread. Queries run in order on one worker thread; calls
 //! that may wait for a server or a disk get a thread of their own. Both report back with [`post`].
 
+/// Lets the controller answer a callback of the interface. With a weak reference, because the window
+/// outlives the controller.
+macro_rules! connect {
+    ($controller:expr, $global:ident.$callback:ident, |$c:ident $(, $arg:ident)*| $body:expr) => {{
+        let weak = std::rc::Rc::downgrade($controller);
+        $global.$callback(move |$($arg),*| {
+            if let Some($c) = weak.upgrade() { $body; }
+        });
+    }};
+}
+
 mod accent;
 mod artists;
 mod browse;
@@ -251,14 +262,8 @@ impl Controller {
     #[expect(clippy::too_many_lines, reason = "a list of callbacks")]
     fn connect(self: &Rc<Self>, ui: &MainWindow) {
         let app = ui.global::<App>();
-        // A weak reference, because the window outlives the controller.
         macro_rules! on {
-            ($callback:ident, |$c:ident $(, $arg:ident)*| $body:expr) => {{
-                let weak = Rc::downgrade(self);
-                app.$callback(move |$($arg),*| {
-                    if let Some($c) = weak.upgrade() { $body; }
-                });
-            }};
+            ($callback:ident, $($handler:tt)*) => { connect!(self, app.$callback, $($handler)*) };
         }
         on!(on_navigate, |c, page| c.navigate(page));
         on!(on_shuffle_list, |c| c.shuffle_list());
@@ -284,8 +289,6 @@ impl Controller {
         on!(on_track_action, |c, action, track| c.track_action(action, track.into()));
         on!(on_add_to_playlist, |c, track, playlist| c.add_to_playlist(track.into(), playlist.into()));
         on!(on_new_playlist, |c, track| c.new_playlist(track.into()));
-        on!(on_sync_playlists, |c, id| c.sync_playlists(id.into(), false));
-        on!(on_set_playlist_sync, |c, id, mode| c.set_playlist_sync(id.into(), mode));
         on!(on_expand, |c, title| c.expand(&title));
         on!(on_save_layout, |c| c.save_layout());
         on!(on_open_recent_album, |c, row| c.open_recent_album(row as usize));
@@ -313,21 +316,13 @@ impl Controller {
         on!(on_set_auto_accent, |c| c.set_auto_accent());
         on!(on_set_auto_update, |c, auto| c.set_auto_update(auto));
         on!(on_check_for_updates, |c| c.check_for_updates(true));
-        on!(on_set_field, |c, key, value| c.form.borrow_mut().insert(key.into(), value.into()));
-        on!(on_clear_source_form, |c| c.clear_form());
-        on!(on_add_source, |c, kind, name| c.add_source(kind.into(), name.into()));
-        on!(on_sync_source, |c, id| c.sync(id.into()));
-        on!(on_remove_source, |c, id| c.remove_source(id.into()));
         on!(on_set_mini, |c, mini| c.set_mini(mini));
         on!(on_collapsed, |c| c.collapsed());
         on!(on_minimize, |c| c.minimize());
         on!(on_close, |c| c.close());
-        let weak = Rc::downgrade(self);
-        ui.global::<History>().on_delete(move || {
-            if let Some(c) = weak.upgrade() {
-                c.ask_to_delete_history();
-            }
-        });
+        let history = ui.global::<History>();
+        connect!(self, history.on_delete, |c| c.ask_to_delete_history());
+        self.connect_sources(ui);
         let weak = Rc::downgrade(self);
         // From the taskbar or the keyboard, or because the session ends.
         ui.window().on_close_requested(move || {

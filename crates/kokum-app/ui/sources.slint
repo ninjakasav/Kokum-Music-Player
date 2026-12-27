@@ -1,0 +1,243 @@
+// Settings > Library sources.
+
+import { App, FieldItem, ProviderItem, SourceItem, Sources, Theme } from "state.slint";
+import { Label, PillButton, TextField, TextLink } from "widgets.slint";
+import { Heading } from "pages.slint";
+
+component SmallNote inherits Text {
+    font-size: 11px;
+    color: Theme.text-faint;
+    wrap: word-wrap;
+}
+
+component Status inherits Label {
+    in property <bool> failed;
+    font-size: 11px;
+    color: root.failed ? Theme.danger : Theme.text-faint;
+}
+
+component FieldLabel inherits Label {
+    font-size: 11px;
+    color: Theme.text-dim;
+}
+
+// What to fill in for a source, new or not.
+component SourceForm inherits HorizontalLayout {
+    in property <[FieldItem]> fields;
+    // The name that it gets without one.
+    in property <string> default-name;
+    in property <string> action;
+    in property <bool> can-cancel;
+    in property <bool> enabled: true;
+    callback accepted();
+    function submit() {
+        if root.enabled && !Sources.working { root.accepted(); }
+    }
+
+    alignment: start;
+    VerticalLayout {
+        width: 420px;
+        spacing: 8px;
+        for field in root.fields: VerticalLayout {
+            spacing: 4px;
+            FieldLabel { text: field.label; }
+            TextField {
+                placeholder: field.placeholder;
+                secret: field.secret;
+                text: field.value;
+                edited(text) => { Sources.set-field(field.key, text); }
+                accepted => { root.submit(); }
+            }
+        }
+        FieldLabel { text: "Name (optional)"; }
+        TextField {
+            placeholder: root.default-name;
+            text <=> Sources.name;
+            accepted => { root.submit(); }
+        }
+        if Sources.error != "": Text {
+            text: Sources.error;
+            color: Theme.danger;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            PillButton {
+                text: Sources.working ? "Connecting…" : root.action;
+                primary: true;
+                enabled: root.enabled && !Sources.working;
+                clicked => { root.submit(); }
+            }
+            if root.can-cancel: PillButton {
+                text: "Cancel";
+                enabled: !Sources.working;
+                clicked => { Sources.close-form(); }
+            }
+        }
+    }
+}
+
+// A source, how its playlists sync, and what it can't do.
+component SourceCard inherits Rectangle {
+    in property <SourceItem> source;
+    property <bool> editing: Sources.editing == root.source.id;
+    border-radius: 10px;
+    background: Theme.surface-1;
+    VerticalLayout {
+        padding: 12px;
+        spacing: 12px;
+        HorizontalLayout {
+            height: 36px;
+            spacing: 10px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Label { text: root.source.name + "  ·  " + root.source.kind; }
+                Status {
+                    text: root.source.status;
+                    failed: root.source.failed;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                PillButton {
+                    text: root.source.syncing ? "Syncing…" : "Sync";
+                    enabled: !root.source.syncing;
+                    clicked => { Sources.sync(root.source.id); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                PillButton {
+                    text: "Edit";
+                    active: root.editing;
+                    // The answer is for the form that is open.
+                    enabled: !Sources.working;
+                    clicked => {
+                        if root.editing { Sources.close-form(); } else { Sources.edit(root.source.id); }
+                    }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                PillButton {
+                    // Asks once more, so that a stray click removes nothing.
+                    property <bool> armed;
+                    text: self.armed ? "Click again to remove" : "Remove";
+                    active: self.armed;
+                    clicked => {
+                        if self.armed { Sources.remove(root.source.id); }
+                        self.armed = !self.armed;
+                    }
+                }
+            }
+        }
+        if root.editing: SourceForm {
+            fields: Sources.edit-fields;
+            default-name: root.source.kind;
+            action: "Save";
+            can-cancel: true;
+            enabled: !root.source.syncing && !root.source.playlist-syncing;
+            accepted => { Sources.save(); }
+        }
+        if root.editing: SmallNote {
+            text: "This is for the same music at another address or with another password. For other music, add a new source.";
+        }
+        if root.source.playlist-most > 0: Rectangle {
+            height: 1px;
+            background: Theme.line;
+        }
+        if root.source.playlist-most > 0: HorizontalLayout {
+            height: 36px;
+            spacing: 8px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Label { text: "Sync playlists"; }
+                Status {
+                    text: root.source.playlist-status;
+                    failed: root.source.playlist-failed;
+                }
+            }
+            for name[i] in ["Off", "From server only", "Both ways"]: VerticalLayout {
+                alignment: center;
+                if i <= root.source.playlist-most: PillButton {
+                    text: name;
+                    active: i == root.source.playlist-mode;
+                    clicked => { Sources.set-playlist-sync(root.source.id, i); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                PillButton {
+                    text: root.source.playlist-syncing ? "Syncing…" : "Sync now";
+                    enabled: root.source.playlist-mode > 0 && !root.source.playlist-syncing && !root.source.syncing;
+                    clicked => { Sources.sync-playlists(root.source.id); }
+                }
+            }
+        }
+        SmallNote { text: root.source.note; }
+    }
+}
+
+component AddSource inherits VerticalLayout {
+    property <int> chosen: 0;
+    property <ProviderItem> provider: Sources.providers[root.chosen];
+    spacing: 12px;
+    Heading { text: "Add a source"; }
+    HorizontalLayout {
+        alignment: start;
+        spacing: 8px;
+        for provider[i] in Sources.providers: PillButton {
+            text: provider.name;
+            active: i == root.chosen;
+            enabled: !Sources.working;
+            clicked => {
+                root.chosen = i;
+                Sources.close-form();
+            }
+        }
+    }
+    Label {
+        text: root.provider.description;
+        color: Theme.text-faint;
+    }
+    SmallNote { text: root.provider.note; }
+    SourceForm {
+        fields: root.provider.fields;
+        default-name: root.provider.name;
+        action: "Add source";
+        accepted => { Sources.add(root.provider.kind); }
+    }
+}
+
+export component SourcesPage inherits Flickable {
+    content-height: Math.max(self.height, content.preferred-height);
+    content := VerticalLayout {
+        width: root.width;
+        alignment: start;
+        spacing: 12px;
+        for source in Sources.items: SourceCard { source: source; }
+        if App.hidden-playlists > 0: HorizontalLayout {
+            spacing: 12px;
+            alignment: start;
+            Label {
+                text: App.hidden-playlists == 1 ? "1 playlist from a server was removed from Kokum."
+                    : App.hidden-playlists + " playlists from servers were removed from Kokum.";
+                color: Theme.text-dim;
+                overflow: clip;
+            }
+            TextLink {
+                text: "Bring back";
+                label: "Bring back removed playlists";
+                clicked => { App.show-hidden-playlists(); }
+            }
+        }
+        // One form at a time.
+        if Sources.editing == 0: AddSource { }
+    }
+}

@@ -343,6 +343,8 @@ fn jellyfin_signs_in_again_when_its_token_expires() {
                 json("{}")
             }
             l if l.contains("filters=IsFavorite") && !*favorite.lock().unwrap() => json(r#"{"Items":[]}"#),
+            l if l.contains("ids=j1") => json(r#"{"Items":[{"Id":"j1"}]}"#),
+            l if l.contains("ids=") => json(r#"{"Items":[]}"#),
             l if l.contains("includeItemTypes=Audio") => json(
                 r#"{"Items":[{"Id":"j1","Name":"Orbit","Artists":["A","B, C"],"AlbumArtist":"B, C","AlbumArtists":[{"Name":"B, C","Id":"b"}],"Album":"Sat","AlbumId":"al","AlbumPrimaryImageTag":"x",
                    "Genres":["Lo-fi"],"ProductionYear":2022,"RunTimeTicks":3110000000,"DateCreated":"2024-01-01T00:00:00.0000000Z",
@@ -377,7 +379,11 @@ fn jellyfin_signs_in_again_when_its_token_expires() {
     library.set_favorite(&track, false).unwrap();
     library.report_playback(&track, PlaybackReport::Started).unwrap();
     library.report_playback(&track, PlaybackReport::Played).unwrap();
+    // Written in another way, so the track is looked for.
+    let address = settings(&[("url", &format!("{url}/")), ("username", "me")]);
+    assert!(library.edit_source(id, "", &address).unwrap());
     let log = log.lock().unwrap();
+    assert!(log.iter().any(|l| l.contains("ids=j1")));
     assert!(log.iter().any(|l| l.starts_with("DELETE /UserFavoriteItems/j1?userId=u1")));
     assert!(log.iter().any(|l| l.contains("filters=IsFavorite")));
     assert!(log.iter().any(|l| l == "POST /Sessions/Playing"));
@@ -565,6 +571,7 @@ fn removing_a_source_ends_its_sync() {
     let mut batches = 0;
     let result = library.sync(id, &mut |_| {
         batches += 1;
+        assert!(matches!(library.edit_source(id, "", &Settings::new()), Err(Error::Busy)));
         library.remove_source(id).unwrap();
     });
     assert!(matches!(result, Err(Error::NotFound("source"))), "{result:?}");
@@ -808,7 +815,14 @@ fn playlist_server(prefix: &'static str) -> (String, Lists, Arc<Mutex<Vec<String
         let songs = |ids: &[String]| {
             ids.iter().map(|t| format!(r#"{{"id":"{t}","title":"{t}"}}"#)).collect::<Vec<_>>().join(",")
         };
-        if path.contains("search3") {
+        if !query.contains("u=me&") && !query.contains("u=you&") {
+            let refused =
+                r#"{"subsonic-response":{"status":"failed","error":{"code":40,"message":"Wrong"}}}"#;
+            return (200, "application/json", refused.into());
+        } else if path.contains("getSong") && !one("id").unwrap().starts_with(prefix) {
+            let missing = r#"{"subsonic-response":{"status":"failed","error":{"code":70,"message":"None"}}}"#;
+            return (200, "application/json", missing.into());
+        } else if path.contains("search3") {
             let ids: Vec<_> = "abcdef".chars().map(|c| format!("{prefix}{c}")).collect();
             let page = if one("songOffset").as_deref() == Some("0") { songs(&ids) } else { String::new() };
             return ok(format!(r#","searchResult3":{{"song":[{page}]}}"#));
@@ -1069,6 +1083,146 @@ fn a_new_order_reaches_each_server() {
     library.db().remove_from_playlist(mix, removed).unwrap();
     assert!(move_row("2b", 3, 1));
     assert_eq!(in_kokum(&library)[0].1, "1b 2b 1a 2a 1d");
+}
+
+#[test]
+fn an_edited_server_keeps_its_library() {
+    // The same server at two addresses, and another one.
+    let (url, lists, log) = playlist_server("x");
+    let (moved, moved_lists, moved_log) = playlist_server("x");
+    let (other, ..) = playlist_server("y");
+    for lists in [&lists, &moved_lists] {
+        *lists.lock().unwrap() = vec![list("p", "Mix", "me", "xa xb"), list("q", "Theirs", "you", "xc")];
+    }
+    let (library, secrets) = library();
+    let id = add_server(&library, &url);
+    let key = format!("source-{id}-password");
+    let edit = |name: &str, url: &str, user: &str, password: &str| {
+        library.edit_source(id, name, &settings(&[("url", url), ("username", user), ("password", password)]))
+    };
+    let now = || {
+        let source = library.db().sources().unwrap().remove(0);
+        let password = secrets.get(&key).unwrap().unwrap();
+        (source.name, source.settings["url"].clone(), source.settings["username"].clone(), password)
+    };
+    let state = |name: &str, url: &str, password: &str| {
+        (name.to_string(), url.to_string(), "me".to_string(), password.to_string())
+    };
+
+    // Only a new name: the server isn't asked.
+    log.lock().unwrap().clear();
+    assert!(!edit(" Home ", &url, "me", "").unwrap());
+    assert!(log.lock().unwrap().is_empty());
+    assert_eq!(now(), state("Home", &url, "sesame"));
+
+    // Nothing is saved when it doesn't work, or isn't this library.
+    assert!(matches!(edit("A", &url, "nobody", "new"), Err(Error::Auth(_))));
+    assert!(matches!(edit("A", "http://127.0.0.1:1", "me", "new"), Err(Error::Offline(_))));
+    assert!(edit("A", &other, "me", "new").unwrap_err().to_string().contains("tracks"));
+    // To another user, "Mix" is somebody else's playlist or none at all.
+    lists.lock().unwrap().remove(0);
+    assert!(edit("A", &url, "you", "new").unwrap_err().to_string().contains("playlists"));
+    lists.lock().unwrap().insert(0, list("p", "Mix", "me", "xa xb"));
+    assert!(matches!(edit("A", "", "me", ""), Err(Error::Settings(_))));
+    assert!(matches!(library.edit_source(99, "A", &Settings::new()), Err(Error::NotFound(_))));
+    assert_eq!(now(), state("Home", &url, "sesame"));
+
+    // The new address, with the old password, then with a new one.
+    assert!(edit("Home", &moved, "me", "").unwrap());
+    assert_eq!(now(), state("Home", &moved, "sesame"));
+    log.lock().unwrap().clear();
+    sync(&library, id).unwrap();
+    assert!(log.lock().unwrap().is_empty() && !moved_log.lock().unwrap().is_empty());
+    assert_eq!(in_kokum(&library), pairs(&[("Mix", "xa xb"), ("Theirs", "xc")]));
+    assert!(edit("Home", &moved, "me", "new").unwrap());
+    assert_eq!(now(), state("Home", &moved, "new"));
+
+    // Without playlist sync, no playlist is in danger.
+    library.db().set_playlist_sync(id, PlaylistSync::Off).unwrap();
+    moved_lists.lock().unwrap().clear();
+    assert!(edit("Home", &moved, "you", "").unwrap());
+}
+
+#[test]
+fn a_moved_folder_keeps_favorites_and_playlists() {
+    let dir = tempfile::tempdir().unwrap();
+    let (old, new) = (dir.path().join("old"), dir.path().join("new"));
+    write_wav(&old.join("a/one.wav"), "One", "Ann");
+    let (library, _) = library();
+    let folder = |path: &Path| settings(&[("path", path.to_str().unwrap())]);
+    let id = library.add_source("local-folder", "", &folder(&old)).unwrap();
+    sync(&library, id).unwrap();
+    let track = library.db().tracks(&TrackQuery::All, None).unwrap().remove(0);
+    library.set_favorite(&track, true).unwrap();
+    library.db().create_playlist("Mix", &[track.id]).unwrap();
+
+    std::fs::rename(&old, &new).unwrap();
+    // The files are in there, but in other places.
+    assert!(library.edit_source(id, "", &folder(&new.join("a"))).is_err());
+    assert!(library.edit_source(id, "", &folder(dir.path())).is_err());
+    assert!(library.edit_source(id, "", &folder(&new)).unwrap());
+    assert_eq!(sync(&library, id).unwrap(), SyncReport { found: 1, removed: 0, complete: true });
+    assert_eq!(titles(&library, TrackQuery::Favorites), ["One"]);
+    assert_eq!(in_kokum(&library), pairs(&[("Mix", "One")]));
+    assert!(library.stream(&track).unwrap().location.contains("/new/"));
+}
+
+/// A keychain that is locked from the nth change on, and lets one more through after a failure.
+struct Failing(MemorySecrets, Mutex<Option<u32>>);
+
+impl SecretStore for Failing {
+    fn get(&self, key: &str) -> Result<Option<String>> {
+        self.0.get(key)
+    }
+    fn set(&self, key: &str, value: &str) -> Result<()> {
+        let mut left = self.1.lock().unwrap();
+        match *left {
+            Some(0) => {
+                *left = None;
+                return Err(Error::Secrets("locked".into()));
+            }
+            Some(n) => *left = Some(n - 1),
+            None => {}
+        }
+        self.0.set(key, value)
+    }
+    fn delete(&self, key: &str) -> Result<()> {
+        self.0.delete(key)
+    }
+}
+
+#[test]
+fn a_keychain_that_fails_halfway_changes_nothing() {
+    const SECRET: Field =
+        Field { key: "a", label: "A", placeholder: "", kind: FieldKind::Secret, required: false };
+    const FIELDS: &[Field] = &[SECRET, Field { key: "b", ..SECRET }, Field { key: "c", ..SECRET }];
+    let mut registry = ProviderRegistry::default();
+    registry.register(ProviderDescriptor {
+        kind: "custom",
+        name: "Custom",
+        description: "",
+        note: "",
+        playlists: PlaylistSync::Off,
+        fields: FIELDS,
+        build: Arc::new(|_| Ok(Arc::new(Custom(Mutex::default())))),
+    });
+    let secrets = Arc::new(Failing(MemorySecrets::default(), Mutex::default()));
+    let library = Library::new(Db::in_memory().unwrap(), registry, secrets.clone());
+    let id = library.add_source("custom", "Old", &settings(&[("a", "1"), ("b", "2")])).unwrap();
+    let saved = || ["a", "b", "c"].map(|k| secrets.get(&format!("source-{id}-{k}")).unwrap());
+    let before = saved();
+
+    let new = settings(&[("a", "5"), ("b", "6"), ("c", "7")]);
+    for fails_at in 0..3 {
+        *secrets.1.lock().unwrap() = Some(fails_at);
+        assert!(matches!(library.edit_source(id, "New", &new), Err(Error::Secrets(_))));
+        assert_eq!((saved(), library.db().sources().unwrap()[0].name.as_str()), (before.clone(), "Old"));
+    }
+    assert!(library.edit_source(id, "New", &new).unwrap());
+    assert_eq!(saved(), ["5", "6", "7"].map(|v| Some(v.to_string())));
+    // An empty one stays.
+    assert!(library.edit_source(id, "New", &settings(&[("a", ""), ("b", "8")])).unwrap());
+    assert_eq!(saved(), ["5", "8", "7"].map(|v| Some(v.to_string())));
 }
 
 #[test]

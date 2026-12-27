@@ -421,6 +421,15 @@ impl LibraryProvider for SubsonicProvider {
         Ok(Scan::Complete)
     }
 
+    fn has_track(&self, remote_id: &str) -> Result<bool> {
+        match self.call::<Value>("getSong", &[("id", remote_id)]) {
+            Ok(_) => Ok(true),
+            // Not every server has the right code for it.
+            Err(Error::NotFound(_) | Error::Remote(_)) => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
     fn stream(&self, remote_id: &str) -> Result<StreamSource> {
         let bitrate = self.max_bitrate.map(|b| b.to_string());
         let quality = match &bitrate {

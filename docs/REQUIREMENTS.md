@@ -68,7 +68,7 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 | U1 | Full window (1440x900) and mini player (359x513) per the design, frameless. | done |
 | U2 | Home: queue, recently played, most played, recently added, similar, random. | done |
 | U3 | Tracks, albums, artists, genres, favorites, playlists and search, in virtualised lists. | done |
-| U4 | Settings page with tabs: general, appearance, artists, library sources (add, sync, remove, status), and about (version, license, links). Not in the design file; follows its style. | done |
+| U4 | Settings page with tabs: general, appearance, artists, library sources (add, edit, sync, remove, status), and about (version, license, links). Not in the design file; follows its style. | done |
 | U5 | Backdrop from the current cover, blurred once per track rather than live. | done |
 | U6 | Visualizer behind the player: waves, bars or off, in the cover's colors and in time with the sound. Remembered. Costs nothing while paused or off. | done, tried on Linux; not on Windows yet (mpv can't be given the pipe there) |
 | U7 | Lists show as a list, a compact list or a grid; remembered separately for tracks and for albums, artists and genres. | done |
@@ -89,6 +89,7 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 | U22 | Albums, playlists and favorites play in their own order, then end. A track played from any other list begins a queue made by Autoplay, which goes on: tracks of the same language, style and era, and of the same tempo and mood where tags tell. The user's own additions come first. | done |
 | U23 | Tracks, favorites, albums and artists can be sorted from a menu that shows the direction of each choice; choosing the same again turns it around. Shuffle gives them a new random order with every click, until a sorting is chosen. Each page has its own, until Kokum restarts. A search in Tracks has the best matches first, unless another sorting than by title is chosen. | done |
 | U24 | Tracks in a playlist and in the queue can be put in another order, by dragging or from the menu. Servers get a playlist's new order 2 seconds after the last move, and it survives tracks being added or removed there meanwhile. | done; tried with made-up pointer events and mock servers |
+| U25 | A source's address, user, password, folder and name can be changed. Nothing is saved unless it works, and unless some of the source's tracks and playlists are there: with other music, the next sync would remove what Kokum knows. The saved password never reaches the window. | done; tried with mock servers and local folders |
 
 ## 4. Quality
 

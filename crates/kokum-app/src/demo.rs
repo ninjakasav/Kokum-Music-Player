@@ -229,6 +229,16 @@ pub fn present(page: Option<&str>) {
                 c.shuffle_list();
             }
             "sources" => c.open_settings(SettingsTab::Sources),
+            // A server that isn't there: saving a new address fails.
+            "edit-source" => {
+                let settings = [("url", "http://127.0.0.1:1"), ("username", "me")];
+                let settings = settings.map(|(key, value)| (key.to_owned(), value.to_owned()));
+                let added = c.library().db().add_source("navidrome", "Home", &settings.into());
+                c.open_settings(SettingsTab::Sources);
+                if let Ok(id) = added {
+                    c.edit_source(id);
+                }
+            }
             "settings" => c.open_settings(SettingsTab::General),
             "delete-history" => {
                 c.open_settings(SettingsTab::General);

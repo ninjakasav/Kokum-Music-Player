@@ -1,41 +1,76 @@
-//! Library sources: adding, syncing and removing them.
+//! Library sources: adding, editing, syncing and removing them.
 
-use kokum_core::{Error, FieldKind, PlaylistSync};
-use slint::{ModelRc, SharedString, VecModel};
+use std::rc::Rc;
 
-use super::texts::playlist_status;
-use super::texts::sentence;
+use kokum_core::{Error, FieldKind, Library, PlaylistSync, ProviderDescriptor, Settings};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+
+use super::texts::{playlist_status, sentence};
 use super::{Controller, post};
 use crate::model::count;
-use crate::{FieldItem, ProviderItem, SourceItem};
+use crate::{FieldItem, MainWindow, ProviderItem, SourceItem, Sources};
+
+/// The fields of a form, with the values that a source has. The saved secrets aren't among them.
+fn fields(provider: &ProviderDescriptor, values: Option<&Settings>) -> ModelRc<FieldItem> {
+    let field = |f: &kokum_core::Field| {
+        let secret = f.kind == FieldKind::Secret;
+        FieldItem {
+            key: f.key.into(),
+            label: f.label.into(),
+            placeholder: if secret && values.is_some() { "Unchanged" } else { f.placeholder }.into(),
+            value: values.and_then(|v| v.get(f.key)).map_or("", String::as_str).into(),
+            secret,
+        }
+    };
+    ModelRc::new(VecModel::from_iter(provider.fields.iter().map(field)))
+}
+
+/// Changes the rows in place while the sources are the same, so that an open form keeps what was typed.
+fn show_items(sources: &Sources, items: Vec<SourceItem>) {
+    let shown = sources.get_items();
+    if shown.iter().map(|s| s.id).eq(items.iter().map(|s| s.id)) {
+        items.into_iter().enumerate().for_each(|(row, item)| shown.set_row_data(row, item));
+    } else {
+        sources.set_items(ModelRc::new(VecModel::from(items)));
+    }
+}
 
 impl Controller {
+    pub(super) fn connect_sources(self: &Rc<Self>, ui: &MainWindow) {
+        let sources = ui.global::<Sources>();
+        connect!(self, sources.on_set_field, |c, key, value| {
+            c.form.borrow_mut().insert(key.into(), value.into())
+        });
+        connect!(self, sources.on_add, |c, kind| c.add_source(kind.into()));
+        connect!(self, sources.on_edit, |c, id| c.edit_source(id.into()));
+        connect!(self, sources.on_save, |c| c.save_source());
+        connect!(self, sources.on_close_form, |c| c.close_form());
+        connect!(self, sources.on_sync, |c, id| c.sync(id.into()));
+        connect!(self, sources.on_sync_playlists, |c, id| c.sync_playlists(id.into(), false));
+        connect!(self, sources.on_set_playlist_sync, |c, id, mode| c.set_playlist_sync(id.into(), mode));
+        connect!(self, sources.on_remove, |c, id| c.remove_source(id.into()));
+    }
+
+    fn with_sources(&self, f: impl FnOnce(Sources)) {
+        if let Some(ui) = self.ui.upgrade() {
+            f(ui.global::<Sources>());
+        }
+    }
+
     pub(super) fn show_providers(&self) {
         let providers: Vec<_> = self
             .library
             .registry()
             .iter()
-            .map(|p| {
-                let fields: Vec<_> = p
-                    .fields
-                    .iter()
-                    .map(|f| FieldItem {
-                        key: f.key.into(),
-                        label: f.label.into(),
-                        placeholder: f.placeholder.into(),
-                        secret: f.kind == FieldKind::Secret,
-                    })
-                    .collect();
-                ProviderItem {
-                    kind: p.kind.into(),
-                    name: p.name.into(),
-                    description: p.description.into(),
-                    note: p.note.into(),
-                    fields: ModelRc::new(VecModel::from(fields)),
-                }
+            .map(|p| ProviderItem {
+                kind: p.kind.into(),
+                name: p.name.into(),
+                description: p.description.into(),
+                note: p.note.into(),
+                fields: fields(p, None),
             })
             .collect();
-        self.with_app(|app| app.set_providers(ModelRc::new(VecModel::from(providers))));
+        self.with_sources(|s| s.set_providers(ModelRc::new(VecModel::from(providers))));
     }
 
     pub(super) fn refresh_sources(&self) {
@@ -79,37 +114,89 @@ impl Controller {
                         }
                     })
                     .collect();
-                c.with_app(|app| app.set_sources(ModelRc::new(VecModel::from(items))));
+                c.with_sources(|s| show_items(&s, items));
             },
         );
     }
 
-    pub(super) fn clear_form(&self) {
+    /// Forgets what was typed. The form is for a new source again.
+    fn close_form(&self) {
         self.form.borrow_mut().clear();
-        self.with_app(|app| {
-            app.set_source_error("".into());
-            app.set_source_name("".into());
+        self.with_sources(|s| {
+            s.set_editing(0);
+            s.set_edit_fields(ModelRc::default());
+            s.set_error("".into());
+            s.set_name("".into());
         });
+        // New rows reset the text fields.
+        self.show_providers();
     }
 
-    pub(super) fn add_source(&self, kind: String, name: String) {
+    pub fn edit_source(&self, id: i64) {
+        self.query(
+            move |library| {
+                let sources = library.db().sources()?;
+                sources.into_iter().find(|s| s.id == id).ok_or(Error::NotFound("source"))
+            },
+            |c, source| {
+                let Ok(provider) = c.library.registry().get(&source.kind) else { return };
+                c.close_form();
+                c.with_sources(|s| {
+                    s.set_name(source.name.into());
+                    s.set_edit_fields(fields(provider, Some(&source.settings)));
+                    s.set_editing(source.id as i32);
+                });
+                *c.form.borrow_mut() = source.settings;
+            },
+        );
+    }
+
+    fn add_source(&self, kind: String) {
+        self.submit(
+            move |library, name, settings| library.add_source(&kind, name, settings),
+            |c, id| {
+                c.close_form();
+                c.sync(id);
+            },
+        );
+    }
+
+    fn save_source(&self) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let id = i64::from(ui.global::<Sources>().get_editing());
+        self.submit(
+            move |library, name, settings| library.edit_source(id, name, settings),
+            move |c, reached_anew| {
+                c.close_form();
+                if reached_anew { c.sync(id) } else { c.refresh_sources() }
+            },
+        );
+    }
+
+    fn edits(&self, id: i64) -> bool {
+        self.ui.upgrade().is_some_and(|ui| i64::from(ui.global::<Sources>().get_editing()) == id)
+    }
+
+    /// Tries what is in the form, and shows why it doesn't work.
+    fn submit<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&Library, &str, &Settings) -> kokum_core::Result<T> + Send + 'static,
+        done: impl FnOnce(&Rc<Self>, T) + Send + 'static,
+    ) {
         let settings = self.form.borrow().clone();
-        self.with_app(|app| {
-            app.set_adding(true);
-            app.set_source_error("".into());
+        let mut name = String::new();
+        self.with_sources(|s| {
+            name = s.get_name().into();
+            s.set_working(true);
+            s.set_error("".into());
         });
         self.spawn(
-            move |library| library.add_source(&kind, &name, &settings),
+            move |library| work(library, &name, &settings),
             |c, result| {
-                c.with_app(|app| app.set_adding(false));
+                c.with_sources(|s| s.set_working(false));
                 match result {
-                    Ok(id) => {
-                        c.clear_form();
-                        // New rows reset the form's text fields.
-                        c.show_providers();
-                        c.sync(id);
-                    }
-                    Err(e) => c.with_app(|app| app.set_source_error(sentence(&e).into())),
+                    Ok(value) => done(c, value),
+                    Err(e) => c.with_sources(|s| s.set_error(sentence(&e).into())),
                 }
             },
         );
@@ -144,6 +231,9 @@ impl Controller {
             move |c, result| {
                 if let Err(e) = result {
                     return c.message(&e.to_string());
+                }
+                if c.edits(id) {
+                    c.close_form();
                 }
                 c.player.remove_source(id);
                 let disk = c.artwork.disk().clone();

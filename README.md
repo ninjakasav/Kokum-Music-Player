@@ -207,6 +207,9 @@ To look around first, start `kokum --demo`. It has sample data, makes no sound a
 2. Choose a kind of source, fill in the form and add it. Kokum checks the connection first.
 3. Wait for the first sync. After that, Kokum syncs when it starts and when you press **Sync**.
 
+If a server moves or its password changes, press **Edit** at the source. That is for the same music only;
+for another server, user or folder, add a new source.
+
 Some things that are easy to miss:
 
 - **Right-click** a track to add it to your favorites, to a playlist, or to the queue: next or last.
@@ -296,7 +299,6 @@ automated tests. Reports about either are welcome in the
 ## Known limits
 
 - Folders aren't watched: press **Sync** to see new files, or restart Kokum.
-- To change a source's address or password, remove the source and add it again.
 - You can't choose the output device in Kokum; it uses your system's default.
 - ReplayGain is on when tracks have it, but it is little tested and has no setting.
 - Playlists come from Jellyfin to Kokum, but not back: what you change about them stays in Kokum.
