@@ -10,6 +10,7 @@ use slint::winit_030::winit::window::Window;
 use slint::{ComponentHandle, Model, VecModel};
 
 use super::{Controller, post};
+use crate::choice::Choice;
 use crate::visual::{self, Visual};
 use crate::{App, MainWindow, VisualizerMode};
 
@@ -40,12 +41,7 @@ impl Controller {
                 weak.upgrade().map(|c| c.visualizer.visual.borrow().wave(layer as usize, width, height));
             path.unwrap_or_default().into()
         });
-        let saved = self.saved(VISUALIZER);
-        self.show_visualizer(match saved.as_deref() {
-            Some("off") => VisualizerMode::Off,
-            Some("bars") => VisualizerMode::Bars,
-            _ => VisualizerMode::Waves,
-        });
+        self.show_visualizer(VisualizerMode::named(self.saved(VISUALIZER).as_deref()));
     }
 
     fn show_visualizer(&self, mode: VisualizerMode) {
@@ -64,12 +60,7 @@ impl Controller {
 
     pub(super) fn set_visualizer(&self, mode: VisualizerMode) {
         self.show_visualizer(mode);
-        let name = match mode {
-            VisualizerMode::Waves => "waves",
-            VisualizerMode::Bars => "bars",
-            VisualizerMode::Off => "off",
-        };
-        self.save(vec![(VISUALIZER, name.into())]);
+        self.save(vec![(VISUALIZER, mode.name().into())]);
     }
 
     pub(super) fn show_levels(&self, levels: &Levels) {

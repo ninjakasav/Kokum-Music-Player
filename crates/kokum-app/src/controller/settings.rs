@@ -7,6 +7,7 @@ use slint::ComponentHandle;
 
 use super::home::hidden_sections;
 use super::{Controller, HIDDEN_SECTIONS};
+use crate::choice::{Choice, yes_or_no};
 use crate::{App, CloseAction, Page, SettingsTab, StartAction, ViewMode};
 
 const OPEN_LISTS: &str = "open-lists";
@@ -26,8 +27,8 @@ impl Controller {
                 app.set_stations_open(open.contains(&"stations"));
                 app.set_albums_open(open.contains(&"albums"));
             }
-            app.set_tracks_view(view(saved(TRACKS_VIEW).as_deref()));
-            app.set_groups_view(view(saved(GROUPS_VIEW).as_deref()));
+            app.set_tracks_view(ViewMode::named(saved(TRACKS_VIEW).as_deref()));
+            app.set_groups_view(ViewMode::named(saved(GROUPS_VIEW).as_deref()));
         });
     }
 
@@ -48,7 +49,7 @@ impl Controller {
         ];
         let open: Vec<_> = lists.into_iter().filter(|(open, _)| *open).map(|(_, name)| name).collect();
         let open = open.join(" ");
-        let (tracks, groups) = (view_name(app.get_tracks_view()), view_name(app.get_groups_view()));
+        let (tracks, groups) = (app.get_tracks_view().name(), app.get_groups_view().name());
         self.save(vec![(OPEN_LISTS, open), (TRACKS_VIEW, tracks.into()), (GROUPS_VIEW, groups.into())]);
     }
 
@@ -57,6 +58,12 @@ impl Controller {
             log::warn!("{e}");
             None
         })
+    }
+
+    /// `default` until the user has decided.
+    pub(super) fn saved_switch(&self, key: &str, default: bool) -> bool {
+        // Whatever isn't the opposite is the default.
+        if self.saved(key).as_deref() == Some(yes_or_no(!default)) { !default } else { default }
     }
 
     pub(super) fn save(&self, values: Vec<(&'static str, String)>) {
@@ -76,19 +83,11 @@ impl Controller {
 
     pub(super) fn restore_settings(self: &Rc<Self>) {
         self.with_app(|app| {
-            app.set_close_action(match self.saved(CLOSE_ACTION).as_deref() {
-                Some("minimize") => CloseAction::Minimize,
-                Some("tray") => CloseAction::Tray,
-                _ => CloseAction::Quit,
-            });
-            app.set_start_action(match self.saved(START_ACTION).as_deref() {
-                Some("minimized") => StartAction::Minimized,
-                Some("tray") => StartAction::Tray,
-                _ => StartAction::Window,
-            });
-            app.set_show_tray(self.saved(SHOW_TRAY).as_deref() != Some("no"));
-            app.set_split_artists(self.saved(SPLIT_ARTISTS).as_deref() != Some("no"));
-            app.set_merge_artists(self.saved(MERGE_ARTISTS).as_deref() != Some("no"));
+            app.set_close_action(CloseAction::named(self.saved(CLOSE_ACTION).as_deref()));
+            app.set_start_action(StartAction::named(self.saved(START_ACTION).as_deref()));
+            app.set_show_tray(self.saved_switch(SHOW_TRAY, true));
+            app.set_split_artists(self.saved_switch(SPLIT_ARTISTS, true));
+            app.set_merge_artists(self.saved_switch(MERGE_ARTISTS, true));
         });
         self.show_sections(hidden_sections(&self.saved(HIDDEN_SECTIONS).unwrap_or_default()));
         self.restore_accent();
@@ -97,34 +96,9 @@ impl Controller {
     pub(super) fn save_window_options(self: &Rc<Self>) {
         let Some(ui) = self.ui.upgrade() else { return };
         let app = ui.global::<App>();
-        let close = match app.get_close_action() {
-            CloseAction::Quit => "quit",
-            CloseAction::Minimize => "minimize",
-            CloseAction::Tray => "tray",
-        };
-        let start = match app.get_start_action() {
-            StartAction::Window => "window",
-            StartAction::Minimized => "minimized",
-            StartAction::Tray => "tray",
-        };
-        let tray = if app.get_show_tray() { "yes" } else { "no" };
+        let (close, start) = (app.get_close_action().name(), app.get_start_action().name());
+        let tray = yes_or_no(app.get_show_tray());
         self.save(vec![(CLOSE_ACTION, close.into()), (START_ACTION, start.into()), (SHOW_TRAY, tray.into())]);
         self.refresh_tray();
-    }
-}
-
-fn view(name: Option<&str>) -> ViewMode {
-    match name {
-        Some("compact") => ViewMode::Compact,
-        Some("grid") => ViewMode::Grid,
-        _ => ViewMode::List,
-    }
-}
-
-fn view_name(view: ViewMode) -> &'static str {
-    match view {
-        ViewMode::List => "list",
-        ViewMode::Compact => "compact",
-        ViewMode::Grid => "grid",
     }
 }

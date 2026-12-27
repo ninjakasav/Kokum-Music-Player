@@ -1,5 +1,7 @@
 import { ListView } from "std-widgets.slint";
-import { App, ArtistTab, Item, Page, ProviderItem, SettingsTab, SourceItem, Theme, ViewMode } from "state.slint";
+import {
+    App, ArtistTab, Item, Page, ProviderItem, SettingsTab, SourceItem, Theme, TrackList, ViewMode
+} from "state.slint";
 import {
     AlbumCard, ChevronButton, CompactRow, Label, MediaCard, MediaRow, PillButton, TextField, TextLink,
     TrackMenu, ViewSwitch
@@ -63,7 +65,7 @@ component Carousel inherits VerticalLayout {
                 x: 0;
                 y: 0;
                 item: App.queue[i];
-                clicked => { App.play(-1, i); }
+                clicked => { App.play(TrackList.queue, i); }
             }
         }
         if App.queue.length == 0: Label {
@@ -115,7 +117,7 @@ export component HomePage inherits Flickable {
                             show-plays: section.show-plays;
                             show-detail: !section.show-plays;
                             current: App.has-track && self.item.id == App.now.id;
-                            clicked => { App.play(s, i); }
+                            clicked => { App.play-in-section(s, i); }
                         }
                     }
                 }
@@ -262,7 +264,7 @@ export component ExpandedSection inherits VerticalLayout {
         vertical-stretch: 1;
         items: root.queue ? App.queue : App.expanded-items;
         view: App.tracks-view;
-        picked(i) => { App.play(root.queue ? -1 : -3, i); }
+        picked(i) => { App.play(root.queue ? TrackList.queue : TrackList.expanded, i); }
     }
 }
 
@@ -278,7 +280,7 @@ export component ListPage inherits Rectangle {
         tracks: !App.list-is-groups;
         view: App.list-is-groups ? App.groups-view : App.tracks-view;
         picked(i) => {
-            if App.list-is-groups { App.open-group(i); } else { App.play(-2, i); }
+            if App.list-is-groups { App.open-group(i); } else { App.play(TrackList.page, i); }
         }
     }
 }

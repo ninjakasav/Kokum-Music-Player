@@ -3,10 +3,12 @@
 mod accent;
 mod art;
 mod autoplay;
+mod choice;
 mod controller;
 mod demo;
 mod identity;
 mod install;
+mod latest;
 mod listening;
 #[cfg_attr(windows, path = "media_none.rs")]
 mod media;

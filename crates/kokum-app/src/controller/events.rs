@@ -4,13 +4,13 @@ use std::rc::Rc;
 
 use kokum_core::{LibraryTrack, PlaybackReport};
 use kokum_player::Event;
-use slint::{ComponentHandle, Image};
+use slint::Image;
 
 use super::Controller;
 use crate::art;
 use crate::listening::Listening;
 use crate::model::{ItemModel, Rows, time, track_item};
-use crate::{App, Item, Page};
+use crate::{Item, Page};
 
 impl Controller {
     pub(super) fn player_event(self: &Rc<Self>, event: Event) {
@@ -127,7 +127,7 @@ impl Controller {
         // The queue's copy may be older than the last change.
         self.tracks_changed(vec![id]);
         self.report(track, PlaybackReport::Started);
-        if changed && self.ui.upgrade().is_some_and(|ui| ui.global::<App>().get_page() == Page::Home) {
+        if changed && self.is_on(Page::Home) {
             self.refresh_home(false);
         }
     }
@@ -200,7 +200,7 @@ impl Controller {
                 }
                 if report == PlaybackReport::Played {
                     c.tracks_changed(vec![id]);
-                    if c.ui.upgrade().is_some_and(|ui| ui.global::<App>().get_page() == Page::Home) {
+                    if c.is_on(Page::Home) {
                         c.refresh_home(false);
                     }
                 }

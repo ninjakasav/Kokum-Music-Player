@@ -1,6 +1,6 @@
 //! Pages, their lists, search, and the order of a list.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use kokum_core::{Group, GroupBy, Library, LibraryTrack, Result, TrackQuery};
@@ -9,6 +9,7 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 use super::Controller;
 use crate::art::Artwork;
 use crate::autoplay;
+use crate::latest::Latest;
 use crate::model::{ItemModel, Rows};
 use crate::order::Order;
 use crate::{App, Page, tray};
@@ -22,8 +23,8 @@ pub(super) struct Browser {
     query: RefCell<Option<TrackQuery>>,
     /// Of the pages where it was changed.
     orders: RefCell<Vec<(Page, Order)>>,
-    /// Rises with every change of the list, so that late results are dropped.
-    version: Cell<u32>,
+    /// Which rows were asked for last.
+    asked: Latest,
 }
 
 impl Browser {
@@ -34,7 +35,7 @@ impl Browser {
             list: RefCell::new(empty),
             query: RefCell::default(),
             orders: RefCell::default(),
-            version: Cell::default(),
+            asked: Latest::default(),
         }
     }
 
@@ -95,6 +96,10 @@ impl Controller {
         self.ui.upgrade().map(|ui| ui.global::<App>().get_page())
     }
 
+    pub(super) fn is_on(&self, page: Page) -> bool {
+        self.page() == Some(page)
+    }
+
     /// The order of the page's list, if it can be changed.
     fn order(&self) -> Option<Order> {
         let page = self.page()?;
@@ -145,8 +150,7 @@ impl Controller {
         query: Option<TrackQuery>,
         rows: impl FnOnce(&Library) -> Result<Rows> + Send + 'static,
     ) {
-        let version = self.browser.version.get() + 1;
-        self.browser.version.set(version);
+        let ticket = self.browser.asked.next();
         self.title(title);
         let order = self.order();
         self.with_app(|app| {
@@ -164,7 +168,7 @@ impl Controller {
             Ok(rows)
         };
         self.query(rows, move |c, rows| {
-            if c.browser.version.get() == version {
+            if c.browser.asked.is(ticket) {
                 *c.browser.whole.borrow_mut() = ItemModel::new(rows, &c.artwork);
                 c.with_app(|app| app.set_list_is_groups(query.is_none()));
                 *c.browser.query.borrow_mut() = query;
@@ -194,7 +198,7 @@ impl Controller {
     pub(super) fn open_group(&self, row: usize) {
         let list = self.browser.list.borrow().clone();
         let Some(group) = list.group(row) else { return };
-        match self.ui.upgrade().map(|ui| ui.global::<App>().get_page()) {
+        match self.page() {
             Some(Page::Albums | Page::Artist) => self.show_album(group),
             Some(Page::Artists) => self.open_artist(group),
             _ => self.show_page(&group.name, TrackQuery::Genre(group.name.clone())),
@@ -255,7 +259,7 @@ impl Controller {
     }
 
     pub fn search(&self, text: &str) {
-        let Some(page) = self.ui.upgrade().map(|ui| ui.global::<App>().get_page()) else { return };
+        let Some(page) = self.page() else { return };
         match page {
             // They have no list of their own.
             Page::Home | Page::Settings | Page::Search => {}
@@ -277,7 +281,7 @@ impl Controller {
         self.refresh_sources();
         self.refresh_playlists();
         self.refresh_recent_albums();
-        let Some(page) = self.ui.upgrade().map(|ui| ui.global::<App>().get_page()) else { return };
+        let Some(page) = self.page() else { return };
         match page {
             Page::Home => self.refresh_home(false),
             Page::Favorites => self.show_tracks("Favorites", TrackQuery::Favorites),

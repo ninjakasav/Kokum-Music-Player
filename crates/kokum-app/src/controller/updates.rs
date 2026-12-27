@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use kokum_core::update::{self, Release};
 
 use super::{Controller, post};
+use crate::choice::yes_or_no;
 use crate::install::Install;
 
 /// "yes" to look once a day.
@@ -27,7 +28,7 @@ pub(super) struct Updates {
 
 impl Controller {
     pub(super) fn restore_updates(&self) {
-        let auto = self.saved(AUTO).as_deref() == Some("yes");
+        let auto = self.saved_switch(AUTO, false);
         self.updates.auto.set(auto);
         self.with_app(|app| app.set_update_auto(auto));
         if let Some((time, release)) = self.saved(LATEST).as_deref().and_then(read) {
@@ -43,7 +44,7 @@ impl Controller {
     pub(super) fn set_auto_update(&self, auto: bool) {
         self.updates.auto.set(auto);
         self.with_app(|app| app.set_update_auto(auto));
-        self.save(vec![(AUTO, if auto { "yes" } else { "no" }.into())]);
+        self.save(vec![(AUTO, yes_or_no(auto).into())]);
         self.check_daily();
     }
 

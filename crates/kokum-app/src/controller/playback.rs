@@ -2,38 +2,43 @@
 
 use std::time::Duration;
 
+use kokum_core::LibraryTrack;
 use kokum_player::Repeat;
 use slint::ComponentHandle;
 use slint::platform::{PointerEventButton, WindowEvent};
 
 use super::{Controller, REPEAT, VOLUME, post};
-use crate::{App, RepeatMode, TrackAction};
+use crate::choice::Choice;
+use crate::{App, RepeatMode, TrackAction, TrackList};
 
 impl Controller {
-    /// See `App.play` for the meaning of `section`.
-    pub(super) fn play(&self, section: i32, index: usize) {
-        let mut has_an_order = false;
-        let mut tracks = match section {
-            -1 => return self.player.jump(index),
-            -2 => {
-                has_an_order = self.browser.has_an_order();
-                self.browser.tracks()
+    pub(super) fn play(&self, list: TrackList, row: usize) {
+        match list {
+            TrackList::Queue => self.player.jump(row),
+            TrackList::Page => self.play_from(self.browser.tracks(), row, self.browser.has_an_order()),
+            TrackList::Expanded => {
+                let tracks = self.expanded.borrow().tracks();
+                self.play_from(tracks, row, false);
             }
-            -3 => self.expanded.borrow().tracks(),
-            _ => match self.sections.borrow().get(section as usize) {
-                Some(section) => section.model.tracks(),
-                None => return,
-            },
-        };
-        if index >= tracks.len() {
+        }
+    }
+
+    pub(super) fn play_in_section(&self, section: usize, row: usize) {
+        let tracks = self.sections.borrow().get(section).map(|s| s.model.tracks());
+        self.play_from(tracks.unwrap_or_default(), row, false);
+    }
+
+    /// Those that have an order are heard in it; otherwise Autoplay goes on from the one track.
+    fn play_from(&self, mut tracks: Vec<LibraryTrack>, row: usize, has_an_order: bool) {
+        if row >= tracks.len() {
             return;
         }
         self.autoplay.borrow_mut().restart(!has_an_order);
         if has_an_order {
-            self.player.play(tracks, index);
+            self.player.play(tracks, row);
         } else {
             // Autoplay finds the rest as soon as it plays.
-            self.player.play(vec![tracks.swap_remove(index)], 0);
+            self.player.play(vec![tracks.swap_remove(row)], 0);
         }
     }
 
@@ -115,14 +120,14 @@ impl Controller {
 
     pub(super) fn cycle_repeat(&self) {
         self.with_app(|app| {
-            let (mode, repeat) = match app.get_repeat() {
-                RepeatMode::Off => (RepeatMode::All, Repeat::All),
-                RepeatMode::All => (RepeatMode::One, Repeat::One),
-                RepeatMode::One => (RepeatMode::Off, Repeat::Off),
+            let mode = match app.get_repeat() {
+                RepeatMode::Off => RepeatMode::All,
+                RepeatMode::All => RepeatMode::One,
+                RepeatMode::One => RepeatMode::Off,
             };
             app.set_repeat(mode);
-            self.player.set_repeat(repeat);
-            self.save(vec![(REPEAT, repeat_name(mode).into())]);
+            self.player.set_repeat(repeat(mode));
+            self.save(vec![(REPEAT, mode.name().into())]);
         });
         self.extend_queue();
     }
@@ -156,10 +161,10 @@ impl Controller {
     }
 }
 
-fn repeat_name(mode: RepeatMode) -> &'static str {
+pub(super) fn repeat(mode: RepeatMode) -> Repeat {
     match mode {
-        RepeatMode::Off => "off",
-        RepeatMode::All => "all",
-        RepeatMode::One => "one",
+        RepeatMode::Off => Repeat::Off,
+        RepeatMode::All => Repeat::All,
+        RepeatMode::One => Repeat::One,
     }
 }

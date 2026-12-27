@@ -9,6 +9,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::Controller;
 use crate::art::Artwork;
+use crate::choice::yes_or_no;
 use crate::model::{ItemModel, Rows};
 use crate::{App, ArtistRule, ArtistTab, Page};
 
@@ -102,8 +103,7 @@ impl Controller {
     pub(super) fn save_artist_options(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
         let app = ui.global::<App>();
-        let value = |on| if on { "yes" } else { "no" };
-        let (split, merge) = (value(app.get_split_artists()), value(app.get_merge_artists()));
+        let (split, merge) = (yes_or_no(app.get_split_artists()), yes_or_no(app.get_merge_artists()));
         self.change_artists(None, move |library| {
             let mut db = library.db();
             db.set_preference(SPLIT_ARTISTS, split)?;
@@ -125,8 +125,7 @@ impl Controller {
             },
             |c, artist| {
                 c.refresh_artist_rules();
-                let on_page = c.ui.upgrade().is_some_and(|ui| ui.global::<App>().get_page() == Page::Artist);
-                if let Some(artist) = artist.filter(|_| on_page) {
+                if let Some(artist) = artist.filter(|_| c.is_on(Page::Artist)) {
                     c.open_artist(artist);
                 }
             },

@@ -1,9 +1,10 @@
 //! The queue and the place in it, kept for the next start.
 
 use kokum_core::LibraryTrack;
-use kokum_player::Repeat;
 
+use super::playback::repeat;
 use super::{Controller, REPEAT, VOLUME};
+use crate::choice::Choice;
 use crate::listening::Listening;
 use crate::saved::{self, Place};
 use crate::{Page, RepeatMode};
@@ -19,13 +20,9 @@ impl Controller {
                 app.set_volume(volume);
             }
             self.player.set_volume(app.get_volume());
-            let (mode, repeat) = match self.saved(REPEAT).as_deref() {
-                Some("all") => (RepeatMode::All, Repeat::All),
-                Some("one") => (RepeatMode::One, Repeat::One),
-                _ => (RepeatMode::Off, Repeat::Off),
-            };
+            let mode = RepeatMode::named(self.saved(REPEAT).as_deref());
             app.set_repeat(mode);
-            self.player.set_repeat(repeat);
+            self.player.set_repeat(repeat(mode));
         });
         self.query(
             |library| {
@@ -70,7 +67,7 @@ impl Controller {
         self.position(ms, track.duration_ms);
         self.update_media(Some(false));
         self.load_cover(track);
-        if self.page() == Some(Page::Home) {
+        if self.is_on(Page::Home) {
             self.refresh_home(false);
         }
     }

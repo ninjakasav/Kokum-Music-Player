@@ -110,6 +110,9 @@ export enum Entry { playlist, station }
 
 export enum EntryAction { edit, choose-art, remove-art, remove }
 
+// Where a track is that was clicked: the page's list, or the Home section that fills the page.
+export enum TrackList { queue, page, expanded }
+
 // From a track's menu.
 export enum TrackAction { favorite, play-next, play-last, remove-from-playlist }
 
@@ -272,9 +275,8 @@ export global App {
     // Merges the shown artist into one of the matches.
     callback merge-artist(int);
     callback separate-artist(name: string);
-    // Plays an item of the queue (section -1), of a Home section, of the list (section -2),
-    // or of the expanded section (section -3).
-    callback play(section: int, index: int);
+    callback play(TrackList, row: int);
+    callback play-in-section(section: int, row: int);
     callback track-action(TrackAction, track: int);
     callback add-to-playlist(track: int, playlist: int);
     // With this track, or 0.

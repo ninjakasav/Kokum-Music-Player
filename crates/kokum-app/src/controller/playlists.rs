@@ -134,7 +134,7 @@ impl Controller {
     /// Shows the change, and tells the sources that it is about.
     fn playlists_changed(&self, sources: Vec<i64>) {
         self.refresh_playlists();
-        if self.ui.upgrade().is_some_and(|ui| ui.global::<App>().get_page() == Page::Playlist) {
+        if self.is_on(Page::Playlist) {
             self.refresh_open_playlist();
         }
         sources.into_iter().for_each(|id| self.sync_playlists(id, true));

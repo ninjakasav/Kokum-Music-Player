@@ -43,6 +43,7 @@ use self::visualizer::Visualizer;
 use self::window::WindowState;
 use crate::art::{self, Artwork};
 use crate::autoplay::Autoplay;
+use crate::latest::Latest;
 use crate::listening::Listening;
 use crate::media::Media;
 use crate::model::{ItemModel, Rows};
@@ -117,7 +118,7 @@ pub struct Controller {
     syncing: RefCell<HashSet<i64>>,
     /// Sources whose playlists are being synced, once per request.
     playlist_syncs: RefCell<Vec<i64>>,
-    message_version: Cell<u32>,
+    messages: Latest,
     window: WindowState,
     favorites_timer: slint::Timer,
     visualizer: Visualizer,
@@ -186,7 +187,7 @@ pub fn start(
         form: RefCell::default(),
         syncing: RefCell::default(),
         playlist_syncs: RefCell::default(),
-        message_version: Cell::default(),
+        messages: Latest::default(),
         favorites_timer: slint::Timer::default(),
     });
     ui.global::<App>().set_anchored(anchor != Anchor::Unsupported);
@@ -269,7 +270,8 @@ impl Controller {
         on!(on_save_artist_options, |c| c.save_artist_options());
         on!(on_remove_artist_rule, |c, name| c.remove_artist_rule(name.into()));
         on!(on_search, |c, text| c.search(&text));
-        on!(on_play, |c, section, index| c.play(section, index as usize));
+        on!(on_play, |c, list, row| c.play(list, row as usize));
+        on!(on_play_in_section, |c, section, row| c.play_in_section(section as usize, row as usize));
         on!(on_track_action, |c, action, track| c.track_action(action, track.into()));
         on!(on_add_to_playlist, |c, track, playlist| c.add_to_playlist(track.into(), playlist.into()));
         on!(on_new_playlist, |c, track| c.new_playlist(track.into()));
@@ -356,11 +358,10 @@ impl Controller {
 
     fn message(&self, text: &str) {
         self.with_app(|app| app.set_message(text.into()));
-        let version = self.message_version.get() + 1;
-        self.message_version.set(version);
+        let ticket = self.messages.next();
         slint::Timer::single_shot(Duration::from_secs(6), move || {
             post(move |c| {
-                if c.message_version.get() == version {
+                if c.messages.is(ticket) {
                     c.with_app(|app| app.set_message("".into()));
                 }
             });

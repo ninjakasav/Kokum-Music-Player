@@ -1,11 +1,10 @@
 //! Favorites, and showing a changed track wherever it appears.
 
 use kokum_core::{Library, LibraryTrack, TrackQuery};
-use slint::ComponentHandle;
 
 use super::Controller;
+use crate::Page;
 use crate::model::track_item;
-use crate::{App, Page};
 
 impl Controller {
     pub(super) fn toggle_favorite(&self) {
@@ -53,7 +52,7 @@ impl Controller {
 
     fn favorites_changed(&self, ids: Vec<i64>) {
         self.tracks_changed(ids);
-        if self.ui.upgrade().is_some_and(|ui| ui.global::<App>().get_page() == Page::Favorites) {
+        if self.is_on(Page::Favorites) {
             self.show_tracks("Favorites", TrackQuery::Favorites);
         }
     }

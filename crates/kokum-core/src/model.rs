@@ -189,3 +189,16 @@ pub enum TrackQuery {
     Genre(String),
     Playlist(i64),
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_playlist_sync_survives_saving_and_reading() {
+        for sync in [PlaylistSync::Off, PlaylistSync::FromServer, PlaylistSync::Both] {
+            assert_eq!(PlaylistSync::named(sync.name()), sync);
+        }
+        assert_eq!(PlaylistSync::named("from the future"), PlaylistSync::Off);
+    }
+}
