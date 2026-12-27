@@ -24,7 +24,7 @@ The library is a set of **sources**. Each source is one configured instance of a
 
 | Kind | Provider | Notes | Status |
 |---|---|---|---|
-| `local-folder` | Local folder | Reads tags; rescans only re-read changed files. | done |
+| `local-folder` | Local folder | Reads tags; rescans only re-read changed files. A folder without any music left, such as a mount point without its drive, means "offline". | done |
 | `network-folder` | Network folder | An SMB/NFS/WebDAV share **mounted by the OS** (a mount point or UNC path). An empty or missing mount means "offline", not "everything was deleted". | done |
 | `navidrome` | Navidrome | Subsonic API; fetches the whole library in pages through `search3`. | done |
 | `subsonic` | Subsonic | Any Subsonic-compatible server (Gonic, Airsonic, ...); walks the album list. | done |

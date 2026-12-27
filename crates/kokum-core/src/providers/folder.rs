@@ -147,9 +147,13 @@ impl LibraryProvider for FolderProvider {
             track.version = Some(version);
             sink(ScanItem::Track(Box::new(track)))?;
         }
-        // An unmounted share looks like an empty folder.
-        if found == 0 && !known.is_empty() && self.place == Place::Network {
-            return Err(Error::Offline(format!("{} is empty. Is the share mounted?", self.root.display())));
+        // A mount point without its share or drive looks like an empty folder.
+        if found == 0 && !known.is_empty() {
+            let hint = match self.place {
+                Place::Local => "Is its drive connected? If you deleted the music, remove this source",
+                Place::Network => "Is the share mounted?",
+            };
+            return Err(Error::Offline(format!("there is no music in {}. {hint}", self.root.display())));
         }
         Ok(result)
     }

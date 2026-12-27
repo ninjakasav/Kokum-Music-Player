@@ -109,6 +109,37 @@ fn an_unmounted_network_share_keeps_its_tracks() {
     assert_eq!(titles(&library, TrackQuery::All), ["One"]);
 }
 
+/// Such as a mount point without its drive. A sync at the next start must not take everything away.
+#[test]
+fn an_emptied_local_folder_keeps_its_tracks() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("one.wav");
+    write_wav(&file, "One", "Ann");
+    let (library, _) = library();
+    let id =
+        library.add_source("local-folder", "", &settings(&[("path", dir.path().to_str().unwrap())])).unwrap();
+    // Without any music so far, that is no failure.
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(sync(&library, id).unwrap(), SyncReport { found: 0, removed: 0, complete: true });
+    write_wav(&file, "One", "Ann");
+    sync(&library, id).unwrap();
+    let track = library.db().tracks(&TrackQuery::All, None).unwrap().remove(0);
+    library.set_favorite(&track, true).unwrap();
+    library.report_playback(&track, PlaybackReport::Played).unwrap();
+
+    std::fs::remove_file(&file).unwrap();
+    // Other files, such as a note on the mount point, are no music.
+    std::fs::write(dir.path().join("readme.txt"), "").unwrap();
+    assert!(matches!(sync(&library, id), Err(Error::Offline(_))));
+    assert_eq!(titles(&library, TrackQuery::Favorites), ["One"]);
+    assert!(library.db().sources().unwrap()[0].error.as_ref().unwrap().contains("drive"));
+
+    write_wav(&file, "One", "Ann");
+    sync(&library, id).unwrap();
+    let back = library.db().tracks(&TrackQuery::All, None).unwrap().remove(0);
+    assert_eq!((back.id, back.favorite, back.play_count), (track.id, true, 1));
+}
+
 struct Request {
     line: String,
     authorization: String,
