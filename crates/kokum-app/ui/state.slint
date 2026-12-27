@@ -509,6 +509,15 @@ export global Sound {
     callback confirm-fill();
 }
 
+export enum SleepUntil { off, track, album }
+
+export global Sleep {
+    // What is left of the sleep timer; empty if it is off.
+    in property <string> text;
+    callback after-minutes(int);
+    callback until(SleepUntil);
+}
+
 export struct EqBand {
     // Its frequency.
     name: string,

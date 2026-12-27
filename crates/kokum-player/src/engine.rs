@@ -55,6 +55,11 @@ pub struct Engine {
     /// The current track was restored, and goes on from here once it is played.
     resume: Option<u64>,
     paused: bool,
+    /// The next track waits once this one has ended.
+    stop_after: bool,
+    /// From 0 to 1, as is what it is lowered by.
+    volume: f32,
+    fade: f32,
     /// The last one reported.
     stream_title: String,
     /// After `mpv`, which must be gone before the pipe it writes to.
@@ -148,6 +153,9 @@ impl Engine {
             pending_seek: None,
             resume: None,
             paused: false,
+            stop_after: false,
+            volume: 1.0,
+            fade: 1.0,
             stream_title: String::new(),
             sound: SoundChain::default(),
             output: Output::new(options.silent),
@@ -274,8 +282,8 @@ impl Engine {
         }
         self.preloaded = None;
         try_mpv("playlist-clear", self.mpv.command("playlist-clear", &[]));
-        if self.live() {
-            // A station that breaks off must not turn into the next one.
+        // A station that breaks off must not turn into the next one.
+        if self.live() || self.stop_after {
             return;
         }
         let mut next = self.queue.after_end();
@@ -421,8 +429,21 @@ impl Engine {
                 self.started = false;
                 self.entry = None;
                 (self.on_event)(Event::Stopped);
+                if std::mem::take(&mut self.stop_after) {
+                    self.wait_with_next();
+                }
             }
         }
+    }
+
+    /// The track that would have followed waits at its beginning.
+    fn wait_with_next(&mut self) {
+        let Some(position) = self.queue.after_end() else { return };
+        self.queue.move_to(position);
+        let Some(track) = self.queue.current().cloned() else { return };
+        self.resume = Some(0);
+        self.report_queue();
+        (self.on_event)(Event::Restored { track, ms: 0 });
     }
 
     fn report_stream_title(&mut self) {

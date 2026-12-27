@@ -178,6 +178,15 @@ impl Player {
     pub fn set_volume(&self, volume: f32) {
         self.send(Command::Sound(SoundCommand::Volume(volume)));
     }
+    /// Makes everything quieter for a while, from 1 to 0, whatever the volume is.
+    pub fn set_fade(&self, fade: f32) {
+        self.send(Command::Sound(SoundCommand::Fade(fade)));
+    }
+    /// Stops when the current track has ended. The next one then waits, as after [`Player::restore`]. This
+    /// holds for one stop, and for whatever track is the current one by then.
+    pub fn stop_after_track(&self, on: bool) {
+        self.send(Command::StopAfter(on));
+    }
     pub fn set_shuffle(&self, on: bool) {
         self.send(Command::Queue(QueueCommand::Shuffle(on)));
     }

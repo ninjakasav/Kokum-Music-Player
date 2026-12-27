@@ -23,6 +23,7 @@ mod saved;
 mod secrets;
 mod selection;
 mod session;
+mod sleep;
 mod surround;
 mod tray;
 mod visual;

@@ -1,0 +1,48 @@
+import { App, Sleep, SleepUntil } from "state.slint";
+import { IconButton, PillButton } from "widgets.slint";
+
+// A moon, with what is left once the timer is set. Its menu sets it.
+export component SleepButton inherits VerticalLayout {
+    alignment: center;
+    menu := ContextMenuArea {
+        Menu {
+            if Sleep.text != "": MenuItem {
+                title: "Turn off sleep timer";
+                activated => { Sleep.until(SleepUntil.off); }
+            }
+            if Sleep.text != "": MenuSeparator { }
+            for minutes in [15, 30, 45, 60]: MenuItem {
+                title: "Sleep in " + minutes + " minutes";
+                activated => { Sleep.after-minutes(minutes); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: "At the end of the track";
+                enabled: App.has-track && !App.live;
+                activated => { Sleep.until(SleepUntil.track); }
+            }
+            MenuItem {
+                title: "At the end of the album";
+                enabled: App.has-track && !App.live && App.now.album != "";
+                activated => { Sleep.until(SleepUntil.album); }
+            }
+        }
+        HorizontalLayout {
+            if Sleep.text == "": IconButton {
+                width: 24px;
+                icon-size: 13px;
+                icon: @image-url("icons/moon.svg");
+                label: "Sleep timer";
+                clicked => { menu.show({ x: 0, y: self.height + 4px }); }
+            }
+            if Sleep.text != "": PillButton {
+                height: 24px;
+                icon: @image-url("icons/moon.svg");
+                text: Sleep.text;
+                label: "Sleep timer: " + Sleep.text;
+                active: true;
+                clicked => { menu.show({ x: 0, y: self.height + 4px }); }
+            }
+        }
+    }
+}

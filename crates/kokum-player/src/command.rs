@@ -18,6 +18,8 @@ pub enum Command {
     Previous,
     Seek(u64),
     SeekBy(i64),
+    /// The next track waits once the current one has ended.
+    StopAfter(bool),
     /// mpv has events waiting.
     Wake,
     Quit,
@@ -52,6 +54,8 @@ pub enum QueueCommand {
 
 pub enum SoundCommand {
     Volume(f32),
+    /// Comes on top of the volume.
+    Fade(f32),
     Equalizer(Gains),
     Device(Option<Device>),
     ReplayGain(ReplayGain),

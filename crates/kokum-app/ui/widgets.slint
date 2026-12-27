@@ -201,6 +201,8 @@ export component TextField inherits Rectangle {
 
 export component PillButton inherits Rectangle {
     in property <string> text;
+    // For screen readers, if the text doesn't say enough.
+    in property <string> label: root.text;
     in property <bool> active;
     in property <bool> primary;
     in property <bool> enabled: true;
@@ -215,7 +217,7 @@ export component PillButton inherits Rectangle {
         : area.has-hover ? Theme.surface-5 : Theme.surface-3;
     opacity: root.enabled ? 1 : 0.5;
     accessible-role: button;
-    accessible-label: root.text;
+    accessible-label: root.label;
     accessible-action-default => { area.clicked(); }
     property <color> tint: root.primary ? Theme.on-accent : root.active ? Theme.accent : Theme.text;
     HorizontalLayout {

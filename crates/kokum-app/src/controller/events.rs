@@ -37,6 +37,7 @@ impl Controller {
                 let added = self.autoplay.borrow().waiting(&upcoming).len();
                 self.with_app(|app| app.set_autoplay_count(added as i32));
                 *self.queue.borrow_mut() = upcoming;
+                self.follow_sleep();
                 self.extend_queue();
             }
             Event::Changed(snapshot) => {
@@ -56,12 +57,7 @@ impl Controller {
                     self.save_queue();
                 }
             }
-            Event::Stopped => {
-                self.listening.borrow_mut().end();
-                self.save_queue();
-                self.with_app(|app| app.set_playing(false));
-                self.update_media(None);
-            }
+            Event::Stopped => self.stopped(),
             Event::StreamTitle(title) => self.stream_title(&title),
             Event::Failed { track, reason } if track.is_radio() => {
                 self.message(&format!("Couldn\u{2019}t play \u{201c}{}\u{201d}: {reason}", track.title));
@@ -73,6 +69,14 @@ impl Controller {
         if changes_tray {
             self.update_tray();
         }
+    }
+
+    fn stopped(&self) {
+        self.listening.borrow_mut().end();
+        self.save_queue();
+        self.with_app(|app| app.set_playing(false));
+        self.update_media(None);
+        self.sleep_stopped();
     }
 
     /// With as many tracks as before, the list keeps its scroll position.

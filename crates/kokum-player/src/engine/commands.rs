@@ -39,6 +39,12 @@ impl Engine {
             }
             Command::Seek(ms) => self.seek(ms),
             Command::SeekBy(ms) => self.seek(self.position_ms().saturating_add_signed(ms)),
+            Command::StopAfter(on) => {
+                if on != self.stop_after {
+                    self.stop_after = on;
+                    self.preload();
+                }
+            }
             Command::Wake | Command::Quit => {}
         }
     }
@@ -91,9 +97,13 @@ impl Engine {
 
     fn change_sound(&mut self, command: SoundCommand) {
         match command {
-            // mpv's scale is already perceptual.
             SoundCommand::Volume(volume) => {
-                try_mpv("volume", self.mpv.set_property("volume", f64::from(volume.clamp(0.0, 1.0)) * 100.0));
+                self.volume = volume;
+                self.set_loudness();
+            }
+            SoundCommand::Fade(fade) => {
+                self.fade = fade;
+                self.set_loudness();
             }
             SoundCommand::Equalizer(gains) => self.sound.equalize(&self.mpv, gains),
             SoundCommand::Device(device) => {
@@ -125,6 +135,12 @@ impl Engine {
             }
             SoundCommand::MeasureLevels(on) => self.sound.measure(&self.mpv, on),
         }
+    }
+
+    fn set_loudness(&self) {
+        // mpv's scale is already perceptual.
+        let volume = f64::from(self.volume.clamp(0.0, 1.0) * self.fade.clamp(0.0, 1.0)) * 100.0;
+        try_mpv("volume", self.mpv.set_property("volume", volume));
     }
 
     fn restore(&mut self, snapshot: Snapshot, tracks: Vec<Option<LibraryTrack>>, ms: u64) {

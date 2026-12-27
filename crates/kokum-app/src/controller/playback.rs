@@ -134,6 +134,7 @@ impl Controller {
             self.player.set_repeat(repeat(mode));
             self.save(vec![(REPEAT, mode.name().into())]);
         });
+        self.follow_sleep();
         self.extend_queue();
     }
 

@@ -31,6 +31,7 @@ mod playlists;
 mod resume;
 mod selection;
 mod settings;
+mod sleep;
 mod smart;
 mod sound;
 mod sources;
@@ -63,6 +64,7 @@ use self::find::Finding;
 use self::lyrics::LyricsView;
 use self::moves::Moves;
 use self::selection::Selecting;
+use self::sleep::SleepState;
 use self::smart::SmartState;
 use self::sound::SoundState;
 use self::updates::Updates;
@@ -153,6 +155,7 @@ pub struct Controller {
     smart: SmartState,
     sound: SoundState,
     equalizer: EqualizerState,
+    sleep: SleepState,
     window: WindowState,
     favorites_timer: slint::Timer,
     visualizer: Visualizer,
@@ -209,6 +212,7 @@ pub fn start(
         smart: SmartState::default(),
         sound: SoundState::default(),
         equalizer: EqualizerState::default(),
+        sleep: SleepState::default(),
         expanded: RefCell::new(ItemModel::new(Rows::Tracks(Vec::new()), &artwork)),
         recent_albums: RefCell::new(ItemModel::new(Rows::Groups(Vec::new()), &artwork)),
         stations: RefCell::default(),
@@ -362,6 +366,7 @@ impl Controller {
         self.connect_smart(ui);
         self.connect_sound(ui);
         self.connect_equalizer(ui);
+        self.connect_sleep(ui);
         let weak = Rc::downgrade(self);
         // From the taskbar or the keyboard, or because the session ends.
         ui.window().on_close_requested(move || {

@@ -272,6 +272,38 @@ fn levels_match_what_is_heard() {
     }
 }
 
+#[test]
+fn stops_after_the_track_and_waits_with_the_next() {
+    let dir = tempfile::tempdir().unwrap();
+    let (player, events) = player();
+    let tracks: Vec<_> = (1..=3).map(|i| track(dir.path(), i, 1500)).collect();
+    player.play(tracks, 0);
+    until(&events, |e| matches!(e, Event::Position { ms, .. } if *ms > 0));
+    // By now the next one is ready to follow without a gap.
+    player.stop_after_track(true);
+    let seen = until(&events, |e| matches!(e, Event::Restored { .. }));
+    assert!(started(&seen).is_empty());
+    assert!(seen.contains(&Event::Stopped));
+    assert!(matches!(seen.last(), Some(Event::Restored { track, ms: 0 }) if track.id == 2));
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(events.try_iter().all(|e| !matches!(e, Event::Started(_) | Event::Position { .. })));
+    // It was for this one time.
+    player.toggle();
+    assert_eq!(started(&until(&events, |e| *e == Event::Stopped)), [2, 3]);
+}
+
+#[test]
+fn stopping_after_the_track_can_be_called_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let (player, events) = player();
+    let tracks: Vec<_> = (1..=2).map(|i| track(dir.path(), i, 1500)).collect();
+    player.play(tracks, 0);
+    player.stop_after_track(true);
+    until(&events, |e| matches!(e, Event::Position { ms, .. } if *ms > 0));
+    player.stop_after_track(false);
+    assert_eq!(started(&until(&events, |e| *e == Event::Stopped)), [2]);
+}
+
 #[cfg(unix)]
 #[test]
 fn the_equalizer_changes_what_is_heard() {

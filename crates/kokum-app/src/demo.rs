@@ -302,6 +302,11 @@ pub fn present(page: Option<&str>) {
                 c.show_update(&release, &install);
                 c.open_settings(SettingsTab::About);
             }
+            "sleep" => c.sleep_after(30),
+            "mini-sleep" => {
+                c.sleep_after(30);
+                c.set_mini(true);
+            }
             "equalizer" => {
                 c.switch_equalizer(true);
                 c.choose_preset(6);
