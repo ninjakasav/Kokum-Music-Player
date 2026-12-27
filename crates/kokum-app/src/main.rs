@@ -30,7 +30,13 @@ use kokum_core::secrets::MemorySecrets;
 use kokum_core::{Library, ProviderRegistry};
 use slint::ComponentHandle;
 
-slint::include_modules!();
+pub use ui::*;
+
+/// What Slint makes of the files in `ui`.
+#[allow(clippy::all, clippy::todo, clippy::unwrap_used, clippy::too_many_lines, unused_qualifications)]
+mod ui {
+    slint::include_modules!();
+}
 
 const HELP: &str = "Kokum, a music player
 

@@ -1,0 +1,4 @@
+# Longer functions need an `expect` with a reason.
+too-many-lines-threshold = 60
+allow-unwrap-in-tests = true
+allow-dbg-in-tests = false

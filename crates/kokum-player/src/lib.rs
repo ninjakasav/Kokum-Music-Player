@@ -123,16 +123,16 @@ pub struct Player {
 impl Player {
     /// `resolve` turns a track into something to open; it and `on_event` run on the player's thread.
     pub fn new(
-        options: Options,
+        options: &Options,
         resolve: impl Fn(&LibraryTrack) -> Result<StreamSource, String> + Send + 'static,
         on_event: impl FnMut(Event) + Send + 'static,
     ) -> Result<Self, Error> {
         let (commands, receiver) = channel();
         let wake = commands.clone();
-        let engine = engine::Engine::new(&options, wake, Box::new(resolve), Box::new(on_event))?;
+        let engine = engine::Engine::new(options, wake, Box::new(resolve), Box::new(on_event))?;
         let thread = std::thread::Builder::new()
             .name("player".into())
-            .spawn(move || engine.run(receiver))
+            .spawn(move || engine.run(&receiver))
             .expect("the player thread starts");
         Ok(Self { commands, thread: Some(thread) })
     }

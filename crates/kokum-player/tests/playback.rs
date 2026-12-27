@@ -1,5 +1,8 @@
 //! Plays real files through libmpv, without a sound device.
 
+// The helpers count as tests, too.
+#![allow(clippy::unwrap_used, clippy::too_many_lines)]
+
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::path::Path;
@@ -49,7 +52,7 @@ fn player() -> (Player, Receiver<Event>) {
         "unresolvable" => Err("offline".to_string()),
         path => Ok(StreamSource { location: path.into(), headers: vec![] }),
     };
-    let player = Player::new(Options { silent: true }, resolve, move |e| drop(sender.send(e))).unwrap();
+    let player = Player::new(&Options { silent: true }, resolve, move |e| drop(sender.send(e))).unwrap();
     (player, events)
 }
 

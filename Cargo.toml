@@ -39,6 +39,22 @@ rand = "0.9"
 # File dialogs; on Linux through the desktop portal.
 rfd = "0.16"
 
+[workspace.lints.rust]
+unused_qualifications = "warn"
+
+# On top of clippy's own choice.
+[workspace.lints.clippy]
+dbg_macro = "warn"
+needless_pass_by_value = "warn"
+redundant_closure_for_method_calls = "warn"
+semicolon_if_nothing_returned = "warn"
+todo = "warn"
+too_many_lines = "warn"
+undocumented_unsafe_blocks = "warn"
+unused_self = "warn"
+# For a `Mutex` there is `kokum_core::locked`; otherwise `expect` says why it can't fail.
+unwrap_used = "warn"
+
 # Builds write less than half as much with these. Crash reports still name the file and line in Kokum's
 # own code; to step through it in a debugger, build with `--config profile.dev.debug=true`.
 [profile.dev]

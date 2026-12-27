@@ -100,7 +100,7 @@ impl Controller {
                     c.autoplay.borrow_mut().adopt(track.id);
                     c.player.add(vec![track], next);
                 }
-                TrackAction::RemoveFromPlaylist => c.remove_from_playlist(track),
+                TrackAction::RemoveFromPlaylist => c.remove_from_playlist(&track),
             },
         );
     }

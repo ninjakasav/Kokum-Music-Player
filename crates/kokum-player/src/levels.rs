@@ -8,6 +8,8 @@ use std::io::{BufRead, BufReader, PipeReader};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use kokum_core::locked;
+
 pub const BANDS: usize = 16;
 /// In dB, from the lowest band to the highest.
 pub type Levels = [f32; BANDS];
@@ -69,14 +71,14 @@ impl Meter {
 
     /// Forgets what was measured, after a seek or for another track.
     pub fn clear(&mut self) {
-        self.rows.lock().unwrap().clear();
+        locked(&self.rows).clear();
         self.clock = Clock::default();
     }
 
     /// The levels at mpv's `time-pos`.
     pub fn at(&mut self, position: f64) -> Option<Levels> {
         let now = self.clock.at(position, Instant::now());
-        take(&mut self.rows.lock().unwrap(), now)
+        take(&mut locked(&self.rows), now)
     }
 }
 
@@ -121,7 +123,7 @@ fn read(pipe: PipeReader, rows: &Rows) {
         } else if let Some((band, level)) = parse(&line) {
             row.1[band] = level;
             if band == BANDS - 1 {
-                let mut rows = rows.lock().unwrap();
+                let mut rows = locked(rows);
                 rows.push_back(row);
                 if rows.len() > KEPT {
                     rows.pop_front();

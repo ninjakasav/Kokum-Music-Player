@@ -8,7 +8,7 @@ use crate::autoplay::Catalog;
 use crate::db::{Db, PlaylistChange, Source};
 use crate::provider::*;
 use crate::secrets::SecretStore;
-use crate::{Error, LibraryTrack, PlaylistSync, Result, radio};
+use crate::{Error, LibraryTrack, PlaylistSync, Result, locked, radio};
 
 /// Tracks written per transaction.
 const BATCH: usize = 200;
@@ -59,7 +59,7 @@ impl Library {
 
     /// For queries. Don't hold it across provider calls.
     pub fn db(&self) -> MutexGuard<'_, Db> {
-        self.db.lock().unwrap()
+        locked(&self.db)
     }
 
     pub fn registry(&self) -> &ProviderRegistry {
@@ -84,7 +84,7 @@ impl Library {
                 return Err(e);
             }
         }
-        self.providers.lock().unwrap().insert(id, provider);
+        locked(&self.providers).insert(id, provider);
         Ok(id)
     }
 
@@ -93,7 +93,7 @@ impl Library {
         let source = self.source(id)?;
         self.db().remove_source(id)?;
         self.db().update_artists()?;
-        self.providers.lock().unwrap().remove(&id);
+        locked(&self.providers).remove(&id);
         if let Ok(descriptor) = self.registry.get(&source.kind) {
             for field in descriptor.fields.iter().filter(|f| f.kind == FieldKind::Secret) {
                 if let Err(e) = self.secrets.delete(&secret_key(id, field.key)) {
@@ -119,7 +119,7 @@ impl Library {
     }
 
     fn provider(&self, id: i64) -> Result<Arc<dyn LibraryProvider>> {
-        if let Some(provider) = self.providers.lock().unwrap().get(&id) {
+        if let Some(provider) = locked(&self.providers).get(&id) {
             return Ok(provider.clone());
         }
         let source = self.source(id)?;
@@ -137,23 +137,23 @@ impl Library {
             }
         }
         let provider = (descriptor.build)(&settings)?;
-        Ok(self.providers.lock().unwrap().entry(id).or_insert(provider).clone())
+        Ok(locked(&self.providers).entry(id).or_insert(provider).clone())
     }
 
     /// Brings the index up to date, then the playlists; those have their own result, in
     /// [`Source`]. `progress` gets the number of tracks seen so far.
     pub fn sync(&self, id: i64, progress: &mut dyn FnMut(usize)) -> Result<SyncReport> {
-        if !self.syncing.lock().unwrap().insert(id) {
+        if !locked(&self.syncing).insert(id) {
             return Err(Error::Busy);
         }
-        let changes = self.favorite_changes.lock().unwrap().len();
+        let changes = locked(&self.favorite_changes).len();
         let result = self.run_sync(id, progress);
         let restored = self.restore_favorites(changes);
         let result = result.and_then(|report| restored.map(|()| report));
         // Also after a failure, which may come after many new tracks.
         let artists = self.db().update_artists();
         let result = result.and_then(|report| artists.map(|()| report));
-        self.syncing.lock().unwrap().remove(&id);
+        locked(&self.syncing).remove(&id);
         if result.is_err() {
             // A source removed meanwhile makes the sync fail in some arbitrary way: say what happened.
             self.source(id)?;
@@ -210,16 +210,16 @@ impl Library {
         if self.playlist_sync(&self.source(id)?) == PlaylistSync::Off {
             return Ok(());
         }
-        if let Some(again) = self.playlist_syncs.lock().unwrap().get_mut(&id) {
+        if let Some(again) = locked(&self.playlist_syncs).get_mut(&id) {
             *again = true;
             return Ok(());
         }
-        self.playlist_syncs.lock().unwrap().insert(id, false);
+        locked(&self.playlist_syncs).insert(id, false);
         loop {
             let result = self.run_playlist_sync(id);
             let error = result.as_ref().err().map(ToString::to_string);
             let finished = self.db().finish_playlist_sync(id, now(), error.as_deref());
-            let mut syncs = self.playlist_syncs.lock().unwrap();
+            let mut syncs = locked(&self.playlist_syncs);
             if syncs.get(&id) == Some(&true) {
                 syncs.insert(id, false);
                 continue;
@@ -358,14 +358,14 @@ impl Library {
                 Err(e) => log::warn!("couldn't confirm the favorite {}: {e}", track.title),
             }
         }
-        let mut changes = self.favorite_changes.lock().unwrap();
+        let mut changes = locked(&self.favorite_changes);
         changes.push((track.id, favorite));
         self.db().set_favorite(track.id, favorite)
     }
 
     /// Repeats the changes made here after the first `from`.
     fn restore_favorites(&self, from: usize) -> Result<()> {
-        let changes = self.favorite_changes.lock().unwrap();
+        let changes = locked(&self.favorite_changes);
         changes[from..].iter().try_for_each(|&(id, favorite)| self.db().set_favorite(id, favorite))
     }
 
@@ -373,10 +373,10 @@ impl Library {
     /// Returns the tracks that changed.
     pub fn refresh_favorites(&self, id: i64) -> Result<Vec<i64>> {
         let provider = self.provider(id)?;
-        if !provider.capabilities().favorites || self.syncing.lock().unwrap().contains(&id) {
+        if !provider.capabilities().favorites || locked(&self.syncing).contains(&id) {
             return Ok(Vec::new());
         }
-        let changes = self.favorite_changes.lock().unwrap().len();
+        let changes = locked(&self.favorite_changes).len();
         let favorites = provider.favorites()?;
         let changed = self.db().store_favorites(id, &favorites)?;
         self.restore_favorites(changes)?;

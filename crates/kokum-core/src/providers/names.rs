@@ -13,6 +13,8 @@ use ureq::http::Uri;
 use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
 use ureq::unversioned::transport::NextTimeout;
 
+use crate::locked;
+
 /// After this, an address is still used, but looked up again in the background.
 const FRESH: Duration = Duration::from_secs(60);
 /// A lookup normally takes milliseconds. After this long, another try is likely to be faster.
@@ -40,7 +42,7 @@ impl Names {
 
     /// `host` includes the port.
     fn get(&self, host: &str, limit: Duration) -> io::Result<Vec<SocketAddr>> {
-        if let Some((since, addresses)) = self.known.lock().unwrap().get_mut(host) {
+        if let Some((since, addresses)) = locked(&self.known).get_mut(host) {
             if since.elapsed() > FRESH {
                 // Only one request refreshes it.
                 *since = Instant::now();
@@ -84,7 +86,7 @@ impl Names {
             if let Ok(addresses) = &result
                 && !addresses.is_empty()
             {
-                known.lock().unwrap().insert(host, (Instant::now(), addresses.clone()));
+                locked(&known).insert(host, (Instant::now(), addresses.clone()));
             }
             done(result);
         });

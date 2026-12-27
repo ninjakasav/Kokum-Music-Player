@@ -21,13 +21,13 @@ pub fn keychain() -> Arc<dyn SecretStore> {
     }
 }
 
-fn failed(e: keyring::Error) -> Error {
+fn failed(e: &keyring::Error) -> Error {
     Error::Secrets(e.to_string())
 }
 
 impl Keychain {
     fn entry(&self, key: &str) -> Result<Entry> {
-        Entry::new(self.0, key).map_err(failed)
+        Entry::new(self.0, key).map_err(|e| failed(&e))
     }
 }
 
@@ -36,18 +36,18 @@ impl SecretStore for Keychain {
         match self.entry(key)?.get_password() {
             Ok(value) => Ok(Some(value)),
             Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => Err(failed(e)),
+            Err(e) => Err(failed(&e)),
         }
     }
 
     fn set(&self, key: &str, value: &str) -> Result<()> {
-        self.entry(key)?.set_password(value).map_err(failed)
+        self.entry(key)?.set_password(value).map_err(|e| failed(&e))
     }
 
     fn delete(&self, key: &str) -> Result<()> {
         match self.entry(key)?.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(e) => Err(failed(e)),
+            Err(e) => Err(failed(&e)),
         }
     }
 }

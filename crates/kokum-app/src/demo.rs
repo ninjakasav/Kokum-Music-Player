@@ -130,11 +130,11 @@ impl LibraryProvider for Demo {
     }
 
     fn playlists(&self) -> Result<Vec<RemotePlaylist>> {
-        Ok(self.0.lock().unwrap().clone())
+        Ok(locked(&self.0).clone())
     }
 
     fn create_playlist(&self, name: &str) -> Result<String> {
-        let mut playlists = self.0.lock().unwrap();
+        let mut playlists = locked(&self.0);
         let remote_id = format!("new-{}-{name}", playlists.len());
         playlists.push(RemotePlaylist {
             remote_id: remote_id.clone(),
@@ -153,14 +153,14 @@ impl LibraryProvider for Demo {
     }
 
     fn delete_playlist(&self, id: &str) -> Result<()> {
-        self.0.lock().unwrap().retain(|p| p.remote_id != id);
+        locked(&self.0).retain(|p| p.remote_id != id);
         Ok(())
     }
 }
 
 impl Demo {
     fn change(&self, id: &str, change: impl FnOnce(&mut RemotePlaylist)) -> Result<()> {
-        let mut playlists = self.0.lock().unwrap();
+        let mut playlists = locked(&self.0);
         playlists.iter_mut().find(|p| p.remote_id == id).map(change).ok_or(Error::NotFound("playlist"))
     }
 }
@@ -187,6 +187,7 @@ pub fn fill(library: &Library) -> Result<()> {
 }
 
 /// Shows what the design shows.
+#[expect(clippy::too_many_lines, reason = "a list of pages")]
 pub fn present(page: Option<&str>) {
     // Such as "artists" or, with something typed into the search, "artists:neon".
     let page = page.unwrap_or("home");

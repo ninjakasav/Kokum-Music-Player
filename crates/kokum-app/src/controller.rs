@@ -125,6 +125,7 @@ pub struct Controller {
 }
 
 /// `covers` is the folder that keeps artwork.
+#[expect(clippy::too_many_lines, reason = "one field after the other")]
 pub fn start(
     ui: &MainWindow,
     library: Arc<Library>,
@@ -133,7 +134,7 @@ pub fn start(
 ) -> anyhow::Result<()> {
     let resolver = library.clone();
     let player = Player::new(
-        Options { silent },
+        &Options { silent },
         move |track| resolver.stream(track).map_err(|e| e.to_string()),
         |event| post(move |c| c.player_event(event)),
     )?;
@@ -240,6 +241,7 @@ impl Controller {
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "a list of callbacks")]
     fn connect(self: &Rc<Self>, ui: &MainWindow) {
         let app = ui.global::<App>();
         // A weak reference, because the window outlives the controller.

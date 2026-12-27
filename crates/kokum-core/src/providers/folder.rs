@@ -8,7 +8,7 @@ use lofty::config::ParseOptions;
 use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::picture::PictureType;
 use lofty::probe::Probe;
-use lofty::tag::{Accessor, ItemKey};
+use lofty::tag::{Accessor, ItemKey, Tag};
 use walkdir::WalkDir;
 
 use crate::PlaylistSync;
@@ -171,7 +171,7 @@ impl LibraryProvider for FolderProvider {
     fn artwork(&self, artwork_id: &str, _size: u32) -> Result<Option<Vec<u8>>> {
         let path = self.resolve(artwork_id)?;
         if let Ok(file) = lofty::probe::read_from_path(&path) {
-            let pictures = || file.tags().iter().flat_map(|t| t.pictures());
+            let pictures = || file.tags().iter().flat_map(Tag::pictures);
             let cover =
                 pictures().find(|p| p.pic_type() == PictureType::CoverFront).or_else(|| pictures().next());
             if let Some(picture) = cover {
@@ -204,7 +204,7 @@ fn read_track(path: &Path, remote_id: &str) -> Track {
     };
     let mut options = ParseOptions::new();
     options.read_cover_art(false);
-    let file = match Probe::open(path).map(|p| p.options(options)).and_then(|p| p.read()) {
+    let file = match Probe::open(path).map(|p| p.options(options)).and_then(Probe::read) {
         Ok(file) => file,
         Err(e) => {
             log::warn!("no tags read from {}: {e}", path.display());

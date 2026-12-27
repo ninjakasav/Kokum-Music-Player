@@ -6,6 +6,7 @@ use std::time::Instant;
 
 use kokum_player::{BANDS, Levels};
 use slint::winit_030::WinitWindowAccessor;
+use slint::winit_030::winit::window::Window;
 use slint::{ComponentHandle, Model, VecModel};
 
 use super::{Controller, post};
@@ -86,7 +87,7 @@ impl Controller {
         if !moving {
             self.visualizer.timer.stop();
         } else if self.window.in_tray()
-            || ui.window().with_winit_window(|w| w.is_minimized()) == Some(Some(true))
+            || ui.window().with_winit_window(Window::is_minimized) == Some(Some(true))
         {
             return;
         }

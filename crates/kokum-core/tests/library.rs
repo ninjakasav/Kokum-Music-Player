@@ -1,5 +1,8 @@
 //! The library and every built-in provider, end to end. Servers are small local mocks.
 
+// The helpers count as tests, too.
+#![allow(clippy::unwrap_used, clippy::too_many_lines, clippy::needless_pass_by_value)]
+
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
@@ -612,6 +615,48 @@ fn preferences_are_kept_and_older_libraries_get_them() {
     let db = Db::open(&path).unwrap();
     assert_eq!(db.preference("visualizer").unwrap().as_deref(), Some("bars"));
     db.add_station("A", "http://a.test/").unwrap();
+}
+
+/// Everything a user would miss, from the first published version to today's.
+#[test]
+fn a_library_of_the_first_version_keeps_everything() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("library.db");
+    let old = rusqlite::Connection::open(&path).unwrap();
+    old.execute_batch(include_str!("data/version-1.sql")).unwrap();
+    drop(old);
+    // The second time there is nothing left to do.
+    for _ in 0..2 {
+        let db = Db::open(&path).unwrap();
+        let titles = |query: TrackQuery| -> Vec<String> {
+            db.tracks(&query, None).unwrap().into_iter().map(|t| t.title).collect()
+        };
+        assert_eq!(titles(TrackQuery::All), ["Four", "One", "Three", "Two"]);
+        assert_eq!(titles(TrackQuery::Favorites), ["One", "Three"]);
+        assert_eq!(titles(TrackQuery::MostPlayed), ["One", "Three"]);
+        assert_eq!(titles(TrackQuery::RecentlyPlayed), ["Three", "One"]);
+        assert_eq!(titles(TrackQuery::Search("cleo".into())), ["Three"]);
+        assert_eq!(titles(TrackQuery::Playlist(1)), ["Three", "One"]);
+        assert_eq!(titles(TrackQuery::Playlist(2)), ["Four", "Three"]);
+
+        let one = db.track(1).unwrap();
+        assert_eq!((one.source_id, one.remote_id.as_str(), one.play_count), (1, "a/one.flac", 7));
+        assert_eq!(
+            (one.year, one.duration_ms, one.artwork_id.as_deref()),
+            (Some(1999), 61000, Some("a/cover.jpg"))
+        );
+        let playlists: Vec<_> = db.playlists().unwrap().into_iter().map(|p| p.name).collect();
+        assert_eq!(playlists, ["Mine", "From the server"]);
+        let sources = db.sources().unwrap();
+        assert_eq!(sources.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Music", "Server"]);
+        assert_eq!(
+            (sources[0].settings["path"].as_str(), sources[0].synced_at),
+            ("/music", Some(1700000000))
+        );
+        assert_eq!((sources[0].playlist_count, sources[1].playlist_count), (0, 1));
+        let artists: Vec<_> = db.groups(GroupBy::Artist).unwrap().into_iter().map(|a| a.name).collect();
+        assert_eq!(artists, ["Ann", "Bob", "Cleo"]);
+    }
 }
 
 #[test]

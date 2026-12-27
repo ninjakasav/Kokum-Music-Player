@@ -8,7 +8,7 @@ use ureq::Agent;
 
 use super::http::{self, PAGE};
 use crate::provider::*;
-use crate::{Error, PlaylistSync, RemotePlaylist, Result, Track, Traits};
+use crate::{Error, PlaylistSync, RemotePlaylist, Result, Track, Traits, locked};
 
 pub fn descriptor() -> ProviderDescriptor {
     ProviderDescriptor {
@@ -77,7 +77,7 @@ type Response = ureq::http::Response<ureq::Body>;
 impl JellyfinProvider {
     /// Signs in on first use.
     fn session(&self) -> Result<Session> {
-        let mut slot = self.session.lock().unwrap();
+        let mut slot = locked(&self.session);
         if let Some(session) = &*slot {
             return Ok(session.clone());
         }
@@ -120,7 +120,7 @@ impl JellyfinProvider {
         for retry in [true, false] {
             let session = self.session()?;
             match request(&session, &authorization(&session)) {
-                Err(ureq::Error::StatusCode(401)) if retry => *self.session.lock().unwrap() = None,
+                Err(ureq::Error::StatusCode(401)) if retry => *locked(&self.session) = None,
                 other => return other.map_err(http::error),
             }
         }

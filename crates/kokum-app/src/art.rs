@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime};
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::{self, FilterType};
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, RgbaImage};
-use kokum_core::{Error, Library, LibraryTrack};
+use kokum_core::{Error, Library, LibraryTrack, locked};
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 
 use crate::accent;
@@ -188,7 +188,7 @@ impl Artwork {
                     let (outcome, fresh) = load(&library, &disk, &track, THUMB);
                     ready(key, map(outcome, |i| pixels(&i)));
                     // An old cover is replaced for the next time, unless others are waiting.
-                    if !fresh && requests.0.lock().unwrap().waiting.is_empty() {
+                    if !fresh && locked(&requests.0).waiting.is_empty() {
                         fetch(&library, &disk, &track, THUMB);
                     }
                 }
@@ -228,7 +228,7 @@ impl Artwork {
         }
         let (requests, wake) = &*self.requests;
         let mut pending = self.pending.borrow_mut();
-        let waiting = &mut requests.lock().unwrap().waiting;
+        let waiting = &mut locked(requests).waiting;
         if pending.insert(key.clone()) {
             waiting.push_back((key, track.clone()));
             if waiting.len() > WAITING
@@ -239,7 +239,7 @@ impl Artwork {
             wake.notify_one();
         } else if let Some(place) = waiting.iter().position(|(k, _)| *k == key) {
             // It was asked for ahead of time, and is needed now.
-            let request = waiting.remove(place).unwrap();
+            let request = waiting.remove(place).expect("it was just found there");
             waiting.push_back(request);
         }
         None
@@ -252,7 +252,7 @@ impl Artwork {
             return;
         }
         let (requests, wake) = &*self.requests;
-        let waiting = &mut requests.lock().unwrap().waiting;
+        let waiting = &mut locked(requests).waiting;
         if waiting.len() < WAITING_AHEAD {
             self.pending.borrow_mut().insert(key.clone());
             waiting.push_front((key, track.clone()));
@@ -319,13 +319,13 @@ impl Artwork {
 
 impl Drop for Artwork {
     fn drop(&mut self) {
-        self.requests.0.lock().unwrap().closed = true;
+        locked(&self.requests.0).closed = true;
         self.requests.1.notify_all();
     }
 }
 
 fn next(requests: &(Mutex<Requests>, Condvar)) -> Option<(Key, LibraryTrack)> {
-    let mut guard = requests.0.lock().unwrap();
+    let mut guard = locked(&requests.0);
     loop {
         if guard.closed {
             return None;
@@ -333,7 +333,7 @@ fn next(requests: &(Mutex<Requests>, Condvar)) -> Option<(Key, LibraryTrack)> {
         if let Some(request) = guard.waiting.pop_back() {
             return Some(request);
         }
-        guard = requests.1.wait(guard).unwrap();
+        guard = requests.1.wait(guard).expect("no thread has panicked with this lock");
     }
 }
 
@@ -438,6 +438,8 @@ mod tests {
     use std::sync::mpsc::{Receiver, channel};
     use std::time::Instant;
 
+    use kokum_core::db::Db;
+    use kokum_core::secrets::MemorySecrets;
     use kokum_core::*;
 
     use super::*;
@@ -480,12 +482,12 @@ mod tests {
             name: "Slow",
             description: "",
             note: "",
-            playlists: kokum_core::PlaylistSync::Off,
+            playlists: PlaylistSync::Off,
             fields: &[],
             build: Arc::new(move |_| Ok(Arc::new(Slow(counter.clone())))),
         });
-        let db = kokum_core::db::Db::in_memory().unwrap();
-        let library = Library::new(db, registry, Arc::new(kokum_core::secrets::MemorySecrets::default()));
+        let db = Db::in_memory().unwrap();
+        let library = Library::new(db, registry, Arc::new(MemorySecrets::default()));
         let id = library.add_source("slow", "", &Settings::new()).unwrap();
         (Arc::new(library), id, fetched)
     }

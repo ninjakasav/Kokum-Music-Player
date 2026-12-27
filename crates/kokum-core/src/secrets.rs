@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use crate::Result;
+use crate::{Result, locked};
 
 /// Where passwords live. The app uses the operating system's keychain.
 pub trait SecretStore: Send + Sync {
@@ -16,14 +16,14 @@ pub struct MemorySecrets(Mutex<HashMap<String, String>>);
 
 impl SecretStore for MemorySecrets {
     fn get(&self, key: &str) -> Result<Option<String>> {
-        Ok(self.0.lock().unwrap().get(key).cloned())
+        Ok(locked(&self.0).get(key).cloned())
     }
     fn set(&self, key: &str, value: &str) -> Result<()> {
-        self.0.lock().unwrap().insert(key.into(), value.into());
+        locked(&self.0).insert(key.into(), value.into());
         Ok(())
     }
     fn delete(&self, key: &str) -> Result<()> {
-        self.0.lock().unwrap().remove(key);
+        locked(&self.0).remove(key);
         Ok(())
     }
 }

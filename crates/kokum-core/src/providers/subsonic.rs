@@ -176,7 +176,7 @@ fn parse<T: DeserializeOwned>(body: &[u8]) -> Result<T> {
     #[derive(Deserialize)]
     struct Envelope {
         #[serde(rename = "subsonic-response")]
-        response: serde_json::Value,
+        response: Value,
     }
     #[derive(Deserialize)]
     struct Status {
@@ -331,6 +331,7 @@ impl LibraryProvider for SubsonicProvider {
         self.call::<Value>("ping", &[]).map(drop)
     }
 
+    #[expect(clippy::too_many_lines, reason = "to be divided when it changes")]
     fn scan(&self, _known: &KnownTracks, sink: &mut ScanSink) -> Result<Scan> {
         let size = PAGE.to_string();
         let mut emit = |songs: Vec<Song>| -> Result<()> {

@@ -120,13 +120,14 @@ impl Controller {
     }
 
     /// Takes it out of the playlist that is open.
-    pub(super) fn remove_from_playlist(&self, track: LibraryTrack) {
+    pub(super) fn remove_from_playlist(&self, track: &LibraryTrack) {
+        let (track, source) = (track.id, track.source_id);
         let Some(playlist) = self.ui.upgrade().map(|ui| i64::from(ui.global::<App>().get_playlist())) else {
             return;
         };
         self.query(
-            move |library| library.db().remove_from_playlist(playlist, track.id),
-            move |c, ()| c.playlists_changed(vec![track.source_id]),
+            move |library| library.db().remove_from_playlist(playlist, track),
+            move |c, ()| c.playlists_changed(vec![source]),
         );
     }
 

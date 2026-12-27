@@ -248,6 +248,7 @@ pub struct Catalog<'a> {
 }
 
 impl<'a> Catalog<'a> {
+    #[expect(clippy::too_many_lines, reason = "to be divided when it changes")]
     pub fn new(songs: &'a [Song]) -> Self {
         let genres: Vec<_> = songs.iter().map(|s| genres(&s.traits)).collect();
         let (language, region) = tongues(songs, &genres);

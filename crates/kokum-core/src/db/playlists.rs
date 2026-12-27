@@ -6,60 +6,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use super::Db;
 use super::merge::{Entry, interleave, merge};
-use crate::{Error, Playlist, PlaylistSync, RemotePlaylist, Result};
-
-/// Added in version 6. A playlist belongs to Kokum and may have tracks of every source. A source's
-/// version holds what its server had when they last met.
-pub(super) const MASTERS: &str = "
-CREATE TABLE masters (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL,
-    picture INTEGER
-);
-INSERT INTO masters SELECT id, coalesce(own_name, name), picture FROM playlists WHERE NOT hidden;
--- By the source's own ids, so that a track the library misses for a while keeps its place.
-CREATE TABLE playlist_entries (
-    playlist_id INTEGER NOT NULL REFERENCES masters(id) ON DELETE CASCADE,
-    position INTEGER NOT NULL,
-    source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
-    remote_id TEXT NOT NULL,
-    PRIMARY KEY (playlist_id, position)
-) WITHOUT ROWID;
-INSERT INTO playlist_entries SELECT p.playlist_id, p.position, t.source_id, t.remote_id
-    FROM playlist_tracks p JOIN tracks t ON t.id = p.track_id WHERE p.playlist_id IN (SELECT id FROM masters);
-CREATE INDEX playlist_entries_source ON playlist_entries (source_id);
-CREATE TABLE playlist_versions (
-    source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
-    remote_id TEXT NOT NULL,
-    -- NULL once the playlist was removed in Kokum.
-    playlist_id INTEGER REFERENCES masters(id) ON DELETE SET NULL,
-    name TEXT NOT NULL,
-    -- A JSON list of the source's ids.
-    tracks TEXT NOT NULL,
-    read_only INTEGER NOT NULL DEFAULT 0,
-    -- 1: only in Kokum. 2: also on the server, as soon as it can be told.
-    removed INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (source_id, remote_id)
-) WITHOUT ROWID;
-CREATE UNIQUE INDEX playlist_versions_playlist ON playlist_versions (playlist_id, source_id);
-INSERT INTO playlist_versions (source_id, remote_id, playlist_id, name, tracks, removed)
-    SELECT source_id, remote_id, iif(hidden, NULL, id), name,
-        (SELECT json_group_array(t.remote_id ORDER BY p.position) FROM playlist_tracks p
-         JOIN tracks t ON t.id = p.track_id WHERE p.playlist_id = playlists.id), hidden
-    FROM playlists WHERE source_id IS NOT NULL;
-DELETE FROM pictures WHERE id IN (SELECT picture FROM playlists WHERE hidden);
-DROP TABLE playlist_tracks;
-DROP TABLE playlists;
-ALTER TABLE masters RENAME TO playlists;
-CREATE TRIGGER playlists_picture AFTER UPDATE OF picture ON playlists WHEN old.picture IS NOT new.picture
-BEGIN DELETE FROM pictures WHERE id = old.picture; END;
-CREATE TRIGGER playlists_delete AFTER DELETE ON playlists
-BEGIN DELETE FROM pictures WHERE id = old.picture; END;
-ALTER TABLE sources ADD COLUMN playlist_sync TEXT NOT NULL DEFAULT 'both';
-ALTER TABLE sources ADD COLUMN playlists_synced_at INTEGER;
-ALTER TABLE sources ADD COLUMN playlists_error TEXT;
-PRAGMA user_version = 6;
-";
+use crate::{Error, LibraryTrack, Playlist, PlaylistSync, RemotePlaylist, Result, TrackQuery};
 
 /// What a server has to do to have the same as Kokum.
 #[derive(Debug, Clone, PartialEq)]
@@ -113,6 +60,24 @@ fn name(conn: &Connection, id: i64) -> Result<String> {
 }
 
 impl Db {
+    /// The first tracks of a playlist that have artwork and are from different albums.
+    pub fn playlist_covers(&self, id: i64, count: usize) -> Result<Vec<LibraryTrack>> {
+        let mut covers: Vec<LibraryTrack> = Vec::with_capacity(count);
+        for track in self.tracks(&TrackQuery::Playlist(id), None)? {
+            let same = |c: &LibraryTrack| {
+                c.source_id == track.source_id
+                    && (c.artwork_id == track.artwork_id || (!c.album.is_empty() && c.album == track.album))
+            };
+            if track.artwork_id.is_some() && !covers.iter().any(same) {
+                covers.push(track);
+                if covers.len() == count {
+                    break;
+                }
+            }
+        }
+        Ok(covers)
+    }
+
     pub fn playlists(&self) -> Result<Vec<Playlist>> {
         let mut statement = self.conn.prepare_cached(
             "SELECT id, name, (SELECT count(*) FROM playlist_entries e JOIN tracks t USING (source_id, remote_id)
@@ -249,6 +214,7 @@ impl Db {
 
     /// Takes over all playlists of a source, and returns what its server lacks if `both` ways are wanted.
     /// Tracks of other sources aren't touched.
+    #[expect(clippy::too_many_lines, reason = "to be divided when it changes")]
     pub fn merge_playlists(
         &mut self,
         source_id: i64,

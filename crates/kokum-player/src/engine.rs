@@ -1,7 +1,7 @@
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
-use kokum_core::StreamSource;
+use kokum_core::{LibraryTrack, StreamSource};
 use libmpv2::{Format, Mpv};
 
 use crate::events::{self, MpvEvent};
@@ -59,6 +59,13 @@ impl Drop for Engine {
     }
 }
 
+/// For what may fail without harm.
+fn try_mpv<T>(what: &str, result: Result<T, libmpv2::Error>) {
+    if let Err(e) = result {
+        log::warn!("mpv {what}: {e}");
+    }
+}
+
 impl Engine {
     pub fn new(
         options: &Options,
@@ -113,7 +120,7 @@ impl Engine {
         })
     }
 
-    pub fn run(mut self, commands: Receiver<Command>) {
+    pub fn run(mut self, commands: &Receiver<Command>) {
         let mut ticked = Instant::now();
         let mut reported = ticked;
         loop {
@@ -144,6 +151,7 @@ impl Engine {
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "a list of commands")]
     fn handle(&mut self, command: Command) {
         match command {
             Command::Play { tracks, index } => {
@@ -202,10 +210,7 @@ impl Engine {
             Command::SeekBy(ms) => self.seek(self.position_ms().saturating_add_signed(ms)),
             // mpv's scale is already perceptual.
             Command::Volume(volume) => {
-                self.try_mpv(
-                    "volume",
-                    self.mpv.set_property("volume", f64::from(volume.clamp(0.0, 1.0)) * 100.0),
-                );
+                try_mpv("volume", self.mpv.set_property("volume", f64::from(volume.clamp(0.0, 1.0)) * 100.0));
             }
             Command::Shuffle(on) => {
                 self.queue.set_shuffle(on);
@@ -309,7 +314,7 @@ impl Engine {
             return;
         }
         self.preloaded = None;
-        self.try_mpv("playlist-clear", self.mpv.command("playlist-clear", &[]));
+        try_mpv("playlist-clear", self.mpv.command("playlist-clear", &[]));
         if self.live() {
             // A station that breaks off must not turn into the next one.
             return;
@@ -337,13 +342,13 @@ impl Engine {
         self.entry = None;
         self.preloaded = None;
         self.resume = None;
-        self.try_mpv("stop", self.mpv.command("stop", &[]));
+        try_mpv("stop", self.mpv.command("stop", &[]));
         (self.on_event)(Event::Stopped);
     }
 
     fn pause(&mut self, paused: bool) {
         self.paused = paused;
-        self.try_mpv("pause", self.mpv.set_property("pause", paused));
+        try_mpv("pause", self.mpv.set_property("pause", paused));
         (self.on_event)(Event::Paused(paused));
     }
 
@@ -360,7 +365,7 @@ impl Engine {
                 return;
             }
             let seconds = format!("{:.3}", ms as f64 / 1000.0);
-            self.try_mpv("seek", self.mpv.command("seek", &[&seconds, "absolute"]));
+            try_mpv("seek", self.mpv.command("seek", &[&seconds, "absolute"]));
             if let Some(meter) = &mut self.meter {
                 meter.clear();
             }
@@ -450,7 +455,7 @@ impl Engine {
 
     /// The current track is a radio station.
     fn live(&self) -> bool {
-        self.queue.current().is_some_and(|t| t.is_radio())
+        self.queue.current().is_some_and(LibraryTrack::is_radio)
     }
 
     fn report_queue(&mut self) {
@@ -497,12 +502,6 @@ impl Engine {
         match self.queue.current() {
             Some(track) if track.duration_ms > 0 || track.is_radio() => track.duration_ms,
             _ => (self.mpv.get_property::<f64>("duration").unwrap_or(0.0).max(0.0) * 1000.0) as u64,
-        }
-    }
-
-    fn try_mpv<T>(&self, what: &str, result: Result<T, libmpv2::Error>) {
-        if let Err(e) = result {
-            log::warn!("mpv {what}: {e}");
         }
     }
 }

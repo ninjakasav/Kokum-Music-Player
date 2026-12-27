@@ -194,7 +194,7 @@ impl Controller {
         match app.get_dialog() {
             Dialog::None => {}
             Dialog::NewStation | Dialog::EditStation => {
-                self.save_station(id, name, app.get_dialog_url().into())
+                self.save_station(id, name, app.get_dialog_url().into());
             }
             Dialog::NewPlaylist | Dialog::RenamePlaylist if name.is_empty() => {}
             Dialog::NewPlaylist => {

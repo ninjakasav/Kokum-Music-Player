@@ -120,7 +120,7 @@ impl Controller {
         }
     }
 
-    fn new_tray(self: &Rc<Self>) -> std::result::Result<Tray, slint::PlatformError> {
+    fn new_tray(self: &Rc<Self>) -> Result<Tray, slint::PlatformError> {
         let tray = Tray::new()?;
         macro_rules! on {
             ($callback:ident, |$c:ident| $body:expr) => {{

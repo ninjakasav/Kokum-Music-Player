@@ -6,20 +6,6 @@ use super::Db;
 use crate::autoplay::Song;
 use crate::{Result, Traits};
 
-/// Added in version 7. Texts are kept as the source gives them; lists have one entry per line.
-pub(super) const TRAITS: &str = "
-ALTER TABLE tracks ADD COLUMN genres TEXT NOT NULL DEFAULT '';
-ALTER TABLE tracks ADD COLUMN moods TEXT NOT NULL DEFAULT '';
-ALTER TABLE tracks ADD COLUMN language TEXT NOT NULL DEFAULT '';
-ALTER TABLE tracks ADD COLUMN isrc TEXT NOT NULL DEFAULT '';
-ALTER TABLE tracks ADD COLUMN tempo REAL;
-ALTER TABLE tracks ADD COLUMN gain REAL;
-ALTER TABLE tracks ADD COLUMN released INTEGER;
--- Reads files again, which may have these tags.
-UPDATE tracks SET version = NULL;
-PRAGMA user_version = 7;
-";
-
 impl Db {
     pub(crate) fn songs(&self) -> Result<Vec<Song>> {
         let mut credits: HashMap<i64, Vec<i64>> = HashMap::new();
