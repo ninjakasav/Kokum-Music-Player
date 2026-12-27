@@ -4,6 +4,7 @@ use std::io::Cursor;
 use std::sync::{Arc, Mutex};
 
 use image::{ImageFormat, Rgb, RgbImage};
+use kokum_core::smart::{Condition, NumberField, Rules, SmartSort, TextField, TextTest, TimeField};
 use kokum_core::update::Release;
 use kokum_core::*;
 
@@ -212,6 +213,19 @@ pub fn fill(library: &Library) -> Result<()> {
     Ok(())
 }
 
+fn add_smart(library: &Library) -> Result<i64> {
+    let conditions = vec![
+        Condition::Text { field: TextField::Genre, test: TextTest::IsNot, text: "Rock".into() },
+        Condition::Number { field: NumberField::Year, from: Some(2020), to: Some(2024) },
+        Condition::Number { field: NumberField::Length, from: Some(200), to: None },
+        Condition::Time { field: TimeField::Played, days: 30, within: false },
+    ];
+    let (sort, descending, limit) = (SmartSort::Year, true, Some(20));
+    let rules = Rules { conditions, sort, descending, limit, ..Rules::default() };
+    let db = library.db();
+    db.save_smart_playlist(None, "Newer discoveries", &rules)
+}
+
 /// Shows what the design shows.
 #[expect(clippy::too_many_lines, reason = "a list of pages")]
 pub fn present(page: Option<&str>) {
@@ -316,6 +330,15 @@ pub fn present(page: Option<&str>) {
                 c.show_find();
                 let search = || post(|c| c.type_to_find("neon"));
                 slint::Timer::single_shot(std::time::Duration::from_millis(500), search);
+            }
+            "smart" | "smart-editor" => {
+                let id = add_smart(c.library()).unwrap_or_default();
+                c.open_smart(id);
+                c.refresh_smart();
+                if page == "smart-editor" {
+                    let edit = move || post(move |c| c.edit_smart(Some(id)));
+                    slint::Timer::single_shot(std::time::Duration::from_millis(500), edit);
+                }
             }
             // Some tracks of a playlist, once it is there.
             "selection" => {

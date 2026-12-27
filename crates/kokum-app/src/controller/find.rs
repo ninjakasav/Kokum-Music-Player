@@ -3,7 +3,8 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use kokum_core::{Found, Station};
+use kokum_core::smart::SmartPlaylist;
+use kokum_core::{Found, Station, radio};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use super::Controller;
@@ -65,6 +66,13 @@ impl Controller {
                 Found::Artists(artists) => ("ARTISTS", Rows::Groups(artists)),
                 Found::Albums(albums) => ("ALBUMS", Rows::Groups(albums)),
                 Found::Playlists(playlists) => ("PLAYLISTS", Rows::Playlists(playlists)),
+                Found::Smart(playlists) => {
+                    let row = |p: SmartPlaylist| {
+                        let covers = p.picture.map(radio::picture).into_iter().collect();
+                        (p, None, covers)
+                    };
+                    ("SMART PLAYLISTS", Rows::Smart(playlists.into_iter().map(row).collect()))
+                }
                 Found::Stations(stations) => {
                     ("RADIO STATIONS", Rows::Stations(stations.iter().map(Station::track).collect()))
                 }
@@ -104,6 +112,7 @@ impl Controller {
             Found::Artists(artists) => self.open_artist(artists[row].clone()),
             Found::Albums(albums) => self.show_album(albums[row].clone()),
             Found::Playlists(playlists) => self.open_playlist(playlists[row].0.id as i32),
+            Found::Smart(playlists) => self.open_smart(playlists[row].id),
             Found::Stations(stations) => {
                 let station = self.stations.borrow().iter().position(|s| s.id == stations[row].id);
                 station.into_iter().for_each(|index| self.play_station(index));

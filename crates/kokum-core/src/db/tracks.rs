@@ -95,6 +95,11 @@ impl Db {
                 [key],
             ),
             TrackQuery::Genre(name) => self.select("WHERE t.genre = ?1", BY_ALBUM, limit, [name]),
+            TrackQuery::Smart(id) => {
+                let mut tracks = self.tracks_of_smart(*id)?;
+                tracks.truncate(limit.map_or(usize::MAX, |limit| limit as usize));
+                Ok(tracks)
+            }
             TrackQuery::Playlist(id) => self.select(
                 "JOIN playlist_entries p USING (source_id, remote_id) WHERE p.playlist_id = ?1",
                 "p.position",
@@ -104,9 +109,16 @@ impl Db {
         }
     }
 
-    /// Only what they are sorted by is turned around: albums stay in their own order. Tracks without
-    /// it come last in both directions.
+    /// Tracks that the library no longer has come last.
     pub fn sort_tracks(&self, tracks: &mut [LibraryTrack], by: TrackSort, descending: bool) -> Result<()> {
+        let places = self.places(by, descending)?;
+        tracks.sort_by_key(|t| places.get(&t.id).copied().unwrap_or(usize::MAX));
+        Ok(())
+    }
+
+    /// The place of every track in this order. Only what they are sorted by is turned around: albums stay
+    /// in their own order. Tracks without it come last in both directions.
+    pub(super) fn places(&self, by: TrackSort, descending: bool) -> Result<HashMap<i64, usize>> {
         const ON_ALBUM: &str = "album COLLATE NOCASE, album_artist COLLATE NOCASE, disc_no, track_no";
         let way = if descending { "DESC" } else { "ASC" };
         let order = match by {
@@ -118,13 +130,18 @@ impl Db {
             TrackSort::Year => format!("ifnull(year, 0) = 0, year {way}, {ON_ALBUM}"),
             TrackSort::Plays => format!("play_count {way}"),
             TrackSort::Added => format!("added_at {way}, {ON_ALBUM}"),
+            TrackSort::Played => format!("played_at IS NULL, played_at {way}"),
         };
         let sql = format!("SELECT id FROM tracks ORDER BY {order}, title COLLATE NOCASE, id");
         let mut statement = self.conn.prepare_cached(&sql)?;
         let ids = statement.query_map([], |r| r.get(0))?.collect::<Result<Vec<i64>, _>>()?;
-        let places: HashMap<_, _> = ids.into_iter().zip(0usize..).collect();
-        tracks.sort_by_key(|t| places.get(&t.id).copied().unwrap_or(usize::MAX));
-        Ok(())
+        Ok(ids.into_iter().zip(0usize..).collect())
+    }
+
+    /// The tracks with these ids, in their order; without those that are gone.
+    pub(super) fn tracks_in_order(&self, ids: &[i64]) -> Result<Vec<LibraryTrack>> {
+        let ids = serde_json::to_string(ids)?;
+        self.select("JOIN json_each(?1) wanted ON t.id = wanted.value", "wanted.key", None, [ids])
     }
 
     /// `filter` and `order` are SQL from this file, never user input.

@@ -198,6 +198,7 @@ export component ExpandedSection inherits VerticalLayout {
 export component ListPage inherits Rectangle {
     if App.list.length == 0: Label {
         text: App.search-text != "" ? "Nothing found."
+            : App.page == Page.smart ? "No track matches the rules now."
             : App.page == Page.playlist ? "No tracks yet. Right-click a track anywhere to add it."
             : "Nothing here yet.";
         color: Theme.text-faint;

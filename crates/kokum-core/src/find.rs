@@ -1,6 +1,7 @@
 //! Finding things by what was typed, and which of them fit best.
 
 use crate::artists::plain;
+use crate::smart::SmartPlaylist;
 use crate::{Group, LibraryTrack, Playlist, Station};
 
 /// How well a name fits, the best first.
@@ -64,6 +65,7 @@ pub enum Found {
     Albums(Vec<Group>),
     /// With the tracks whose covers make up the artwork.
     Playlists(Vec<(Playlist, Vec<LibraryTrack>)>),
+    Smart(Vec<SmartPlaylist>),
     Stations(Vec<Station>),
     Tracks(Vec<LibraryTrack>),
 }
@@ -74,6 +76,7 @@ impl Found {
         match self {
             Found::Artists(found) | Found::Albums(found) => found.len(),
             Found::Playlists(found) => found.len(),
+            Found::Smart(found) => found.len(),
             Found::Stations(found) => found.len(),
             Found::Tracks(found) => found.len(),
         }

@@ -1,7 +1,6 @@
 //! The SQLite index over every source.
 
 mod artists;
-mod autoplay;
 mod credits;
 mod find;
 mod history;
@@ -11,11 +10,13 @@ mod playlists;
 mod preferences;
 mod scan;
 mod schema;
+mod smart;
+mod songs;
 mod sources;
 mod stations;
 mod tracks;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
 
@@ -35,7 +36,9 @@ pub struct Db {
 
 impl Db {
     pub fn open(path: &Path) -> Result<Self> {
-        Self::init(Connection::open(path)?)
+        let conn = Connection::open(path)?;
+        keep_copy(&conn, path);
+        Self::init(conn)
     }
 
     pub fn in_memory() -> Result<Self> {
@@ -46,7 +49,7 @@ impl Db {
         conn.pragma_update(None, "foreign_keys", true)?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
-        let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        let version = version(&conn)?;
         match usize::try_from(version).ok().and_then(|v| STEPS.get(v..)) {
             Some([]) => {}
             Some(missing) => conn.execute_batch(&format!("BEGIN; {} COMMIT;", missing.join(" ")))?,
@@ -59,5 +62,36 @@ impl Db {
             db.update_artists()?;
         }
         Ok(db)
+    }
+}
+
+fn version(conn: &Connection) -> Result<i64> {
+    Ok(conn.query_row("PRAGMA user_version", [], |r| r.get(0))?)
+}
+
+/// Keeps a library as it was before a new version of Kokum changes its tables, such as "library.db.v8".
+/// The change itself is made as a whole or not at all, so a disk without room for a copy doesn't stop it.
+fn keep_copy(conn: &Connection, path: &Path) {
+    let copy = || -> Result<()> {
+        let version = version(conn)?;
+        if version == 0 || version >= STEPS.len() as i64 {
+            return Ok(());
+        }
+        let name = |end: &str| {
+            let mut name = path.as_os_str().to_owned();
+            name.push(format!(".v{version}{end}"));
+            PathBuf::from(name)
+        };
+        // Only a whole one gets the name.
+        let part = name(".part");
+        if part.exists() {
+            std::fs::remove_file(&part)?;
+        }
+        conn.execute("VACUUM INTO ?", [part.to_string_lossy()])?;
+        std::fs::rename(&part, name(""))?;
+        Ok(())
+    };
+    if let Err(e) = copy() {
+        log::warn!("the library couldn't be copied before its upgrade: {e}");
     }
 }

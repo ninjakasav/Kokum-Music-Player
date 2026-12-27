@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use kokum_core::db::{Db, MERGE_ARTISTS, SPLIT_ARTISTS};
 use kokum_core::secrets::{MemorySecrets, SecretStore};
+use kokum_core::smart::*;
 use kokum_core::*;
 
 fn library() -> (Library, Arc<MemorySecrets>) {
@@ -741,6 +742,17 @@ fn a_library_of_the_first_version_keeps_everything() {
         // When the earlier plays were isn't known.
         assert_eq!(db.history_len().unwrap(), 0);
     }
+    // It was copied as it had been, once.
+    let mut files: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|f| f.unwrap().file_name().into_string().unwrap())
+        .collect();
+    files.retain(|name| !name.ends_with("-wal") && !name.ends_with("-shm"));
+    files.sort();
+    assert_eq!(files, ["library.db", "library.db.v1"]);
+    let copy = rusqlite::Connection::open(dir.path().join("library.db.v1")).unwrap();
+    let number = |sql: &str| copy.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+    assert_eq!((number("PRAGMA user_version"), number("SELECT count(*) FROM tracks")), (1, 4));
 }
 
 #[test]
@@ -1431,7 +1443,7 @@ fn long_playlists_change_in_parts() {
 }
 
 /// Takes a library back to the tables of version 5.
-const VERSION_5: &str = "
+const VERSION_5: &str = "DROP TABLE smart_playlists;
     DROP TABLE plays;
     ALTER TABLE tracks DROP COLUMN genres; ALTER TABLE tracks DROP COLUMN moods;
     ALTER TABLE tracks DROP COLUMN language; ALTER TABLE tracks DROP COLUMN isrc;
@@ -1743,6 +1755,7 @@ fn one_search_finds_every_kind() {
             Found::Playlists(found) => {
                 format!("playlists {:?}", found.iter().map(|(p, _)| p.name.as_str()).collect::<Vec<_>>())
             }
+            Found::Smart(found) => format!("smart {:?}", found.iter().map(|p| &p.name).collect::<Vec<_>>()),
             Found::Stations(found) => {
                 format!("stations {:?}", found.iter().map(|s| s.name.as_str()).collect::<Vec<_>>())
             }
@@ -1775,4 +1788,99 @@ fn one_search_finds_every_kind() {
     for nothing in ["", "  ", "xyz", "\"", "%"] {
         assert_eq!(find(nothing), Vec::<String>::new(), "{nothing}");
     }
+}
+
+#[test]
+fn smart_playlists_are_always_up_to_date() {
+    const NOW: i64 = 2_000_000_000;
+    let (library, _) = library();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().to_str().unwrap();
+    let source = library.add_source("local-folder", "", &settings(&[("path", path)])).unwrap();
+    let mut db = library.db();
+    let track = |title: &str, genre: &str, year, plays| {
+        ScanItem::Track(Box::new(Track {
+            remote_id: title.into(),
+            title: title.into(),
+            artist: if genre == "Jazz" { "Bob" } else { "Ann" }.into(),
+            album: format!("{genre} {year}"),
+            genre: genre.into(),
+            year: Some(year),
+            play_count: Some(plays),
+            artwork_id: Some(title.into()),
+            added_at: NOW,
+            ..Track::default()
+        }))
+    };
+    let items = [
+        track("a", "Hindi Pop", 1995, 0),
+        track("B", "Hindi Pop", 1995, 5),
+        track("c", "Hindi Film", 1999, 2),
+        track("d", "Jazz", 1997, 9),
+    ];
+    let scan = db.begin_scan(source).unwrap();
+    db.store(source, scan, &items).unwrap();
+    db.update_artists().unwrap();
+    assert_eq!(db.languages().unwrap(), [("hi".to_owned(), "Hindi".to_owned())]);
+    assert!(db.smart_entries(NOW).unwrap().is_empty());
+
+    let nineties = Condition::Number { field: NumberField::Year, from: Some(1990), to: Some(1999) };
+    let hindi = Condition::Language { code: "hi".into(), is: true };
+    let mut rules = Rules {
+        conditions: vec![nineties, hindi],
+        sort: SmartSort::Plays,
+        descending: true,
+        limit: Some(2),
+        ..Rules::default()
+    };
+    let id = db.save_smart_playlist(None, "Old songs", &rules).unwrap();
+    let query = TrackQuery::Smart(id);
+    let now_in =
+        |db: &Db| -> String { db.tracks(&query, None).unwrap().into_iter().map(|t| t.title).collect() };
+    // The limit counts after sorting.
+    assert_eq!(now_in(&db), "Bc");
+    assert_eq!(db.tracks(&query, Some(1)).unwrap().len(), 1);
+    let entry = &db.smart_entries(NOW).unwrap()[0];
+    assert_eq!((entry.playlist.name.as_str(), entry.track_count, entry.covers.len()), ("Old songs", 2, 2));
+
+    // A play and another rule change it at once.
+    let a = db.tracks(&TrackQuery::Search("a".into()), None).unwrap().into_iter().find(|t| t.title == "a");
+    for n in 0..7 {
+        db.record_play(a.as_ref().unwrap().id, NOW + n).unwrap();
+    }
+    assert_eq!(now_in(&db), "aB");
+    rules.conditions.push(Condition::NeverPlayed);
+    rules.limit = None;
+    assert_eq!(db.save_smart_playlist(Some(id), "Never", &rules).unwrap(), id);
+    assert_eq!((now_in(&db), db.count_smart(&rules, NOW).unwrap()), (String::new(), 0));
+    rules = Rules { sort: SmartSort::Played, descending: true, ..Rules::default() };
+    assert_eq!(db.smart_tracks(&rules, NOW).unwrap()[0].title, "a");
+    rules.sort = SmartSort::Random;
+    assert_eq!(db.smart_tracks(&rules, NOW).unwrap().len(), 4);
+
+    db.set_smart_picture(id, Some(b"picture".as_slice())).unwrap();
+    let picture = db.smart_playlists().unwrap()[0].picture.unwrap();
+    assert_eq!(db.smart_entries(NOW).unwrap()[0].covers.len(), 1);
+    assert!(matches!(&db.find("never").unwrap()[0], Found::Smart(found) if found[0].id == id));
+    db.remove_smart_playlist(id).unwrap();
+    assert!(db.smart_playlists().unwrap().is_empty());
+    assert_eq!(db.picture(&picture.to_string()).unwrap(), None);
+    assert!(matches!(db.save_smart_playlist(Some(id), "x", &rules), Err(Error::NotFound(_))));
+    assert!(matches!(db.tracks(&query, None), Err(Error::NotFound(_))));
+}
+
+#[test]
+fn rules_of_a_newer_version_are_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("library.db");
+    drop(Db::open(&path).unwrap());
+    let other = rusqlite::Connection::open(&path).unwrap();
+    let rules = r#"{"version":7,"moon":"full"}"#;
+    other.execute("INSERT INTO smart_playlists (name, rules) VALUES ('Later', ?)", [rules]).unwrap();
+    let db = Db::open(&path).unwrap();
+    let entry = &db.smart_entries(0).unwrap()[0];
+    assert_eq!((entry.playlist.rules.as_ref(), entry.track_count), (None, 0));
+    assert!(db.tracks(&TrackQuery::Smart(entry.playlist.id), None).unwrap().is_empty());
+    let kept: String = other.query_row("SELECT rules FROM smart_playlists", [], |r| r.get(0)).unwrap();
+    assert_eq!(kept, rules);
 }

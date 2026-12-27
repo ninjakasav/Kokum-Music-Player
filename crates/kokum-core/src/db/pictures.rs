@@ -16,6 +16,10 @@ impl Db {
         self.set_picture("playlists", id, picture)
     }
 
+    pub fn set_smart_picture(&mut self, id: i64, picture: Option<&[u8]>) -> Result<()> {
+        self.set_picture("smart_playlists", id, picture)
+    }
+
     pub fn set_station_picture(&mut self, id: i64, picture: Option<&[u8]>) -> Result<()> {
         self.set_picture("stations", id, picture)
     }

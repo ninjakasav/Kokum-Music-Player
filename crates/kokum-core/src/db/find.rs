@@ -27,6 +27,8 @@ impl Db {
         let (fit, playlists) = best(self.playlists()?, OTHERS, |p| finder.fit(&p.name));
         let playlists = playlists.into_iter().map(|p| self.with_covers(p)).collect::<Result<_>>()?;
         add((fit, Found::Playlists(playlists)));
+        let (fit, smart) = best(self.smart_playlists()?, OTHERS, |p| finder.fit(&p.name));
+        add((fit, Found::Smart(smart)));
         let (fit, stations) = best(self.stations()?, OTHERS, |s| finder.fit(&s.name));
         add((fit, Found::Stations(stations)));
         add(self.find_tracks(&finder, typed)?);

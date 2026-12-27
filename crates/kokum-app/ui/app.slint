@@ -1,4 +1,4 @@
-import { App, Dialog, Entry, EntryAction, Find, History, Item, Lyrics, Page, Selection, SortOption, Sources, Theme, ViewMode } from "state.slint";
+import { App, Dialog, Entry, EntryAction, Find, History, Item, Lyrics, Page, Selection, Smart, SortOption, Sources, Theme, ViewMode } from "state.slint";
 import {
     Art, ChevronButton, IconButton, Label, MediaRow, MessageBar, NavItem, PillButton, TextField, ViewSwitch
 } from "widgets.slint";
@@ -7,11 +7,12 @@ import { ArtistPage, EmptyLibrary, ExpandedSection, HomePage, ListPage } from "p
 import { LyricsPage } from "lyrics.slint";
 import { SearchLayer } from "search.slint";
 import { SelectionBar } from "selection.slint";
+import { SmartLayer, SmartPage } from "smart.slint";
 import { SettingsPage } from "settings.slint";
 import { DialogLayer } from "dialog.slint";
 import { Tray } from "tray.slint";
 
-export { App, Find, History, Lyrics, Selection, Sources, Theme, Tray }
+export { App, Find, History, Lyrics, Selection, Smart, Sources, Theme, Tray }
 
 component Line inherits Rectangle {
     height: 1px;
@@ -81,7 +82,7 @@ component EntryRow inherits Rectangle {
     ContextMenuArea {
         Menu {
             MenuItem {
-                title: root.kind == Entry.playlist ? "Rename…" : "Edit…";
+                title: root.kind == Entry.playlist ? "Rename…" : root.kind == Entry.smart ? "Edit rules…" : "Edit…";
                 activated => { App.edit(root.kind, root.item.id, EntryAction.edit); }
             }
             MenuItem {
@@ -92,6 +93,10 @@ component EntryRow inherits Rectangle {
                 title: "Remove artwork";
                 enabled: root.item.own-art;
                 activated => { App.edit(root.kind, root.item.id, EntryAction.remove-art); }
+            }
+            if root.kind == Entry.smart: MenuItem {
+                title: "Save as playlist";
+                activated => { App.edit(root.kind, root.item.id, EntryAction.copy); }
             }
             MenuSeparator { }
             MenuItem {
@@ -163,7 +168,13 @@ component LeftSidebar inherits Rectangle {
                         marked: App.page == Page.playlist && App.playlist == item.id;
                         clicked => { App.open-playlist(item.id); }
                     }
-                    if App.playlists.length == 0: Hint { text: "Use + to make one, or right-click a track."; }
+                    for item in Smart.playlists: EntryRow {
+                        kind: Entry.smart;
+                        item: item;
+                        marked: App.page == Page.smart && Smart.current == item.id;
+                        clicked => { Smart.open(item.id); }
+                    }
+                    if App.playlists.length + Smart.playlists.length == 0: Hint { text: "Use + to make one, or right-click a track."; }
                 }
                 ListHeading {
                     text: "RADIO STATIONS";
@@ -338,6 +349,11 @@ component Center inherits Rectangle {
                 radius: 8px;
                 item: App.playlists[App.playlist-row];
             }
+            if App.page == Page.smart && Smart.row >= 0: Art {
+                width: 36px;
+                radius: 8px;
+                item: Smart.playlists[Smart.row];
+            }
             Label {
                 text: App.list-title;
                 // The names of pages are short, and there is always room for them.
@@ -370,7 +386,7 @@ component Center inherits Rectangle {
                     : App.page == Page.albums ? "Search albums"
                     : App.page == Page.genres ? "Search genres"
                     : App.page == Page.favorites ? "Search favorites"
-                    : App.page == Page.playlist ? "Search this playlist"
+                    : App.page == Page.playlist || App.page == Page.smart ? "Search this playlist"
                     : App.page == Page.artist ? "Search this artist"
                     : App.page == Page.list ? "Search this list"
                     : "Search all tracks";
@@ -386,7 +402,8 @@ component Center inherits Rectangle {
         if App.page == Page.home && App.library-empty: EmptyLibrary { vertical-stretch: 1; }
         if App.page == Page.settings: SettingsPage { vertical-stretch: 1; }
         if App.page == Page.artist: ArtistPage { vertical-stretch: 1; }
-        if App.page != Page.home && App.page != Page.settings && App.page != Page.artist: ListPage { vertical-stretch: 1; }
+        if App.page == Page.smart: SmartPage { vertical-stretch: 1; }
+        if App.page != Page.home && App.page != Page.settings && App.page != Page.artist && App.page != Page.smart: ListPage { vertical-stretch: 1; }
         if Selection.count > 0: SelectionBar { narrow: root.narrow; }
     }
 }
@@ -449,6 +466,12 @@ export component MainWindow inherits Window {
     changed playlist => { Selection.clear(); }
     changed list-title => { Selection.clear(); }
     changed expanded => { Selection.clear(); }
+    property <bool> editing: Smart.editing;
+    changed editing => {
+        if !root.editing { keys.focus(); }
+    }
+    property <int> smart: Smart.current;
+    changed smart => { Selection.clear(); }
     property <bool> finding: Find.shown;
     changed finding => {
         if !root.finding && App.dialog == Dialog.none { keys.focus(); }
@@ -479,7 +502,7 @@ export component MainWindow inherits Window {
         focus-on-click: false;
         focus-on-tab-navigation: false;
         capture-key-pressed(event) => {
-            if event.text == "k" && event.modifiers.control && !App.compact && App.dialog == Dialog.none {
+            if event.text == "k" && event.modifiers.control && !App.compact && App.dialog == Dialog.none && !Smart.editing {
                 Find.shown = !Find.shown;
                 return accept;
             }
@@ -626,7 +649,8 @@ export component MainWindow inherits Window {
                 clicked => { App.set-mini(!App.compact); }
             }
             if Find.shown && !App.compact: SearchLayer { border-radius: frame.border-radius; }
-            if App.dialog != Dialog.none && !App.compact: DialogLayer {
+            if Smart.editing && !App.compact: SmartLayer { border-radius: frame.border-radius; }
+        if App.dialog != Dialog.none && !App.compact: DialogLayer {
                 border-radius: frame.border-radius;
                 closed => { keys.focus(); }
             }

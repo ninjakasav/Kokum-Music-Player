@@ -59,6 +59,7 @@ pub fn has_an_order(list: &TrackQuery) -> bool {
         | TrackQuery::Artist(_)
         | TrackQuery::Genre(_)
         | TrackQuery::Playlist(_)
+        | TrackQuery::Smart(_)
         | TrackQuery::Favorites => true,
         TrackQuery::All
         | TrackQuery::RecentlyPlayed
@@ -232,7 +233,8 @@ mod tests {
     fn lists_that_belong_together_have_an_order() {
         let album = TrackQuery::Album { name: "A".into(), artist: "B".into() };
         let (artist, genre) = (TrackQuery::Artist("a".into()), TrackQuery::Genre("G".into()));
-        let lists = [album, artist, genre, TrackQuery::Playlist(1), TrackQuery::Favorites];
+        let lists =
+            [album, artist, genre, TrackQuery::Playlist(1), TrackQuery::Smart(1), TrackQuery::Favorites];
         assert!(lists.iter().all(has_an_order));
         let others = [
             TrackQuery::All,

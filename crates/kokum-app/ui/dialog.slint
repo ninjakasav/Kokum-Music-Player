@@ -1,4 +1,4 @@
-import { App, Dialog, Theme } from "state.slint";
+import { App, Dialog, Smart, Theme } from "state.slint";
 import { Label, PillButton, TextField } from "widgets.slint";
 
 component Note inherits Text {
@@ -16,6 +16,7 @@ component Caption inherits Label {
 export component DialogLayer inherits Rectangle {
     property <bool> station: App.dialog == Dialog.new-station || App.dialog == Dialog.edit-station;
     property <bool> removing: App.dialog == Dialog.remove-station || App.dialog == Dialog.remove-playlist
+        || App.dialog == Dialog.remove-smart
         || App.dialog == Dialog.delete-history;
     property <bool> can-accept: !App.dialog-busy && (!root.station || App.dialog-url != "")
         && (root.station || root.removing || App.dialog-name != "");
@@ -63,6 +64,7 @@ export component DialogLayer inherits Rectangle {
                         : App.dialog == Dialog.rename-playlist ? "Rename playlist"
                         : App.dialog == Dialog.remove-station ? "Remove radio station?"
                         : App.dialog == Dialog.delete-history ? "Delete play history?"
+                        : App.dialog == Dialog.remove-smart ? "Remove smart playlist?"
                         : "Remove playlist?";
                     font-size: 16px;
                     font-weight: 600;
@@ -155,8 +157,16 @@ export component DialogLayer inherits Rectangle {
                     color: Theme.danger;
                 }
                 HorizontalLayout {
-                    alignment: end;
                     spacing: 8px;
+                    // Not for one that begins with certain tracks.
+                    if App.dialog == Dialog.new-playlist && App.dialog-note == "": PillButton {
+                        text: "Smart playlist…";
+                        clicked => {
+                            App.dialog = Dialog.none;
+                            Smart.create();
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
                     PillButton {
                         text: "Cancel";
                         clicked => { root.close(); }

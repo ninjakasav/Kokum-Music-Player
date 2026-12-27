@@ -93,7 +93,7 @@ impl Controller {
             Page::Albums => self.show_groups("Albums", GroupBy::Album),
             Page::Genres => self.show_groups("Genres", GroupBy::Genre),
             // These have their own entry points.
-            Page::Playlist | Page::List | Page::Search | Page::Artist => {}
+            Page::Playlist | Page::Smart | Page::List | Page::Search | Page::Artist => {}
         }
     }
 
@@ -288,6 +288,7 @@ impl Controller {
     pub(super) fn library_changed(&self) {
         self.refresh_sources();
         self.refresh_playlists();
+        self.refresh_smart();
         self.refresh_recent_albums();
         let Some(page) = self.page() else { return };
         match page {

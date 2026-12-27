@@ -67,7 +67,7 @@ export struct ProviderItem {
     fields: [FieldItem],
 }
 
-export enum Page { home, favorites, artists, tracks, albums, genres, playlist, list, search, settings, artist }
+export enum Page { home, favorites, artists, tracks, albums, genres, playlist, list, search, settings, artist, smart }
 
 export enum ArtistTab { tracks, albums }
 
@@ -110,9 +110,10 @@ export enum ViewMode { list, compact, grid }
 export enum VisualizerMode { waves, bars, off }
 
 // What the sidebar's lists hold that can be edited.
-export enum Entry { playlist, station }
+export enum Entry { playlist, smart, station }
 
-export enum EntryAction { edit, choose-art, remove-art, remove }
+// Copy: a smart playlist's tracks as a normal playlist.
+export enum EntryAction { edit, choose-art, remove-art, copy, remove }
 
 // Where a track is that was clicked: the page's list, or the Home section that fills the page.
 export enum TrackList { queue, page, expanded }
@@ -120,7 +121,7 @@ export enum TrackList { queue, page, expanded }
 // From a track's menu.
 export enum TrackAction { favorite, play-next, play-last, remove-from-playlist }
 
-export enum Dialog { none, new-station, edit-station, new-playlist, rename-playlist, remove-station, remove-playlist, delete-history }
+export enum Dialog { none, new-station, edit-station, new-playlist, rename-playlist, remove-station, remove-playlist, remove-smart, delete-history }
 
 export global App {
     in-out property <Page> page: home;
@@ -369,6 +370,67 @@ export global Selection {
     callback act(TrackAction);
     callback add-to-playlist(playlist: int);
     callback new-playlist();
+}
+
+// How the value of a smart playlist's rule is entered.
+export enum RuleInput { text, range, days, choice, nothing }
+
+export struct RuleItem {
+    // What it is about, one of `Smart.subjects`.
+    subject: int,
+    // Such as "contains" and "is not"; none if there is nothing to choose.
+    tests: [string],
+    test: int,
+    input: RuleInput,
+    // Where a range begins, or the only value.
+    text: string,
+    to: string,
+    unit: string,
+    choices: [string],
+    choice: int,
+}
+
+// Smart playlists: made of rules, and always up to date.
+export global Smart {
+    in property <[Item]> playlists;
+    // The one whose page was opened last, and its place in `playlists`.
+    in property <int> current: -1;
+    in property <int> row: -1;
+    // Its rules in words.
+    in property <string> note;
+    // They can be changed. A newer version of Kokum may have made them.
+    in property <bool> known: true;
+    callback open(id: int);
+    callback edit-open();
+    callback copy-open();
+    callback create();
+
+    // The editor
+    in-out property <bool> editing;
+    in property <bool> is-new;
+    in property <[string]> subjects;
+    in property <[string]> sorts;
+    in property <[RuleItem]> rules;
+    in-out property <string> name;
+    // Every rule must be met, or one of them.
+    in-out property <bool> all: true;
+    in property <int> sort;
+    in-out property <bool> descending;
+    in-out property <string> limit;
+    // How many tracks there are, or what is missing.
+    in property <string> status;
+    in property <bool> complete;
+    callback add-rule();
+    callback remove-rule(row: int);
+    callback set-subject(row: int, subject: int);
+    callback set-test(row: int, test: int);
+    callback set-choice(row: int, choice: int);
+    callback set-text(row: int, string);
+    callback set-to(row: int, string);
+    callback set-sort(int);
+    // Anything else.
+    callback changed();
+    callback save();
 }
 
 // What the search found of one kind.

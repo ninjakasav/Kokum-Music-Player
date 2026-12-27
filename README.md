@@ -60,6 +60,7 @@ Kokum is a native program written in Rust, with [Slint](https://slint.dev) for t
 - A mini player, and a visualizer with waves or bars that moves with the music
 - Tracks, albums, artists and genres as a list, a compact list or a grid
 - Tracks, albums, artists and favorites sorted your way, or shuffled for when you can't decide
+- Smart playlists: say what you want, such as Hindi songs from the 90s that you haven't played for a month
 - Playlists and stations with your own artwork, from a right click
 - An accent color that follows the album art, or any color you like
 - Home sections you can expand or hide, and a tray icon
@@ -248,6 +249,18 @@ Tracks with little information aren't left out, and wrong tags on single tracks 
 skip within 20 seconds, Autoplay no longer follows, and it avoids what you heard lately. It works on your
 computer: nothing is sent anywhere, and Kokum doesn't analyze the sound.
 
+### Smart playlists
+
+Click the **+** next to Playlists, then **Smart playlist…**. Its rules can ask for a title, artist, album, genre,
+language, year, length, play count, when a track was added or last played, your favorites, or a source. All of
+them must match, or any one of them. Choose an order and, if you like, a limit.
+
+- It is always up to date: what you play, add or favorite changes it at once.
+- It stays in Kokum, because servers can't hold such rules. **Save as playlist** makes a normal playlist of the
+  tracks that are in it now, and that one syncs.
+- The language is the one that Autoplay finds. The year is when a song came out, and stays unknown if only a
+  compilation tells it.
+
 ### Playlists and servers
 
 Your playlists belong to Kokum. Under **Settings > Library sources**, each source has a note about what it
@@ -292,7 +305,9 @@ sync. If you delete a playlist on a server, only that server's tracks leave the 
 | Saved covers, up to 300 MB | `~/.cache/kokum` |
 
 Uninstalling keeps both folders; delete them if you don't need them. An older version of Kokum may not
-open a library that a newer one has used, so keep a copy of `~/.local/share/kokum` if you might go back.
+open a library that a newer one has used. Before a new version changes the library, Kokum keeps a copy beside it,
+such as `library.db.v8`. To go back, close Kokum, move `library.db` and any `library.db-wal` and
+`library.db-shm` away, and give the copy the name `library.db`. What you did since then is not in it.
 
 ## Platforms
 

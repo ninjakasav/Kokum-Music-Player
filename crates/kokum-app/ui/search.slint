@@ -11,10 +11,10 @@ export component SearchLayer inherits Rectangle {
     property <length> results-height: Find.sections.length * root.heading-height + Find.count * root.row-height;
     // Brings a part of the results into view.
     function reveal(top: length, bottom: length) {
-        if top < -view.viewport-y {
-            view.viewport-y = -top;
-        } else if bottom > view.visible-height - view.viewport-y {
-            view.viewport-y = view.visible-height - bottom;
+        if top < -view.content-y {
+            view.content-y = -top;
+        } else if bottom > view.visible-height - view.content-y {
+            view.content-y = view.visible-height - bottom;
         }
     }
     background: #00000080;
@@ -65,7 +65,7 @@ export component SearchLayer inherits Rectangle {
                     has-icon: true;
                     text <=> Find.text;
                     edited(text) => {
-                        view.viewport-y = 0;
+                        view.content-y = 0;
                         Find.search(text);
                     }
                 }
@@ -79,8 +79,8 @@ export component SearchLayer inherits Rectangle {
                     preferred-height: root.results-height;
                     min-height: 0px;
                     vertical-stretch: 1;
-                    viewport-width: self.visible-width;
-                    viewport-height: root.results-height;
+                    content-width: self.visible-width;
+                    content-height: root.results-height;
                     for section[s] in Find.sections: part := Rectangle {
                         property <length> top: (s + 1) * root.heading-height + section.first * root.row-height;
                         x: 0;

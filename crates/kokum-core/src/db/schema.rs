@@ -2,7 +2,8 @@
 //! changes; `tests/data` has a library to try them on.
 
 /// The version of a library is the number of steps it has taken.
-pub(super) const STEPS: &[&str] = &[SCHEMA, PREFERENCES, STATIONS, ARTISTS, PICTURES, MASTERS, TRAITS, PLAYS];
+pub(super) const STEPS: &[&str] =
+    &[SCHEMA, PREFERENCES, STATIONS, ARTISTS, PICTURES, MASTERS, TRAITS, PLAYS, SMART];
 
 const SCHEMA: &str = r#"
 CREATE TABLE sources (
@@ -237,4 +238,19 @@ CREATE TABLE plays (
 CREATE INDEX plays_track ON plays (source_id, remote_id);
 CREATE INDEX plays_played ON plays (played_at);
 PRAGMA user_version = 8;
+";
+
+/// Added in version 9: playlists that are made of rules, which are JSON.
+const SMART: &str = "
+CREATE TABLE smart_playlists (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    rules TEXT NOT NULL,
+    picture INTEGER
+);
+CREATE TRIGGER smart_playlists_picture AFTER UPDATE OF picture ON smart_playlists
+WHEN old.picture IS NOT new.picture BEGIN DELETE FROM pictures WHERE id = old.picture; END;
+CREATE TRIGGER smart_playlists_delete AFTER DELETE ON smart_playlists
+BEGIN DELETE FROM pictures WHERE id = old.picture; END;
+PRAGMA user_version = 9;
 ";

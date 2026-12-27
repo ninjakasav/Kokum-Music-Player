@@ -214,6 +214,7 @@ impl Controller {
                 }
                 if report == PlaybackReport::Played {
                     c.tracks_changed(vec![id]);
+                    c.refresh_smart();
                     if c.is_on(Page::Home) {
                         c.refresh_home(false);
                     }

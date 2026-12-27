@@ -4,6 +4,7 @@ pub mod artists;
 pub mod autoplay;
 pub mod db;
 pub mod error;
+pub mod facts;
 pub mod find;
 pub mod library;
 pub mod lyrics;
@@ -13,9 +14,11 @@ pub mod provider;
 pub mod providers;
 pub mod radio;
 pub mod secrets;
+pub mod smart;
 pub mod update;
 
 use std::sync::{Mutex, MutexGuard};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub use error::{Error, Result};
 pub use find::{Finder, Found};
@@ -24,6 +27,11 @@ pub use lyrics::{Lyrics, LyricsLine};
 pub use model::*;
 pub use moves::Move;
 pub use provider::*;
+
+/// In Unix seconds.
+pub fn now() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64
+}
 
 /// Locks a mutex. It only fails after a thread has panicked while holding it: what it guards may then be
 /// half changed, so this one panics, too.

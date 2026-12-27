@@ -30,6 +30,7 @@ mod playlists;
 mod resume;
 mod selection;
 mod settings;
+mod smart;
 mod sources;
 mod stations;
 mod texts;
@@ -58,6 +59,7 @@ use self::find::Finding;
 use self::lyrics::LyricsView;
 use self::moves::Moves;
 use self::selection::Selecting;
+use self::smart::SmartState;
 use self::updates::Updates;
 use self::visualizer::Visualizer;
 use self::window::WindowState;
@@ -143,6 +145,7 @@ pub struct Controller {
     lyrics: LyricsView,
     finding: Finding,
     selecting: Selecting,
+    smart: SmartState,
     window: WindowState,
     favorites_timer: slint::Timer,
     visualizer: Visualizer,
@@ -196,6 +199,7 @@ pub fn start(
         lyrics: LyricsView::default(),
         finding: Finding::default(),
         selecting: Selecting::default(),
+        smart: SmartState::default(),
         expanded: RefCell::new(ItemModel::new(Rows::Tracks(Vec::new()), &artwork)),
         recent_albums: RefCell::new(ItemModel::new(Rows::Groups(Vec::new()), &artwork)),
         stations: RefCell::default(),
@@ -344,6 +348,7 @@ impl Controller {
         self.connect_lyrics(ui);
         self.connect_selection(ui);
         self.connect_find(ui);
+        self.connect_smart(ui);
         let weak = Rc::downgrade(self);
         // From the taskbar or the keyboard, or because the session ends.
         ui.window().on_close_requested(move || {

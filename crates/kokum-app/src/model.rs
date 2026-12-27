@@ -5,8 +5,9 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::{Rc, Weak};
 
+use kokum_core::smart::SmartPlaylist;
 use kokum_core::{Finder, Group, LibraryTrack, Move, Playlist, radio};
-use slint::{Color, Model, ModelNotify, ModelRc, ModelTracker, SharedString, VecModel};
+use slint::{Color, Image, Model, ModelNotify, ModelRc, ModelTracker, SharedString, VecModel};
 
 use crate::Item;
 use crate::art::{Artwork, Key};
@@ -82,11 +83,27 @@ pub fn track_item(track: &LibraryTrack) -> Item {
     }
 }
 
+fn playlist_item(id: i64, name: &str, subtitle: String, picture: Option<i64>, covers: Vec<Image>) -> Item {
+    let (top, bottom) = gradient(name);
+    Item {
+        id: id as i32,
+        title: name.into(),
+        subtitle: subtitle.into(),
+        covers: ModelRc::new(VecModel::from(covers)),
+        own_art: picture.is_some(),
+        top,
+        bottom,
+        ..Item::default()
+    }
+}
+
 pub enum Rows {
     Tracks(Vec<LibraryTrack>),
     Groups(Vec<Group>),
     /// With the tracks whose covers make up the artwork.
     Playlists(Vec<(Playlist, Vec<LibraryTrack>)>),
+    /// With the number of tracks, if that was asked for, and the same.
+    Smart(Vec<(SmartPlaylist, Option<usize>, Vec<LibraryTrack>)>),
     /// As the tracks that play them.
     Stations(Vec<LibraryTrack>),
 }
@@ -103,7 +120,7 @@ impl Rows {
         match self {
             Rows::Tracks(tracks) => tracks.sort_by_cached_key(|t| place((seed, t.id))),
             Rows::Groups(groups) => groups.sort_by_cached_key(|g| place((seed, &g.name, &g.artist))),
-            Rows::Playlists(_) | Rows::Stations(_) => {}
+            Rows::Playlists(_) | Rows::Smart(_) | Rows::Stations(_) => {}
         }
     }
 
@@ -112,6 +129,7 @@ impl Rows {
             Rows::Tracks(t) => t.len(),
             Rows::Groups(g) => g.len(),
             Rows::Playlists(p) => p.len(),
+            Rows::Smart(p) => p.len(),
             Rows::Stations(s) => s.len(),
         }
     }
@@ -122,6 +140,7 @@ impl Rows {
             Rows::Tracks(t) | Rows::Stations(t) => t.get(row).map(std::slice::from_ref),
             Rows::Groups(g) => g.get(row).map(|g| std::slice::from_ref(&g.sample)),
             Rows::Playlists(p) => p.get(row).map(|(_, tracks)| tracks.as_slice()),
+            Rows::Smart(p) => p.get(row).map(|(.., tracks)| tracks.as_slice()),
         }
         .unwrap_or_default()
     }
@@ -156,7 +175,7 @@ impl ItemModel {
     pub fn tracks(&self) -> Vec<LibraryTrack> {
         match &*self.rows.borrow() {
             Rows::Tracks(t) => t.clone(),
-            Rows::Groups(_) | Rows::Playlists(_) | Rows::Stations(_) => Vec::new(),
+            Rows::Groups(_) | Rows::Playlists(_) | Rows::Smart(_) | Rows::Stations(_) => Vec::new(),
         }
     }
 
@@ -164,7 +183,7 @@ impl ItemModel {
     pub fn ids(&self) -> Vec<i64> {
         match &*self.rows.borrow() {
             Rows::Tracks(t) => t.iter().map(|t| t.id).collect(),
-            Rows::Groups(_) | Rows::Playlists(_) | Rows::Stations(_) => Vec::new(),
+            Rows::Groups(_) | Rows::Playlists(_) | Rows::Smart(_) | Rows::Stations(_) => Vec::new(),
         }
     }
 
@@ -181,7 +200,7 @@ impl ItemModel {
         let selected = self.selected.borrow();
         match &*self.rows.borrow() {
             Rows::Tracks(t) => t.iter().filter(|t| selected.contains(&t.id)).all(|t| t.favorite),
-            Rows::Groups(_) | Rows::Playlists(_) | Rows::Stations(_) => false,
+            Rows::Groups(_) | Rows::Playlists(_) | Rows::Smart(_) | Rows::Stations(_) => false,
         }
     }
 
@@ -236,6 +255,9 @@ impl ItemModel {
             Rows::Playlists(playlists) => {
                 Rows::Playlists(playlists.iter().filter(|(p, _)| finder.finds(&p.name)).cloned().collect())
             }
+            Rows::Smart(playlists) => {
+                Rows::Smart(playlists.iter().filter(|(p, ..)| finder.finds(&p.name)).cloned().collect())
+            }
             Rows::Stations(stations) => {
                 Rows::Stations(stations.iter().filter(|s| finder.finds(&s.title)).cloned().collect())
             }
@@ -244,7 +266,7 @@ impl ItemModel {
 
     pub fn group(&self, row: usize) -> Option<Group> {
         match &*self.rows.borrow() {
-            Rows::Tracks(_) | Rows::Playlists(_) | Rows::Stations(_) => None,
+            Rows::Tracks(_) | Rows::Playlists(_) | Rows::Smart(_) | Rows::Stations(_) => None,
             Rows::Groups(g) => g.get(row).cloned(),
         }
     }
@@ -295,18 +317,19 @@ impl Model for ItemModel {
         let mut item = match &*rows {
             Rows::Playlists(playlists) => {
                 let (playlist, tracks) = playlists.get(row)?;
-                let (top, bottom) = gradient(&playlist.name);
                 let covers = self.artwork.covers(tracks).unwrap_or_default();
-                return Some(Item {
-                    id: playlist.id as i32,
-                    title: (&playlist.name).into(),
-                    subtitle: count(playlist.track_count as usize).into(),
-                    covers: ModelRc::new(VecModel::from(covers)),
-                    own_art: playlist.picture.is_some(),
-                    top,
-                    bottom,
-                    ..Item::default()
-                });
+                let number = count(playlist.track_count as usize);
+                return Some(playlist_item(playlist.id, &playlist.name, number, playlist.picture, covers));
+            }
+            Rows::Smart(playlists) => {
+                let (playlist, number, tracks) = playlists.get(row)?;
+                let covers = self.artwork.covers(tracks).unwrap_or_default();
+                let subtitle = match (&playlist.rules, number) {
+                    (None, _) => "Made by a newer Kokum".into(),
+                    (Some(_), Some(number)) => format!("Smart  ·  {}", count(*number)),
+                    (Some(_), None) => "Smart playlist".into(),
+                };
+                return Some(playlist_item(playlist.id, &playlist.name, subtitle, playlist.picture, covers));
             }
             Rows::Tracks(tracks) => {
                 let track = tracks.get(row)?;

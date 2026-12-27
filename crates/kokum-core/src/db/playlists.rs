@@ -59,23 +59,25 @@ fn name(conn: &Connection, id: i64) -> Result<String> {
     name.ok_or(Error::NotFound("playlist"))
 }
 
+/// The first tracks that have artwork and are from different albums.
+pub(super) fn covers(tracks: Vec<LibraryTrack>, count: usize) -> Vec<LibraryTrack> {
+    let mut covers: Vec<LibraryTrack> = Vec::with_capacity(count);
+    for track in tracks {
+        let same = |c: &LibraryTrack| {
+            c.source_id == track.source_id
+                && (c.artwork_id == track.artwork_id || (!c.album.is_empty() && c.album == track.album))
+        };
+        if covers.len() < count && track.artwork_id.is_some() && !covers.iter().any(same) {
+            covers.push(track);
+        }
+    }
+    covers
+}
+
 impl Db {
     /// The first tracks of a playlist that have artwork and are from different albums.
     pub fn playlist_covers(&self, id: i64, count: usize) -> Result<Vec<LibraryTrack>> {
-        let mut covers: Vec<LibraryTrack> = Vec::with_capacity(count);
-        for track in self.tracks(&TrackQuery::Playlist(id), None)? {
-            let same = |c: &LibraryTrack| {
-                c.source_id == track.source_id
-                    && (c.artwork_id == track.artwork_id || (!c.album.is_empty() && c.album == track.album))
-            };
-            if track.artwork_id.is_some() && !covers.iter().any(same) {
-                covers.push(track);
-                if covers.len() == count {
-                    break;
-                }
-            }
-        }
-        Ok(covers)
+        Ok(covers(self.tracks(&TrackQuery::Playlist(id), None)?, count))
     }
 
     pub fn playlists(&self) -> Result<Vec<Playlist>> {

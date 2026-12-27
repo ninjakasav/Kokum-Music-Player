@@ -62,6 +62,7 @@ impl Controller {
 
     fn favorites_changed(&self, ids: Vec<i64>) {
         self.tracks_changed(ids);
+        self.refresh_smart();
         if self.is_on(Page::Favorites) {
             self.show_tracks("Favorites", TrackQuery::Favorites);
         }

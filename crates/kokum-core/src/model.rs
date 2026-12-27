@@ -143,6 +143,7 @@ pub enum TrackSort {
     Year,
     Plays,
     Added,
+    Played,
 }
 
 /// An album, artist or genre.
@@ -188,6 +189,8 @@ pub enum TrackQuery {
     Artist(String),
     Genre(String),
     Playlist(i64),
+    /// What its rules ask for at this moment.
+    Smart(i64),
 }
 
 #[cfg(test)]

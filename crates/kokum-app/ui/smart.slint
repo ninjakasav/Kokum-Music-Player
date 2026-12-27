@@ -1,0 +1,322 @@
+import { ScrollView } from "std-widgets.slint";
+import { App, RuleInput, RuleItem, Smart, Theme } from "state.slint";
+import { IconButton, Label, PillButton, TextField } from "widgets.slint";
+import { ListPage } from "pages.slint";
+
+component Caption inherits Label {
+    font-size: 11px;
+    color: Theme.text-dim;
+}
+
+// The chosen one of several texts; a click shows all of them.
+component Dropdown inherits Rectangle {
+    in property <[string]> options;
+    in property <int> current;
+    in property <string> label;
+    callback chosen(int);
+    height: 32px;
+    border-radius: 16px;
+    background: area.has-hover ? Theme.surface-5 : Theme.surface-3;
+    accessible-role: button;
+    accessible-label: root.label + ": " + root.options[root.current];
+    accessible-action-default => { menu.show(); }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 12px;
+        spacing: 6px;
+        Label {
+            text: root.options[root.current];
+            font-size: 12px;
+            horizontal-stretch: 1;
+        }
+        Image {
+            source: @image-url("icons/chevron-down.svg");
+            width: 9px;
+            image-fit: contain;
+            colorize: Theme.text-dim;
+        }
+    }
+    area := TouchArea { clicked => { menu.show(); } }
+    menu := PopupWindow {
+        y: root.height + 2px;
+        width: max(root.width, 150px);
+        height: min(root.options.length * 30px, 360px) + 12px;
+        Rectangle {
+            background: #332c3e;
+            border-radius: 12px;
+            border-width: 1px;
+            border-color: Theme.surface-5;
+            list := ScrollView {
+                x: 6px;
+                y: 6px;
+                width: parent.width - 12px;
+                height: parent.height - 12px;
+                content-width: self.visible-width;
+                content-height: root.options.length * 30px;
+                for option[i] in root.options: Rectangle {
+                    x: 0;
+                    y: i * 30px;
+                    width: list.visible-width;
+                    height: 30px;
+                    border-radius: 8px;
+                    background: i == root.current ? Theme.accent-soft : over.has-hover ? Theme.surface-3 : transparent;
+                    accessible-role: button;
+                    accessible-label: option;
+                    accessible-action-default => { over.clicked(); }
+                    over := TouchArea { clicked => { root.chosen(i); } }
+                    Label {
+                        x: 10px;
+                        width: parent.width - 20px;
+                        height: 100%;
+                        text: option;
+                        font-size: 12px;
+                        color: i == root.current ? Theme.accent : Theme.text;
+                    }
+                }
+            }
+        }
+    }
+}
+
+component RuleRow inherits HorizontalLayout {
+    in property <RuleItem> rule;
+    in property <int> place;
+    height: 32px;
+    spacing: 8px;
+    Dropdown {
+        width: 122px;
+        label: "Rule about";
+        options: Smart.subjects;
+        current: root.rule.subject;
+        chosen(i) => { Smart.set-subject(root.place, i); }
+    }
+    if root.rule.tests.length > 0: Dropdown {
+        width: 132px;
+        label: "Condition";
+        options: root.rule.tests;
+        current: root.rule.test;
+        chosen(i) => { Smart.set-test(root.place, i); }
+    }
+    if root.rule.input == RuleInput.text: TextField {
+        height: 32px;
+        horizontal-stretch: 1;
+        placeholder: "Text";
+        text: root.rule.text;
+        edited(text) => { Smart.set-text(root.place, text); }
+    }
+    if root.rule.input == RuleInput.choice && root.rule.choices.length > 0: Dropdown {
+        horizontal-stretch: 1;
+        label: "Value";
+        options: root.rule.choices;
+        current: root.rule.choice;
+        chosen(i) => { Smart.set-choice(root.place, i); }
+    }
+    if root.rule.input == RuleInput.range || root.rule.input == RuleInput.days: TextField {
+        height: 32px;
+        width: 84px;
+        placeholder: root.rule.input == RuleInput.days ? "30" : "From";
+        text: root.rule.text;
+        edited(text) => { Smart.set-text(root.place, text); }
+    }
+    if root.rule.input == RuleInput.range: Caption { text: "to"; }
+    if root.rule.input == RuleInput.range: TextField {
+        height: 32px;
+        width: 84px;
+        placeholder: "To";
+        text: root.rule.to;
+        edited(text) => { Smart.set-to(root.place, text); }
+    }
+    if root.rule.unit != "" && root.rule.input != RuleInput.nothing: Caption {
+        text: root.rule.unit;
+        overflow: clip;
+    }
+    if root.rule.input != RuleInput.text && root.rule.choices.length == 0: Rectangle { horizontal-stretch: 1; }
+    IconButton {
+        width: 32px;
+        icon: @image-url("icons/close.svg");
+        icon-size: 9px;
+        label: "Remove this rule";
+        clicked => { Smart.remove-rule(root.place); }
+    }
+}
+
+// Makes or changes a smart playlist.
+export component SmartLayer inherits Rectangle {
+    property <bool> can-save: Smart.complete && Smart.name != "";
+    property <length> rules-height: Smart.rules.length * 40px;
+    function close() { Smart.editing = false; }
+    background: #00000080;
+    init => { name.focus(); }
+    // Nothing below can be clicked meanwhile.
+    TouchArea { }
+    FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        // Keys that nothing here uses stay here, too.
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.close();
+            }
+            return accept;
+        }
+        Rectangle {
+            width: 620px;
+            height: content.preferred-height;
+            border-radius: 16px;
+            background: #2a2433;
+            border-width: 1px;
+            border-color: Theme.border;
+            drop-shadow-blur: 32px;
+            drop-shadow-color: #00000080;
+            accessible-role: groupbox;
+            accessible-label: title.text;
+            content := VerticalLayout {
+                padding: 20px;
+                spacing: 14px;
+                title := Label {
+                    text: Smart.is-new ? "New smart playlist" : "Edit smart playlist";
+                    font-size: 16px;
+                    font-weight: 600;
+                }
+                name := TextField {
+                    placeholder: "Name";
+                    text <=> Smart.name;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Caption { text: "Tracks that match"; }
+                    PillButton {
+                        text: "All rules";
+                        active: Smart.all;
+                        clicked => {
+                            Smart.all = true;
+                            Smart.changed();
+                        }
+                    }
+                    PillButton {
+                        text: "Any rule";
+                        active: !Smart.all;
+                        clicked => {
+                            Smart.all = false;
+                            Smart.changed();
+                        }
+                    }
+                }
+                list := ScrollView {
+                    height: min(root.rules-height, 200px);
+                    content-width: self.visible-width;
+                    content-height: root.rules-height;
+                    for rule[i] in Smart.rules: RuleRow {
+                        x: 0;
+                        y: i * 40px;
+                        // Next to the scroll bar.
+                        width: list.visible-width - (Smart.rules.length > 5 ? 12px : 0px);
+                        rule: rule;
+                        place: i;
+                    }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    PillButton {
+                        text: "Add a rule";
+                        clicked => {
+                            Smart.add-rule();
+                            // Where the new one is.
+                            list.content-y = min(0px, 200px - root.rules-height);
+                        }
+                    }
+                }
+                Rectangle {
+                    height: 1px;
+                    background: Theme.line;
+                }
+                HorizontalLayout {
+                    height: 32px;
+                    spacing: 8px;
+                    Caption {
+                        text: "Sort by";
+                        overflow: clip;
+                    }
+                    Dropdown {
+                        width: 172px;
+                        label: "Sort by";
+                        options: Smart.sorts;
+                        current: Smart.sort;
+                        chosen(i) => { Smart.set-sort(i); }
+                    }
+                    // The last one is a random order.
+                    if Smart.sort < Smart.sorts.length - 1: IconButton {
+                        width: 32px;
+                        icon: Smart.descending ? @image-url("icons/arrow-down.svg") : @image-url("icons/arrow-up.svg");
+                        label: Smart.descending ? "Descending" : "Ascending";
+                        clicked => {
+                            Smart.descending = !Smart.descending;
+                            Smart.changed();
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Caption {
+                        text: "At most";
+                        overflow: clip;
+                    }
+                    TextField {
+                        height: 32px;
+                        width: 84px;
+                        placeholder: "No limit";
+                        text <=> Smart.limit;
+                        edited => { Smart.changed(); }
+                    }
+                    Caption {
+                        text: "tracks";
+                        overflow: clip;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Label {
+                        text: Smart.status;
+                        font-size: 12px;
+                        color: Smart.complete ? Theme.text-dim : Theme.danger;
+                        horizontal-stretch: 1;
+                    }
+                    PillButton {
+                        text: "Cancel";
+                        clicked => { root.close(); }
+                    }
+                    PillButton {
+                        text: Smart.is-new ? "Create" : "Save";
+                        primary: true;
+                        enabled: root.can-save;
+                        clicked => { Smart.save(); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component SmartPage inherits VerticalLayout {
+    spacing: 12px;
+    HorizontalLayout {
+        height: 32px;
+        spacing: 8px;
+        Label {
+            text: Smart.note;
+            font-size: 12px;
+            color: Theme.text-dim;
+            horizontal-stretch: 1;
+        }
+        PillButton {
+            text: "Save as playlist";
+            enabled: Smart.known && App.list.length > 0;
+            clicked => { Smart.copy-open(); }
+        }
+        PillButton {
+            text: "Edit rules";
+            enabled: Smart.known;
+            clicked => { Smart.edit-open(); }
+        }
+    }
+    ListPage { vertical-stretch: 1; }
+}

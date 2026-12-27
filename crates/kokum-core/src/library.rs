@@ -4,13 +4,12 @@ mod sources;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::autoplay::Catalog;
 use crate::db::{Db, PlaylistChange, Source};
 use crate::provider::*;
 use crate::secrets::SecretStore;
-use crate::{Error, LibraryTrack, Lyrics, PlaylistSync, Result, locked, radio};
+use crate::{Error, LibraryTrack, Lyrics, PlaylistSync, Result, locked, now, radio};
 
 /// Tracks written per transaction.
 const BATCH: usize = 200;
@@ -390,8 +389,4 @@ impl Library {
         }
         Ok(())
     }
-}
-
-fn now() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64
 }

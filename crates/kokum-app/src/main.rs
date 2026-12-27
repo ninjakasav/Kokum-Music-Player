@@ -16,6 +16,7 @@ mod model;
 mod order;
 mod place;
 mod pointer;
+mod rules;
 mod saved;
 mod secrets;
 mod selection;

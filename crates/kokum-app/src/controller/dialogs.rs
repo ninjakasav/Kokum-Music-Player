@@ -10,7 +10,7 @@ use super::Controller;
 use super::texts::removal_note;
 use super::texts::rename_note;
 use crate::art;
-use crate::{App, Dialog, Entry, EntryAction, Item};
+use crate::{App, Dialog, Entry, EntryAction, Item, Smart};
 
 /// What the dialog is about.
 #[derive(Default)]
@@ -39,15 +39,22 @@ impl Controller {
         let Some(ui) = self.ui.upgrade() else { return };
         let app = ui.global::<App>();
         let playlist = entry == Entry::Playlist;
-        let items = if playlist { app.get_playlists() } else { app.get_stations() };
+        let items = match entry {
+            Entry::Playlist => app.get_playlists(),
+            Entry::Smart => ui.global::<Smart>().get_playlists(),
+            Entry::Station => app.get_stations(),
+        };
         let Some(item) = items.iter().find(|i| i.id == id) else { return };
         // Stations have the ids of their tracks.
-        let id = if playlist { i64::from(id) } else { -i64::from(id) };
+        let id = if entry == Entry::Station { -i64::from(id) } else { i64::from(id) };
         match action {
             EntryAction::ChooseArt => {
-                self.choose_picture(move |c, (data, _)| c.save_picture(playlist, id, Some(data)));
+                self.choose_picture(move |c, (data, _)| c.save_picture(entry, id, Some(data)));
             }
-            EntryAction::RemoveArt => self.save_picture(playlist, id, None),
+            EntryAction::RemoveArt => self.save_picture(entry, id, None),
+            EntryAction::Copy => self.copy_smart(id),
+            EntryAction::Edit if entry == Entry::Smart => self.edit_smart(Some(id)),
+            EntryAction::Remove if entry == Entry::Smart => self.ask_to_remove_smart(id, &item),
             EntryAction::Edit | EntryAction::Remove => {
                 let stations = self.stations.borrow();
                 let url = stations.iter().find(|s| !playlist && s.id == id).map_or("", |s| &s.url);
@@ -66,29 +73,30 @@ impl Controller {
                     }
                     return;
                 }
-                self.query(
-                    move |library| library.playlist_servers(id),
-                    move |c, servers| {
-                        // It may have been renamed or removed meanwhile.
-                        let Some(ui) = c.ui.upgrade() else { return };
-                        let app = ui.global::<App>();
-                        let Some(item) = app.get_playlists().iter().find(|i| i64::from(i.id) == id) else {
-                            return;
-                        };
-                        c.editor.edited.set(id);
-                        c.open_dialog(dialog, &item, "");
-                        let removing = dialog == Dialog::RemovePlaylist;
-                        app.set_dialog_on_server(removing && !servers.told.is_empty());
-                        let note = if removing {
-                            removal_note(&item.title, &servers)
-                        } else {
-                            rename_note(&servers)
-                        };
-                        app.set_dialog_note(note.into());
-                    },
-                );
+                self.open_playlist_dialog(dialog, id);
             }
         }
+    }
+
+    /// For renaming or removing, once it is known what that means for the servers.
+    fn open_playlist_dialog(&self, dialog: Dialog, id: i64) {
+        self.query(
+            move |library| library.playlist_servers(id),
+            move |c, servers| {
+                // It may have been renamed or removed meanwhile.
+                let Some(ui) = c.ui.upgrade() else { return };
+                let app = ui.global::<App>();
+                let Some(item) = app.get_playlists().iter().find(|i| i64::from(i.id) == id) else {
+                    return;
+                };
+                c.editor.edited.set(id);
+                c.open_dialog(dialog, &item, "");
+                let removing = dialog == Dialog::RemovePlaylist;
+                app.set_dialog_on_server(removing && !servers.told.is_empty());
+                let note = if removing { removal_note(&item.title, &servers) } else { rename_note(&servers) };
+                app.set_dialog_note(note.into());
+            },
+        );
     }
 
     pub(super) fn open_dialog(&self, dialog: Dialog, item: &Item, url: &str) {
@@ -172,17 +180,21 @@ impl Controller {
         });
     }
 
-    fn save_picture(&self, playlist: bool, id: i64, picture: Option<Vec<u8>>) {
+    fn save_picture(&self, entry: Entry, id: i64, picture: Option<Vec<u8>>) {
         self.query(
             move |library| {
                 let mut db = library.db();
-                if playlist {
-                    db.set_playlist_picture(id, picture.as_deref())
-                } else {
-                    db.set_station_picture(id, picture.as_deref())
+                match entry {
+                    Entry::Playlist => db.set_playlist_picture(id, picture.as_deref()),
+                    Entry::Smart => db.set_smart_picture(id, picture.as_deref()),
+                    Entry::Station => db.set_station_picture(id, picture.as_deref()),
                 }
             },
-            move |c, ()| if playlist { c.refresh_playlists() } else { c.refresh_stations() },
+            move |c, ()| match entry {
+                Entry::Playlist => c.refresh_playlists(),
+                Entry::Smart => c.refresh_smart(),
+                Entry::Station => c.refresh_stations(),
+            },
         );
     }
 
@@ -211,6 +223,10 @@ impl Controller {
             Dialog::RemovePlaylist => {
                 close(&app);
                 self.change_playlist(id, move |library| library.remove_playlist(id));
+            }
+            Dialog::RemoveSmart => {
+                close(&app);
+                self.remove_smart(id);
             }
             Dialog::DeleteHistory => {
                 close(&app);
