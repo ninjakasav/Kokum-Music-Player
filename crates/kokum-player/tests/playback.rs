@@ -305,7 +305,7 @@ fn station(seconds: usize) -> (String, Arc<AtomicBool>) {
                     if i >= 10 {
                         std::thread::sleep(Duration::from_millis(100));
                     }
-                    let song = if i < 15 { "Maren - Tide" } else { "KODA - Rain" };
+                    let song = if i < 30 { "Maren - Tide" } else { "KODA - Rain" };
                     let mut title = format!("StreamTitle='{song}';").into_bytes();
                     title.resize(title.len().next_multiple_of(16), 0);
                     let mut chunk = vec![0; EVERY];
@@ -326,7 +326,7 @@ fn station(seconds: usize) -> (String, Arc<AtomicBool>) {
 fn radio_stations_announce_songs_and_never_turn_into_another() {
     let station = |id, url: String| Station { id, name: format!("Station {id}"), url, picture: None }.track();
     let (player, events) = player();
-    let (first, on_air) = self::station(3);
+    let (first, on_air) = self::station(6);
     player.play(vec![station(1, first), station(2, self::station(60).0)], 0);
     let mut titles = Vec::new();
     let seen = until(&events, |e| {
