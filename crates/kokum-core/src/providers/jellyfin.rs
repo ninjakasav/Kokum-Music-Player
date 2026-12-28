@@ -403,20 +403,25 @@ impl LibraryProvider for JellyfinProvider {
     }
 
     fn report_playback(&self, remote_id: &str, report: PlaybackReport) -> Result<()> {
-        self.with_session(|session, auth| match report {
+        let sent = self.with_session(|session, auth| match report {
             PlaybackReport::Started => self
                 .agent
                 .post(format!("{}/Sessions/Playing", self.base))
                 .header("Authorization", auth)
                 .content_type("application/json")
                 .send(json!({ "ItemId": remote_id }).to_string()),
-            PlaybackReport::Played => self
+            PlaybackReport::Played { at } => self
                 .agent
                 .post(format!("{}/UserPlayedItems/{}", self.base, http::encode(remote_id)))
                 .query("userId", &session.user)
+                // Without it, Jellyfin only notes that the track was played at all.
+                .query("datePlayed", http::digits(at))
                 .header("Authorization", auth)
                 .send_empty(),
-        })
-        .map(drop)
+        });
+        match sent {
+            Err(Error::Remote(e)) if e == "HTTP 404" => Err(Error::NotFound("track")),
+            other => other.map(drop),
+        }
     }
 }

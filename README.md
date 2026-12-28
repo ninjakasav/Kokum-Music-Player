@@ -35,7 +35,8 @@ Kokum is a native program written in Rust, with [Slint](https://slint.dev) for t
 - Browsing and search keep working while a server is offline, and a failed sync never removes tracks.
 - **Keep offline**: tracks, albums and playlists that you mark are copied to this computer and play without the server.
   You choose how much space they may take, and their quality.
-- Favorites go both ways between Kokum and your server, and your plays are reported to it.
+- Favorites go both ways between Kokum and your server, and your plays are reported to it. What you play while
+  the server can't be reached is reported later, with the time when you played it.
 - One playlist can have tracks from all your sources. Each Navidrome or Subsonic server gets its own
   version, with only its tracks, and you choose for each server how playlists sync.
 - Navidrome and Subsonic can send a lower bitrate for slow connections.

@@ -51,8 +51,10 @@ pub struct StreamSource {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlaybackReport {
     Started,
-    /// Listened to for long enough to count as a play.
-    Played,
+    /// Listened to for long enough to count as a play, at this time in Unix seconds. It may be long ago.
+    Played {
+        at: i64,
+    },
 }
 
 /// A configured library source. Calls may block; they are made on worker threads.
@@ -128,6 +130,7 @@ pub trait LibraryProvider: Send + Sync {
         Err(Error::Unsupported("favorites"))
     }
 
+    /// [`Error::NotFound`] means that the server doesn't have the track.
     fn report_playback(&self, _remote_id: &str, _report: PlaybackReport) -> Result<()> {
         Err(Error::Unsupported("playback reports"))
     }

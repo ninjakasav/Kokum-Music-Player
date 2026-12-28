@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use kokum_core::{LibraryTrack, PlaybackReport};
+use kokum_core::{LibraryTrack, PlaybackReport, now};
 use kokum_player::Event;
 use slint::{Image, Model};
 
@@ -213,7 +213,7 @@ impl Controller {
         self.follow_lyrics(ms);
         let played = self.listening.borrow_mut().moved(ms, duration_ms);
         if let Some(track) = played {
-            self.report(track, PlaybackReport::Played);
+            self.report(track, PlaybackReport::Played { at: now() });
         }
     }
 
@@ -228,7 +228,7 @@ impl Controller {
                 if let Err(e) = result {
                     log::warn!("playback wasn't reported: {e}");
                 }
-                if report == PlaybackReport::Played {
+                if matches!(report, PlaybackReport::Played { .. }) {
                     c.tracks_changed(vec![id]);
                     c.refresh_smart();
                     if c.is_on(Page::Home) {

@@ -135,7 +135,7 @@ fn an_emptied_local_folder_keeps_its_tracks() {
     sync(&library, id).unwrap();
     let track = library.db().tracks(&TrackQuery::All, None).unwrap().remove(0);
     set_favorite(&library, &track, true).unwrap();
-    library.report_playback(&track, PlaybackReport::Played).unwrap();
+    library.report_playback(&track, PlaybackReport::Played { at: 1_709_209_815 }).unwrap();
 
     std::fs::remove_file(&file).unwrap();
     // Other files, such as a note on the mount point, are no music.
@@ -314,13 +314,17 @@ fn navidrome_and_subsonic() {
         assert!(matches!(set_favorite(&library, &tide, true), Err(Error::Remote(_))));
         assert_eq!(titles(&library, TrackQuery::Favorites), ["Rain"]);
         set_favorite(&library, &tide, false).unwrap();
-        library.report_playback(&tide, PlaybackReport::Played).unwrap();
+        library.report_playback(&tide, PlaybackReport::Played { at: 1_709_209_815 }).unwrap();
         // The mock server still says 7: the new play isn't lost.
         sync(&library, id).unwrap();
         assert_eq!(library.db().track(tide.id).unwrap().play_count, 8);
         let log = log.lock().unwrap();
         assert!(log.iter().any(|l| l.contains("/rest/unstar.view")));
-        assert!(log.iter().any(|l| l.contains("/rest/scrobble.view") && l.contains("submission=true")));
+        assert!(
+            log.iter().any(
+                |l| l.contains("/rest/scrobble.view") && l.contains("submission=true&time=1709209815000")
+            )
+        );
         drop(log);
         assert_eq!(titles(&library, TrackQuery::RecentlyPlayed), ["Tide"]);
 
@@ -396,7 +400,7 @@ fn jellyfin_signs_in_again_when_its_token_expires() {
     set_favorite(&library, &track, false).unwrap();
     assert_eq!(lyrics(&library, "Orbit"), None);
     library.report_playback(&track, PlaybackReport::Started).unwrap();
-    library.report_playback(&track, PlaybackReport::Played).unwrap();
+    library.report_playback(&track, PlaybackReport::Played { at: 1_709_209_815 }).unwrap();
     // Written in another way, so the track is looked for.
     let address = settings(&[("url", &format!("{url}/")), ("username", "me")]);
     assert!(library.edit_source(id, "", &address).unwrap());
@@ -405,7 +409,7 @@ fn jellyfin_signs_in_again_when_its_token_expires() {
     assert!(log.iter().any(|l| l.starts_with("DELETE /UserFavoriteItems/j1?userId=u1")));
     assert!(log.iter().any(|l| l.contains("filters=IsFavorite")));
     assert!(log.iter().any(|l| l == "POST /Sessions/Playing"));
-    assert!(log.iter().any(|l| l.starts_with("POST /UserPlayedItems/j1?userId=u1")));
+    assert!(log.iter().any(|l| l == "POST /UserPlayedItems/j1?userId=u1&datePlayed=20240229123015"));
 }
 
 /// A provider the library knows nothing about: it fails or stops early on request.
@@ -475,69 +479,6 @@ fn custom_providers_plug_in_and_failed_syncs_remove_nothing() {
     assert_eq!((albums[0].name.as_str(), albums[0].track_count), ("X", 3));
     // Search text is never read as query syntax.
     assert!(titles(&library, TrackQuery::Search("\"x* OR (".into())).is_empty());
-}
-
-/// A server that hears of plays only while it is online.
-struct Listener(Arc<Mutex<bool>>);
-
-impl LibraryProvider for Listener {
-    fn capabilities(&self) -> Capabilities {
-        Capabilities { playback_reports: true, ..Capabilities::default() }
-    }
-    fn check(&self) -> Result<()> {
-        Ok(())
-    }
-    fn scan(&self, _: &KnownTracks, sink: &mut ScanSink) -> Result<Scan> {
-        sink(ScanItem::Track(Box::new(Track {
-            remote_id: "1".into(),
-            title: "One".into(),
-            ..Track::default()
-        })))?;
-        Ok(Scan::Complete)
-    }
-    fn stream(&self, _: &str) -> Result<StreamSource> {
-        Err(Error::NotFound("track"))
-    }
-    fn artwork(&self, _: &str, _: u32) -> Result<Option<Vec<u8>>> {
-        Ok(None)
-    }
-    fn report_playback(&self, _: &str, _: PlaybackReport) -> Result<()> {
-        if *self.0.lock().unwrap() { Ok(()) } else { Err(Error::Offline("gone".into())) }
-    }
-}
-
-#[test]
-fn the_history_knows_which_plays_the_server_missed() {
-    let online = Arc::new(Mutex::new(true));
-    let server = online.clone();
-    let mut registry = ProviderRegistry::default();
-    registry.register(ProviderDescriptor {
-        kind: "listener",
-        name: "Listener",
-        description: "",
-        note: "",
-        playlists: PlaylistSync::Off,
-        remote: true,
-        fields: &[],
-        build: Arc::new(move |_| Ok(Arc::new(Listener(server.clone())))),
-    });
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("library.db");
-    let library = Library::new(Db::open(&path).unwrap(), registry, Arc::new(MemorySecrets::default()));
-    let id = library.add_source("listener", "", &Settings::new()).unwrap();
-    sync(&library, id).unwrap();
-    let track = library.db().tracks(&TrackQuery::All, None).unwrap().remove(0);
-
-    library.report_playback(&track, PlaybackReport::Started).unwrap();
-    library.report_playback(&track, PlaybackReport::Played).unwrap();
-    *online.lock().unwrap() = false;
-    assert!(library.report_playback(&track, PlaybackReport::Played).is_err());
-
-    let file = rusqlite::Connection::open(&path).unwrap();
-    let mut plays = file.prepare("SELECT reported FROM plays ORDER BY id").unwrap();
-    let reported: Vec<bool> = plays.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
-    assert_eq!(reported, [true, false]);
-    assert_eq!(library.db().track(track.id).unwrap().play_count, 2);
 }
 
 #[test]

@@ -108,7 +108,6 @@ impl SubsonicProvider {
         }))
     }
 
-    /// Holds the sign-in token: never log it.
     /// A track's file, made smaller if its bit rate is higher than this.
     fn file(&self, remote_id: &str, max_bitrate: Option<u32>) -> StreamSource {
         let bitrate = max_bitrate.map(|b| b.to_string());
@@ -119,6 +118,7 @@ impl SubsonicProvider {
         StreamSource { location: self.url("stream", &[("id", remote_id), quality]), ..Default::default() }
     }
 
+    /// Holds the sign-in token: never log it.
     fn url(&self, method: &str, params: &[(&str, &str)]) -> String {
         let auth = [
             ("u", self.username.as_str()),
@@ -648,7 +648,15 @@ impl LibraryProvider for SubsonicProvider {
     }
 
     fn report_playback(&self, remote_id: &str, report: PlaybackReport) -> Result<()> {
-        let submission = if report == PlaybackReport::Played { "true" } else { "false" };
-        self.call::<Value>("scrobble", &[("id", remote_id), ("submission", submission)]).map(drop)
+        let sent = match report {
+            PlaybackReport::Started => {
+                self.call::<Value>("scrobble", &[("id", remote_id), ("submission", "false")])
+            }
+            PlaybackReport::Played { at } => {
+                let ms = (at * 1000).to_string();
+                self.call("scrobble", &[("id", remote_id), ("submission", "true"), ("time", &ms)])
+            }
+        };
+        sent.map(drop)
     }
 }

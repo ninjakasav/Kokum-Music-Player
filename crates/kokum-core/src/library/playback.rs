@@ -3,8 +3,9 @@
 use std::time::Instant;
 
 use super::Library;
+use crate::db::Play;
 use crate::provider::*;
-use crate::{Error, LibraryTrack, Lyrics, Result, locked, now, radio};
+use crate::{Error, LibraryTrack, Lyrics, Result, locked, radio};
 
 impl Library {
     /// What to play: the copy on this computer, if there is one.
@@ -37,18 +38,71 @@ impl Library {
         if track.is_radio() { Ok(None) } else { self.provider(track.source_id)?.lyrics(track) }
     }
 
+    /// Counts a play here, and tells the source's server. Plays that it misses are told later, by the
+    /// next play or sync.
     pub fn report_playback(&self, track: &LibraryTrack, report: PlaybackReport) -> Result<()> {
-        let play = match report {
-            PlaybackReport::Played => self.db().record_play(track.id, now())?,
-            PlaybackReport::Started => None,
-        };
+        if let PlaybackReport::Played { at } = report {
+            self.db().record_play(track.id, at)?;
+        }
         let provider = self.provider(track.source_id)?;
-        if provider.capabilities().playback_reports {
-            provider.report_playback(&track.remote_id, report)?;
-            if let Some(play) = play {
-                self.db().play_reported(play)?;
+        if !provider.capabilities().playback_reports {
+            return Ok(());
+        }
+        if self.is_away(track.source_id) {
+            return Err(Error::Offline("its source can\u{2019}t be reached".into()));
+        }
+        match report {
+            PlaybackReport::Started => provider.report_playback(&track.remote_id, report),
+            PlaybackReport::Played { .. } => self.tell_plays(track.source_id),
+        }
+    }
+
+    /// Tells a source's server about every play that it hasn't heard of, oldest first: for some, the last
+    /// one they hear of is the latest.
+    pub(super) fn tell_plays(&self, source: i64) -> Result<()> {
+        let provider = self.provider(source)?;
+        if !provider.capabilities().playback_reports || !locked(&self.telling).insert(source) {
+            // Whoever is at it takes the new ones along.
+            return Ok(());
+        }
+        let result = self.tell_missed(source, &*provider);
+        if result.is_err() {
+            locked(&self.telling).remove(&source);
+        }
+        result
+    }
+
+    fn tell_missed(&self, source: i64, provider: &dyn LibraryProvider) -> Result<()> {
+        let mut after = 0;
+        while let Some(play) = self.next_missed(source, after)? {
+            after = play.id;
+            let told = provider.report_playback(&play.remote_id, PlaybackReport::Played { at: play.at });
+            match told {
+                Ok(()) => self.db().play_reported(play.id)?,
+                Err(e) if !answers(provider, &e) => return Err(e),
+                Err(Error::NotFound(_)) => {
+                    log::info!("source {source} no longer has a track that was played");
+                    self.db().play_reported(play.id)?;
+                }
+                // It doesn't hold up the others.
+                Err(e) => log::warn!("source {source} refused a play: {e}"),
             }
         }
         Ok(())
     }
+
+    /// When there is none, this also ends the telling, before anybody can add another.
+    fn next_missed(&self, source: i64, after: i64) -> Result<Option<Play>> {
+        let mut telling = locked(&self.telling);
+        let play = self.db().missed_play(source, after)?;
+        if play.is_none() {
+            telling.remove(&source);
+        }
+        Ok(play)
+    }
+}
+
+/// Whether the server is there and only refused this one play. Something in front of it may answer, too.
+fn answers(provider: &dyn LibraryProvider, e: &Error) -> bool {
+    !matches!(e, Error::Offline(_) | Error::Auth(_) | Error::Secrets(_)) && provider.check().is_ok()
 }

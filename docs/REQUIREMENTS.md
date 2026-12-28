@@ -47,6 +47,7 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 | L18 | Providers report tempo, mood, language, ISRC, loudness, all genres and the first release, where they have them. No feature needs them. | done |
 | L19 | A history of when each track was played, for statistics. It stays on the computer and can be deleted in Settings. Radio isn't in it. | done |
 | L20 | Tracks, albums and playlists can be kept offline: Kokum copies them to this computer, one at a time, and goes on after a restart or a failure. The original by default, or up to 320, 192 or 128 kbit/s. Copies need at most 20 GB unless the user chooses otherwise; what was marked last waits. A track that is added to such an album or playlist is copied, too, and one that leaves loses its copy unless something else keeps it. Changed files are copied again. Half-finished files never count, and removing a source deletes its copies. Local folders need no copies. | done; tested with a mock server and a network folder; smaller copies untested on a real Jellyfin |
+| L21 | Servers hear of every play, with its time. What one misses, because it is offline or refuses it, is told with the next play or sync, oldest first; a track that it no longer has is given up. Deleting the history also forgets the plays that a server hasn't heard of. | done; tried with a real Navidrome, Jellyfin with a mock server |
 
 ## 2. Playback
 

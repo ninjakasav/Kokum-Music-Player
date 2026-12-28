@@ -28,6 +28,7 @@ use artists::ARTISTS_STATE;
 use schema::STEPS;
 
 pub use artists::{MERGE_ARTISTS, SPLIT_ARTISTS};
+pub use history::Play;
 pub use offline::{DEFAULT_LIMIT, OFFLINE_LIMIT, OFFLINE_QUALITY, OfflineNumbers};
 pub use playlists::PlaylistChange;
 pub use sources::Source;

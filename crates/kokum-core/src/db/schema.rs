@@ -232,7 +232,7 @@ CREATE TABLE plays (
     remote_id TEXT NOT NULL,
     -- When it counted as played, in Unix seconds.
     played_at INTEGER NOT NULL,
-    -- 1 once the source's server knows of it. Not every source has one.
+    -- 1 once the source's server knows of it, or no longer has the track. Not every source has one.
     reported INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX plays_track ON plays (source_id, remote_id);

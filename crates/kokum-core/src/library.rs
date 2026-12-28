@@ -61,6 +61,8 @@ pub struct Library {
     /// The sources whose playlists are being synced, and whether to start over: something changed
     /// after the start.
     playlist_syncs: Mutex<HashMap<i64, bool>>,
+    /// The sources whose servers are being told about plays.
+    telling: Mutex<HashSet<i64>>,
     /// Copies of music; without a folder there are none.
     copies: Option<Store>,
     /// The sources that can't be reached, as far as somebody has noticed.
@@ -79,6 +81,7 @@ impl Library {
             syncing: Mutex::default(),
             favorite_changes: Mutex::default(),
             playlist_syncs: Mutex::default(),
+            telling: Mutex::default(),
             copies: None,
             away: Mutex::default(),
             streamed: Mutex::default(),
@@ -134,10 +137,13 @@ impl Library {
             Err(e) => Some(e.to_string()),
         };
         self.db().finish_sync(id, now(), error.as_deref())?;
-        if result.is_ok()
-            && let Err(e) = self.sync_playlists(id)
-        {
-            log::warn!("playlists of source {id}: {e}");
+        if result.is_ok() {
+            if let Err(e) = self.tell_plays(id) {
+                log::warn!("plays weren't reported to source {id}: {e}");
+            }
+            if let Err(e) = self.sync_playlists(id) {
+                log::warn!("playlists of source {id}: {e}");
+            }
         }
         result
     }

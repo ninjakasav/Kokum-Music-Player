@@ -5,6 +5,15 @@ use rusqlite::OptionalExtension;
 use super::Db;
 use crate::Result;
 
+/// One in the history.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Play {
+    pub id: i64,
+    pub remote_id: String,
+    /// In Unix seconds.
+    pub at: i64,
+}
+
 impl Db {
     /// Adds a play to the track's count and to the history. Returns its id there, or `None` for what
     /// isn't in the library, such as a radio station.
@@ -26,7 +35,18 @@ impl Db {
         Ok(play)
     }
 
-    /// The server knows of this play now.
+    /// The oldest play after this one that the source's server hasn't heard of.
+    pub fn missed_play(&self, source: i64, after: i64) -> Result<Option<Play>> {
+        let play = self.conn.query_row(
+            "SELECT id, remote_id, played_at FROM plays
+             WHERE source_id = ? AND id > ? AND reported = 0 ORDER BY id LIMIT 1",
+            [source, after],
+            |r| Ok(Play { id: r.get(0)?, remote_id: r.get(1)?, at: r.get(2)? }),
+        );
+        Ok(play.optional()?)
+    }
+
+    /// There is nothing left to tell the server about this play.
     pub fn play_reported(&self, play: i64) -> Result<()> {
         self.conn.execute("UPDATE plays SET reported = 1 WHERE id = ?", [play])?;
         Ok(())
@@ -91,6 +111,20 @@ mod tests {
         let expected = [("one".into(), 100, true), ("two".into(), 200, false), ("one".into(), 300, false)];
         assert_eq!(plays(&db), expected);
         assert_eq!((track(&db, "one").1, db.history_len().unwrap()), (2, 3));
+    }
+
+    #[test]
+    fn missed_plays_come_oldest_first_and_by_source() {
+        let mut db = Db::in_memory().unwrap();
+        let (first, second) = (source(&mut db, &["one", "two"]), source(&mut db, &["three"]));
+        let [a, b, c, d] = ["one", "three", "two", "one"].map(|title| {
+            let id = track(&db, title).0;
+            db.record_play(id, 100).unwrap().unwrap()
+        });
+        db.play_reported(a).unwrap();
+        let missed = |source, after| db.missed_play(source, after).unwrap().map(|p| p.id);
+        assert_eq!([missed(first, 0), missed(first, c), missed(first, d)], [Some(c), Some(d), None]);
+        assert_eq!([missed(second, 0), missed(second, b)], [Some(b), None]);
     }
 
     #[test]
