@@ -17,6 +17,8 @@ pub enum Want {
     Track(i64),
     /// All of its tracks, also those that are added later.
     Album { name: String, artist: String },
+    /// The same, by its id.
+    Playlist(i64),
 }
 
 /// A track that the user wants.

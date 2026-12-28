@@ -7,7 +7,7 @@ export enum OfflineState {
     remote,
     // The user wants it, but there is no copy yet.
     marked,
-    // There is a copy because of something else that is kept, such as its album.
+    // There is a copy because of something else that is kept, such as its album or a playlist.
     copied,
     kept,
 }
@@ -567,6 +567,7 @@ export global Offline {
     in property <int> quality;
     // Keeps an album in the page's list, or doesn't any more.
     callback keep-group(row: int);
+    callback keep-playlist(id: int);
     callback set-limit(int);
     callback set-quality(int);
     callback show();

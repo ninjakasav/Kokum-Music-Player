@@ -9,11 +9,11 @@ use std::time::Duration;
 
 use kokum_core::db::{DEFAULT_LIMIT, OFFLINE_LIMIT, OFFLINE_QUALITY};
 use kokum_core::offline::Quality;
-use kokum_core::{CopyEnd, CopyNews, Library, LibraryTrack, TrackQuery, Want};
+use kokum_core::{CopyEnd, CopyNews, Error, Library, LibraryTrack, TrackQuery, Want};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::texts::{
-    away_note, copies_note, copy_status, copying_status, keep_album_note, keep_note, remove_copies_note, size,
+    away_note, copies_note, copy_status, copying_status, keep_note, keep_whole_note, remove_copies_note, size,
 };
 use super::{Controller, post};
 use crate::art::{self, Disk};
@@ -91,6 +91,7 @@ impl Controller {
     pub(super) fn connect_offline(self: &Rc<Self>, ui: &MainWindow) {
         let offline = ui.global::<Offline>();
         connect!(self, offline.on_keep_group, |c, row| c.keep_group(row as usize));
+        connect!(self, offline.on_keep_playlist, |c, id| c.keep_playlist(id.into()));
         connect!(self, offline.on_set_limit, |c, row| c.set_copies_limit(row as usize));
         connect!(self, offline.on_set_quality, |c, row| c.set_copies_quality(row as usize));
         connect!(self, offline.on_show, |c| c.show_page("Kept offline", TrackQuery::Offline));
@@ -161,13 +162,31 @@ impl Controller {
     pub fn keep_group(&self, row: usize) {
         let Some(album) = self.browser.shown().group(row) else { return };
         let Some(kept) = album.kept else { return };
-        let note = keep_album_note(&album.name, !kept);
+        let note = keep_whole_note(&album.name, !kept);
         let want = Want::Album { name: album.name.clone(), artist: album.artist.clone() };
         self.query(
             move |library| library.keep_offline(&[want], !kept),
             move |c, ()| {
                 c.message(&note);
                 model::album_kept(&album.name, &album.artist, !kept);
+                c.refresh_copies();
+                c.wake_copier();
+            },
+        );
+    }
+
+    /// The same for a playlist. Tracks that are added to it later are copied as well.
+    pub fn keep_playlist(&self, id: i64) {
+        self.query(
+            move |library| {
+                let playlist = library.db().playlists()?.into_iter().find(|p| p.id == id);
+                let playlist = playlist.ok_or(Error::NotFound("playlist"))?;
+                library.keep_offline(&[Want::Playlist(id)], !playlist.kept)?;
+                Ok((playlist.name, !playlist.kept))
+            },
+            |c, (name, keep)| {
+                c.message(&keep_whole_note(&name, keep));
+                c.refresh_playlists();
                 c.refresh_copies();
                 c.wake_copier();
             },
@@ -203,6 +222,7 @@ impl Controller {
             },
             |c, kept| {
                 c.tracks_changed(kept);
+                c.refresh_playlists();
                 c.refresh_copies();
                 c.wake_copier();
             },

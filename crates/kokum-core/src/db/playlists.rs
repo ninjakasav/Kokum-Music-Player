@@ -83,11 +83,18 @@ impl Db {
     pub fn playlists(&self) -> Result<Vec<Playlist>> {
         let mut statement = self.conn.prepare_cached(
             "SELECT id, name, (SELECT count(*) FROM playlist_entries e JOIN tracks t USING (source_id, remote_id)
-                 WHERE e.playlist_id = playlists.id), picture
+                 WHERE e.playlist_id = playlists.id), picture,
+                 EXISTS (SELECT 1 FROM offline_wants w WHERE w.playlist_id = playlists.id)
              FROM playlists ORDER BY id",
         )?;
         let rows = statement.query_map([], |r| {
-            Ok(Playlist { id: r.get(0)?, name: r.get(1)?, track_count: r.get(2)?, picture: r.get(3)? })
+            Ok(Playlist {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                track_count: r.get(2)?,
+                picture: r.get(3)?,
+                kept: r.get(4)?,
+            })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
     }

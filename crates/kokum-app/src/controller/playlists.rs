@@ -148,6 +148,9 @@ impl Controller {
     fn playlists_changed(&self, sources: Vec<i64>) {
         self.refresh_playlists();
         self.refresh_open_playlist();
+        // One that is kept offline may need other copies now.
+        self.refresh_copies();
+        self.wake_copier();
         sources.into_iter().for_each(|id| self.sync_playlists(id, true));
     }
 

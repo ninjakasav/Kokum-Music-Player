@@ -240,9 +240,11 @@ fn keep_some(library: &Library) {
     let wants: Vec<_> = tracks.iter().skip(1).step_by(4).map(|t| Want::Track(t.id)).collect();
     let albums =
         tracks.iter().step_by(5).map(|t| Want::Album { name: t.album.clone(), artist: t.artist.clone() });
-    let wants: Vec<_> = wants.into_iter().chain(albums).collect();
+    let playlists = db.playlists().unwrap_or_default();
+    let playlist = playlists.iter().skip(1).take(1).map(|p| Want::Playlist(p.id));
+    let wants: Vec<_> = wants.into_iter().chain(albums).chain(playlist).collect();
     let mut result = db.keep_offline(&wants, true);
-    for wanted in db.wanted_offline(&[1]).unwrap_or_default().into_iter().skip(1) {
+    for wanted in db.wanted_offline(&[1]).unwrap_or_default().into_iter().skip(1).take(9) {
         let copy = Kept { key: wanted.key, size: 28_400_000, version: None };
         result = result.and(db.add_copy(&copy));
     }

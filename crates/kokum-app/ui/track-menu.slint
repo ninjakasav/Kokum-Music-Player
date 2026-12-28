@@ -55,7 +55,7 @@ export component TrackMenu inherits Rectangle {
             if root.many || root.item.offline != OfflineState.local: MenuItem {
                 property <bool> kept: root.many ? Selection.all-kept
                     : root.item.offline == OfflineState.kept || root.item.offline == OfflineState.marked;
-                title: !root.many && root.item.offline == OfflineState.copied ? "Kept offline with its album"
+                title: !root.many && root.item.offline == OfflineState.copied ? "Kept offline with its album or playlist"
                     : self.kept ? "Stop keeping offline" : "Keep offline";
                 enabled: root.many || root.item.offline != OfflineState.copied;
                 activated => { root.act(TrackAction.keep-offline); }

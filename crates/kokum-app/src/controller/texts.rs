@@ -97,8 +97,8 @@ pub(super) fn keep_note(tracks: &[LibraryTrack], keep: bool) -> String {
     }
 }
 
-/// The same for an album.
-pub(super) fn keep_album_note(album: &str, keep: bool) -> String {
+/// The same for an album or a playlist.
+pub(super) fn keep_whole_note(album: &str, keep: bool) -> String {
     keep_note(&[LibraryTrack { title: album.into(), ..Default::default() }], keep)
 }
 
@@ -216,7 +216,7 @@ mod tests {
         assert_eq!(copy_status(&CopyEnd::Done), "");
         let track = LibraryTrack::default();
         assert_eq!(keep_note(&[track.clone(), track], false), "2 tracks aren\u{2019}t kept offline any more");
-        assert!(keep_album_note("Low", true).contains("Low"));
+        assert!(keep_whole_note("Low", true).contains("Low"));
         assert!(remove_copies_note(1).starts_with("The copy on this computer is deleted"));
         let away = |names: &[&str]| away_note(&names.iter().map(ToString::to_string).collect::<Vec<_>>());
         assert!(away(&["Home"]).contains("its tracks") && away(&["A", "B"]).starts_with("A and B can"));

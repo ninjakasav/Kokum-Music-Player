@@ -8,7 +8,7 @@ export component OfflineTab inherits VerticalLayout {
     spacing: 28px;
     Setting {
         title: "Kept offline";
-        note: "Right-click tracks or an album and choose \u{201c}Keep offline\u{201d}. Kokum then keeps copies on this computer, which also play without the server.";
+        note: "Right-click tracks, an album or a playlist and choose \u{201c}Keep offline\u{201d}. Kokum then keeps copies on this computer, which also play without the server.";
         Hint { text: Offline.used; }
         if Offline.status != "": Hint { text: Offline.status; }
         HorizontalLayout {

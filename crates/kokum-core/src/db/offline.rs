@@ -47,6 +47,14 @@ impl Db {
                     "DELETE FROM offline_wants WHERE album = ? AND album_artist = ?",
                     [name, artist],
                 ),
+                // It may have been removed meanwhile.
+                (Want::Playlist(id), true) => tx.execute(
+                    "INSERT OR IGNORE INTO offline_wants (playlist_id) SELECT id FROM playlists WHERE id = ?",
+                    [id],
+                ),
+                (Want::Playlist(id), false) => {
+                    tx.execute("DELETE FROM offline_wants WHERE playlist_id = ?", [id])
+                }
             }?;
         }
         tx.commit()?;
@@ -84,6 +92,10 @@ impl Db {
              UNION ALL
              SELECT t.source_id, t.remote_id, t.version, w.id, t.disc_no, t.track_no
                  FROM offline_wants w JOIN tracks t USING (album, album_artist)
+             UNION ALL
+             SELECT t.source_id, t.remote_id, t.version, w.id, e.position, 0
+                 FROM offline_wants w JOIN playlist_entries e USING (playlist_id)
+                 JOIN tracks t ON t.source_id = e.source_id AND t.remote_id = e.remote_id
              ORDER BY mark, 5, 6, 2",
         )?;
         let rows = statement.query_map([], |r| {

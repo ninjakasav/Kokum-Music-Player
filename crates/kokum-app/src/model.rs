@@ -349,7 +349,9 @@ pub fn set_reach(reach: &Reach) {
     for model in models() {
         let rows: Vec<_> = {
             let rows = model.rows.borrow();
-            let concerned = |row: &usize| rows.artwork(*row).iter().any(|t| changed.contains(&t.source_id));
+            let playlists = matches!(*rows, Rows::Playlists(_));
+            let concerned =
+                |row: &usize| playlists || rows.artwork(*row).iter().any(|t| changed.contains(&t.source_id));
             (0..rows.len()).filter(concerned).collect()
         };
         rows.into_iter().for_each(|row| model.notify.row_changed(row));
@@ -414,7 +416,15 @@ impl Model for ItemModel {
                 let (playlist, tracks) = playlists.get(row)?;
                 let covers = self.artwork.covers(tracks).unwrap_or_default();
                 let number = count(playlist.track_count as usize);
-                return Some(playlist_item(playlist.id, &playlist.name, number, playlist.picture, covers));
+                let item = playlist_item(playlist.id, &playlist.name, number, playlist.picture, covers);
+                // Copies help as soon as any music isn't on this computer; it can have some of it later.
+                let remote = REACH.with_borrow(|reach| !reach.remote.is_empty());
+                let offline = match (playlist.kept, remote) {
+                    (true, _) => OfflineState::Kept,
+                    (false, true) => OfflineState::Remote,
+                    (false, false) => OfflineState::Local,
+                };
+                return Some(Item { offline, ..item });
             }
             Rows::Smart(playlists) => {
                 let (playlist, number, tracks) = playlists.get(row)?;

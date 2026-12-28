@@ -330,3 +330,46 @@ fn smaller_copies_are_asked_for_and_local_music_is_not_copied() {
     let copies = test.library.db().copies().unwrap();
     assert!(copies.iter().any(|c| c.key.source == network) && !copies.iter().any(|c| c.key.source == local));
 }
+
+#[test]
+fn a_playlist_takes_its_copies_along_when_it_changes() {
+    let test = test();
+    let (a, b, c) = (test.track("a").id, test.track("b").id, test.track("c").id);
+    let list = test.library.db().create_playlist("Mix", &[c, a]).unwrap();
+    let kept = || test.library.db().playlists().unwrap()[0].kept;
+    assert!(!kept());
+    test.library.keep_offline(&[Want::Playlist(list)], true).unwrap();
+    assert!(kept());
+    // In its order.
+    assert_eq!((test.copy(), test.asked().as_str()), (CopyEnd::Done, "c a"));
+    let track = test.track("c");
+    assert!(track.copied && !track.kept);
+
+    test.library.db().add_to_playlist(list, &[b]).unwrap();
+    assert_eq!((test.copy(), test.asked().as_str()), (CopyEnd::Done, "b"));
+    // "c" leaves with its entry, but "a" is on a kept album, too.
+    test.keep_album("Low", true);
+    test.library.db().remove_from_playlist(list, &[a, c]).unwrap();
+    assert_eq!((test.copy(), test.copied().as_str(), test.asked().as_str()), (CopyEnd::Done, "a b", ""));
+    test.keep_album("Low", false);
+    assert_eq!((test.copy(), test.copied().as_str()), (CopyEnd::Done, "b"));
+
+    // The mark goes with the playlist.
+    test.library.db().remove_playlist(list, &[]).unwrap();
+    assert_eq!((test.copy(), test.files()), (CopyEnd::Done, 0));
+    assert_eq!(test.library.db().offline_numbers().unwrap().marks, 0);
+    // One that is gone can't be marked.
+    test.library.keep_offline(&[Want::Playlist(list)], true).unwrap();
+    assert_eq!(test.library.db().offline_numbers().unwrap().marks, 0);
+}
+
+#[test]
+fn a_kept_playlist_can_be_unmarked() {
+    let test = test();
+    let a = test.track("a").id;
+    let list = test.library.db().create_playlist("Mix", &[a]).unwrap();
+    for (keep, files) in [(true, 1), (true, 1), (false, 0)] {
+        test.library.keep_offline(&[Want::Playlist(list)], keep).unwrap();
+        assert_eq!((test.copy(), test.files()), (CopyEnd::Done, files));
+    }
+}

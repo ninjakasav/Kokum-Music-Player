@@ -1,4 +1,4 @@
-import { App, Dialog, Entry, EntryAction, Equalizer, Find, History, Item, Lyrics, Offline, Page, Selection, Sleep, Smart, Sound, SortOption, Sources, Theme, ViewMode } from "state.slint";
+import { App, Dialog, Entry, EntryAction, Equalizer, Find, History, Item, Lyrics, Offline, OfflineState, Page, Selection, Sleep, Smart, Sound, SortOption, Sources, Theme, ViewMode } from "state.slint";
 import {
     Art, ChevronButton, IconButton, Label, MediaRow, MessageBar, NavItem, PillButton, TextField, ViewSwitch
 } from "widgets.slint";
@@ -98,6 +98,11 @@ component EntryRow inherits Rectangle {
             if root.kind == Entry.smart: MenuItem {
                 title: "Save as playlist";
                 activated => { App.edit(root.kind, root.item.id, EntryAction.copy); }
+            }
+            if root.kind == Entry.playlist && root.item.offline != OfflineState.local: MenuSeparator { }
+            if root.kind == Entry.playlist && root.item.offline != OfflineState.local: MenuItem {
+                title: root.item.offline == OfflineState.kept ? "Stop keeping offline" : "Keep offline";
+                activated => { Offline.keep-playlist(root.item.id); }
             }
             MenuSeparator { }
             MenuItem {

@@ -118,6 +118,8 @@ pub struct Playlist {
     pub track_count: u32,
     /// The artwork that the user chose.
     pub picture: Option<i64>,
+    /// The user keeps it offline.
+    pub kept: bool,
 }
 
 /// An internet radio station.
