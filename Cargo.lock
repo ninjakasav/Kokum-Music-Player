@@ -2936,7 +2936,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "kokum-app"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "dbus",
@@ -2961,7 +2961,7 @@ dependencies = [
 
 [[package]]
 name = "kokum-core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "icu_normalizer",
  "lofty",
@@ -2980,7 +2980,7 @@ dependencies = [
 
 [[package]]
 name = "kokum-player"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "kokum-core",
  "libc",
