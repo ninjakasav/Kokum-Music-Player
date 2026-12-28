@@ -8,7 +8,7 @@ use slint::ComponentHandle;
 use slint::platform::{PointerEventButton, WindowEvent};
 
 use super::playlists::existing;
-use super::texts::queued_note;
+use super::texts::{queued_note, unreachable_note};
 use super::{Controller, REPEAT, VOLUME, post};
 use crate::choice::Choice;
 use crate::{App, RepeatMode, TrackAction, TrackList};
@@ -35,6 +35,14 @@ impl Controller {
         if row >= tracks.len() {
             return;
         }
+        if !self.can_play(&tracks[row]) {
+            self.message(&unreachable_note(&tracks[row]));
+            // Perhaps it is back.
+            return self.look_for(tracks[row].source_id);
+        }
+        // The others would only be skipped, one by one.
+        let row = tracks[..row].iter().filter(|t| self.can_play(t)).count();
+        tracks.retain(|t| self.can_play(t));
         self.autoplay.borrow_mut().restart(!has_an_order);
         if has_an_order {
             self.player.play(tracks, row);
@@ -100,6 +108,7 @@ impl Controller {
                 TrackAction::PlayNext | TrackAction::PlayLast => {
                     c.add_to_queue(tracks, action == TrackAction::PlayNext);
                 }
+                TrackAction::KeepOffline => c.keep_tracks(tracks),
                 TrackAction::RemoveFromPlaylist => c.remove_from_playlist(&tracks),
             },
         );

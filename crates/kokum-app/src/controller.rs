@@ -27,6 +27,7 @@ mod history;
 mod home;
 mod lyrics;
 mod moves;
+mod offline;
 mod playback;
 mod playlists;
 mod resume;
@@ -65,6 +66,7 @@ use self::find::Finding;
 use self::folders::Folders;
 use self::lyrics::LyricsView;
 use self::moves::Moves;
+use self::offline::OfflineState;
 use self::selection::Selecting;
 use self::sleep::SleepState;
 use self::smart::SmartState;
@@ -155,6 +157,7 @@ pub struct Controller {
     lyrics: LyricsView,
     finding: Finding,
     selecting: Selecting,
+    offline: OfflineState,
     smart: SmartState,
     sound: SoundState,
     equalizer: EqualizerState,
@@ -179,7 +182,7 @@ pub fn start(
         move |track| resolver.stream(track).map_err(|e| e.to_string()),
         |event| post(move |c| c.player_event(event)),
     )?;
-    let artwork = Rc::new(Artwork::new(&library, art::Disk(covers), |key, outcome| {
+    let artwork = Rc::new(Artwork::new(&library, art::Disk::new(covers), |key, outcome| {
         post(move |c| {
             let retry = c.artwork.store(key.clone(), outcome);
             crate::model::artwork_changed(&key);
@@ -212,6 +215,7 @@ pub fn start(
         lyrics: LyricsView::default(),
         finding: Finding::default(),
         selecting: Selecting::default(),
+        offline: OfflineState::default(),
         smart: SmartState::default(),
         sound: SoundState::default(),
         equalizer: EqualizerState::default(),
@@ -255,6 +259,7 @@ pub fn start(
     controller.refresh_stations();
     controller.navigate(Page::Home);
     controller.library_changed();
+    controller.start_offline(silent);
     // First, so that nothing is missed in between.
     controller.watch_folders();
     for source in controller.library.db().sources()? {
@@ -373,6 +378,7 @@ impl Controller {
         self.connect_sound(ui);
         self.connect_equalizer(ui);
         self.connect_sleep(ui);
+        self.connect_offline(ui);
         let weak = Rc::downgrade(self);
         // From the taskbar or the keyboard, or because the session ends.
         ui.window().on_close_requested(move || {

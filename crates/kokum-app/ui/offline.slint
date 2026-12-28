@@ -1,0 +1,52 @@
+import { Offline } from "state.slint";
+import { PillButton } from "widgets.slint";
+import { Choices, Hint, Setting } from "setting.slint";
+import { Dropdown } from "dropdown.slint";
+
+export component OfflineTab inherits VerticalLayout {
+    alignment: start;
+    spacing: 28px;
+    Setting {
+        title: "Kept offline";
+        note: "Right-click tracks or an album and choose \u{201c}Keep offline\u{201d}. Kokum then keeps copies on this computer, which also play without the server.";
+        Hint { text: Offline.used; }
+        if Offline.status != "": Hint { text: Offline.status; }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            PillButton {
+                text: "Show tracks";
+                enabled: Offline.copies > 0;
+                clicked => { Offline.show(); }
+            }
+            PillButton {
+                text: "Remove all…";
+                enabled: Offline.marked;
+                clicked => { Offline.remove-all(); }
+            }
+        }
+    }
+    Setting {
+        title: "Space for copies";
+        note: "When it is full, what was marked last has to wait. With less space than before, the copies that were marked last are deleted.";
+        HorizontalLayout {
+            alignment: start;
+            Dropdown {
+                width: 180px;
+                label: "Space for copies";
+                options: Offline.limits;
+                current: Offline.limit;
+                chosen(i) => { Offline.set-limit(i); }
+            }
+        }
+    }
+    Setting {
+        title: "Quality";
+        note: "For new copies; those that are there stay as they are. A server makes a smaller file only if the original has a higher bit rate. Copies from network folders are always the original.";
+        Choices {
+            names: Offline.qualities;
+            chosen: Offline.quality;
+            picked(i) => { Offline.set-quality(i); }
+        }
+    }
+}

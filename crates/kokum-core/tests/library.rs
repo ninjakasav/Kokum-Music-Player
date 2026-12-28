@@ -445,6 +445,7 @@ fn custom_providers_plug_in_and_failed_syncs_remove_nothing() {
         description: "",
         note: "",
         playlists: PlaylistSync::Off,
+        remote: true,
         fields: &[],
         build: Arc::new(|_| {
             Ok(Arc::new(Custom(Mutex::new(vec![
@@ -516,6 +517,7 @@ fn the_history_knows_which_plays_the_server_missed() {
         description: "",
         note: "",
         playlists: PlaylistSync::Off,
+        remote: true,
         fields: &[],
         build: Arc::new(move |_| Ok(Arc::new(Listener(server.clone())))),
     });
@@ -581,6 +583,7 @@ fn removing_a_source_ends_its_sync() {
         description: "",
         note: "",
         playlists: PlaylistSync::Off,
+        remote: true,
         fields: &[],
         build: Arc::new(|_| Ok(Arc::new(Custom(Mutex::new(vec![(900, Ok(Scan::Complete))]))))),
     });
@@ -1398,6 +1401,7 @@ fn a_keychain_that_fails_halfway_changes_nothing() {
         description: "",
         note: "",
         playlists: PlaylistSync::Off,
+        remote: true,
         fields: FIELDS,
         build: Arc::new(|_| Ok(Arc::new(Custom(Mutex::default())))),
     });
@@ -1447,7 +1451,7 @@ fn long_playlists_change_in_parts() {
 }
 
 /// Takes a library back to the tables of version 5.
-const VERSION_5: &str = "DROP TABLE smart_playlists;
+const VERSION_5: &str = "DROP TABLE offline_wants; DROP TABLE offline_files; DROP TABLE smart_playlists;
     DROP TABLE plays;
     ALTER TABLE tracks DROP COLUMN genres; ALTER TABLE tracks DROP COLUMN moods;
     ALTER TABLE tracks DROP COLUMN language; ALTER TABLE tracks DROP COLUMN isrc;

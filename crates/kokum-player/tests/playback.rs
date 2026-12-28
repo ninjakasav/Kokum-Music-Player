@@ -34,15 +34,8 @@ fn track(dir: &Path, id: i64, ms: u64) -> LibraryTrack {
         source_id: 1,
         remote_id: path.to_str().unwrap().into(),
         title: format!("Track {id}"),
-        artist: String::new(),
-        artists: Vec::new(),
-        album: String::new(),
-        genre: String::new(),
-        year: None,
         duration_ms: ms,
-        artwork_id: None,
-        favorite: false,
-        play_count: 0,
+        ..LibraryTrack::default()
     }
 }
 

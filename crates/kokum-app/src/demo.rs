@@ -1,9 +1,11 @@
 //! Sample data from the design file, as one more provider. Its tracks are silent.
 
 use std::io::Cursor;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 
 use image::{ImageFormat, Rgb, RgbImage};
+use kokum_core::offline::Kept;
 use kokum_core::smart::{Condition, NumberField, Rules, SmartSort, TextField, TextTest, TimeField};
 use kokum_core::update::Release;
 use kokum_core::*;
@@ -73,6 +75,9 @@ const LYRICS: [&str; 12] = [
     "We could be there, standing still",
 ];
 
+/// The "server" can't be reached.
+static AWAY: AtomicBool = AtomicBool::new(false);
+
 /// With the playlists on the "server".
 struct Demo(Mutex<Vec<RemotePlaylist>>);
 
@@ -83,6 +88,7 @@ pub fn descriptor() -> ProviderDescriptor {
         description: "Silent sample tracks",
         note: "Nothing is saved: all changes are gone when Kokum quits.",
         playlists: PlaylistSync::Both,
+        remote: true,
         fields: &[],
         build: Arc::new(|_| {
             let playlist = |(i, &(name, count)): (usize, &(&str, usize))| RemotePlaylist {
@@ -102,7 +108,7 @@ fn sample(id: &str) -> Result<&'static Sample> {
 
 impl LibraryProvider for Demo {
     fn check(&self) -> Result<()> {
-        Ok(())
+        if AWAY.load(Relaxed) { Err(Error::Offline("this is a demo".into())) } else { Ok(()) }
     }
 
     fn scan(&self, _: &KnownTracks, sink: &mut ScanSink) -> Result<Scan> {
@@ -227,6 +233,24 @@ fn add_smart(library: &Library) -> Result<i64> {
     db.save_smart_playlist(None, "Newer discoveries", &rules)
 }
 
+/// As if some tracks and albums had been copied.
+fn keep_some(library: &Library) {
+    let mut db = library.db();
+    let tracks = db.tracks(&TrackQuery::All, None).unwrap_or_default();
+    let wants: Vec<_> = tracks.iter().skip(1).step_by(4).map(|t| Want::Track(t.id)).collect();
+    let albums =
+        tracks.iter().step_by(5).map(|t| Want::Album { name: t.album.clone(), artist: t.artist.clone() });
+    let wants: Vec<_> = wants.into_iter().chain(albums).collect();
+    let mut result = db.keep_offline(&wants, true);
+    for wanted in db.wanted_offline(&[1]).unwrap_or_default().into_iter().skip(1) {
+        let copy = Kept { key: wanted.key, size: 28_400_000, version: None };
+        result = result.and(db.add_copy(&copy));
+    }
+    if let Err(e) = result {
+        log::warn!("no copies in the demo: {e}");
+    }
+}
+
 /// Shows what the design shows.
 #[expect(clippy::too_many_lines, reason = "a list of pages")]
 pub fn present(page: Option<&str>) {
@@ -328,6 +352,26 @@ pub fn present(page: Option<&str>) {
                 c.show_speakers(Some(speakers));
                 c.set_fill(FillMode::Automatic);
                 c.open_settings(SettingsTab::Sound);
+            }
+            "offline" | "offline-compact" | "offline-grid" | "offline-albums" | "offline-settings" => {
+                keep_some(c.library());
+                c.library_changed();
+                match page.as_str() {
+                    "offline-settings" => c.open_settings(SettingsTab::Offline),
+                    "offline-albums" => c.navigate(Page::Albums),
+                    _ => {
+                        // After the first sync, which would find it.
+                        slint::Timer::single_shot(std::time::Duration::from_millis(500), || {
+                            AWAY.store(true, Relaxed);
+                            post(|c| c.look_for(1));
+                        });
+                        let view = if page == "offline-grid" { ViewMode::Grid } else { ViewMode::Compact };
+                        if page != "offline" {
+                            c.show_views(view);
+                        }
+                        c.navigate(Page::Tracks);
+                    }
+                }
             }
             "appearance" => c.open_settings(SettingsTab::Appearance),
             "some-sections" => [0, 2, 4].into_iter().for_each(|s| c.toggle_section(s)),

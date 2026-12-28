@@ -3,7 +3,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use kokum_core::db::Source;
-use kokum_core::{Error, LibraryTrack, PlaylistServers, PlaylistSync};
+use kokum_core::{CopyEnd, Error, LibraryTrack, PlaylistServers, PlaylistSync};
 
 use crate::model::count;
 
@@ -77,6 +77,78 @@ pub(super) fn history_note(plays: i32) -> String {
     )
 }
 
+/// After a click on a grey track.
+pub(super) fn unreachable_note(track: &LibraryTrack) -> String {
+    format!("\u{201c}{}\u{201d} can\u{2019}t be played: its source can\u{2019}t be reached", track.title)
+}
+
+pub(super) fn away_note(sources: &[String]) -> String {
+    let its = if sources.len() == 1 { "its" } else { "their" };
+    format!("{} can\u{2019}t be reached, so {its} tracks are grey for now", sources.join(" and "))
+}
+
+/// After marking tracks to be kept offline, or taking the marks away.
+pub(super) fn keep_note(tracks: &[LibraryTrack], keep: bool) -> String {
+    let (what, one) = subject(tracks);
+    match (keep, one) {
+        (true, _) => format!("{what} will be kept offline"),
+        (false, true) => format!("{what} isn\u{2019}t kept offline any more"),
+        (false, false) => format!("{what} aren\u{2019}t kept offline any more"),
+    }
+}
+
+/// The same for an album.
+pub(super) fn keep_album_note(album: &str, keep: bool) -> String {
+    keep_note(&[LibraryTrack { title: album.into(), ..Default::default() }], keep)
+}
+
+pub(super) fn size(bytes: u64) -> String {
+    let (number, unit) = match bytes {
+        ..1_000_000 => (bytes as f64 / 1e3, "kB"),
+        1_000_000..1_000_000_000 => (bytes as f64 / 1e6, "MB"),
+        _ => (bytes as f64 / 1e9, "GB"),
+    };
+    if number < 9.95 && number.fract() > 0.05 {
+        format!("{number:.1} {unit}")
+    } else {
+        format!("{number:.0} {unit}")
+    }
+}
+
+pub(super) fn copies_note(copies: u32, bytes: u64) -> String {
+    match copies {
+        0 => "There are no copies yet.".into(),
+        copies => format!("{} with {} on this computer.", count(copies as usize), size(bytes)),
+    }
+}
+
+/// While a track is copied; `left` counts it, too.
+pub(super) fn copying_status(title: &str, left: usize) -> String {
+    let more = if left > 1 { format!(", then {}", count(left - 1)) } else { String::new() };
+    format!("Copying \u{201c}{title}\u{201d}{more}.")
+}
+
+pub(super) fn copy_status(end: &CopyEnd) -> String {
+    match end {
+        CopyEnd::Done => String::new(),
+        CopyEnd::NoRoom => "The space for copies is full. Some tracks have to wait.".into(),
+        CopyEnd::DiskFull => "The disk is full. Some tracks have to wait.".into(),
+        CopyEnd::Later(left, reason) => {
+            let verb = if *left == 1 { "is" } else { "are" };
+            format!("{} {verb} still missing: {reason}. Kokum tries again by itself.", count(*left))
+        }
+    }
+}
+
+/// What removing all copies does.
+pub(super) fn remove_copies_note(copies: i32) -> String {
+    let what = if copies == 1 { "The copy".into() } else { format!("All {copies} copies") };
+    let verb = if copies == 1 { "is" } else { "are" };
+    format!(
+        "{what} on this computer {verb} deleted, and nothing is kept offline any more. The music itself stays where it is."
+    )
+}
+
 pub(super) fn playlist_status(mode: PlaylistSync, source: &Source) -> String {
     let count = match source.playlist_count {
         1 => "1 playlist".to_owned(),
@@ -127,6 +199,27 @@ mod tests {
         assert_eq!(mix(&three, 3), "3 tracks were added to 'Mix'");
         assert_eq!(mix(&three, 2), "2 of 3 tracks were added to 'Mix', the others are in it already");
         assert_eq!(mix(&three, 0), "3 tracks are already in 'Mix'");
+    }
+
+    #[test]
+    fn texts_about_copies() {
+        assert_eq!(
+            [900, 1_500_000, 48_300_000, 1_000_000_000, 1_240_000_000, 20_000_000_000].map(size),
+            ["0.9 kB", "1.5 MB", "48 MB", "1 GB", "1.2 GB", "20 GB"]
+        );
+        assert_eq!(copies_note(1, 5_000_000), "1 track with 5 MB on this computer.");
+        let copying = [1, 3].map(|left| copying_status("Tide", left).replace(['\u{201c}', '\u{201d}'], "'"));
+        assert_eq!(copying, ["Copying 'Tide'.", "Copying 'Tide', then 2 tracks."]);
+        assert!(
+            copy_status(&CopyEnd::Later(1, "no answer".into())).starts_with("1 track is still missing: no")
+        );
+        assert_eq!(copy_status(&CopyEnd::Done), "");
+        let track = LibraryTrack::default();
+        assert_eq!(keep_note(&[track.clone(), track], false), "2 tracks aren\u{2019}t kept offline any more");
+        assert!(keep_album_note("Low", true).contains("Low"));
+        assert!(remove_copies_note(1).starts_with("The copy on this computer is deleted"));
+        let away = |names: &[&str]| away_note(&names.iter().map(ToString::to_string).collect::<Vec<_>>());
+        assert!(away(&["Home"]).contains("its tracks") && away(&["A", "B"]).starts_with("A and B can"));
     }
 
     #[test]

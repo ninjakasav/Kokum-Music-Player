@@ -11,7 +11,11 @@ use crate::{Error, Group, GroupBy, LibraryTrack, Result, Station, TrackQuery, Tr
 pub(super) const COLUMNS: &str = "t.id, t.source_id, t.remote_id, t.title, t.artist, t.album, t.genre, t.year, \
                        t.duration_ms, t.artwork_id, t.favorite, t.play_count, \
                        (SELECT group_concat(a.name, char(10) ORDER BY c.credited) FROM track_artists c \
-                        JOIN artists a ON a.id = c.artist_id WHERE c.track_id = t.id AND c.credited)";
+                        JOIN artists a ON a.id = c.artist_id WHERE c.track_id = t.id AND c.credited), \
+                       EXISTS (SELECT 1 FROM offline_files f \
+                        WHERE f.source_id = t.source_id AND f.remote_id = t.remote_id), \
+                       EXISTS (SELECT 1 FROM offline_wants w \
+                        WHERE w.source_id = t.source_id AND w.remote_id = t.remote_id)";
 
 impl Db {
     pub fn track(&self, id: i64) -> Result<LibraryTrack> {
@@ -63,6 +67,12 @@ impl Db {
         match query {
             TrackQuery::All => self.select("", by_title, limit, []),
             TrackQuery::Favorites => self.select("WHERE t.favorite", by_title, limit, []),
+            TrackQuery::Offline => self.select(
+                "JOIN offline_files o ON o.source_id = t.source_id AND o.remote_id = t.remote_id",
+                BY_ALBUM,
+                limit,
+                [],
+            ),
             TrackQuery::RecentlyPlayed => {
                 self.select("WHERE t.played_at IS NOT NULL", "t.played_at DESC, t.id DESC", limit, [])
             }
@@ -81,20 +91,7 @@ impl Db {
                 limit,
                 [id],
             ),
-            TrackQuery::Search(text) => {
-                // Each word is quoted, so nothing the user types is read as FTS syntax.
-                let words: Vec<_> =
-                    text.split_whitespace().map(|w| format!("\"{}\"*", w.replace('"', "\"\""))).collect();
-                if words.is_empty() {
-                    return Ok(Vec::new());
-                }
-                self.select(
-                    "JOIN tracks_fts f ON f.rowid = t.id WHERE tracks_fts MATCH ?1",
-                    "f.rank",
-                    limit,
-                    [words.join(" ")],
-                )
-            }
+            TrackQuery::Search(text) => self.search_tracks(text, limit),
             TrackQuery::Album { name, artist } => {
                 self.select("WHERE t.album = ?1 AND t.album_artist = ?2", BY_ALBUM, limit, [name, artist])
             }
@@ -118,6 +115,21 @@ impl Db {
                 [id],
             ),
         }
+    }
+
+    fn search_tracks(&self, text: &str, limit: Option<u32>) -> Result<Vec<LibraryTrack>> {
+        // Each word is quoted, so nothing the user types is read as FTS syntax.
+        let words: Vec<_> =
+            text.split_whitespace().map(|w| format!("\"{}\"*", w.replace('"', "\"\""))).collect();
+        if words.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.select(
+            "JOIN tracks_fts f ON f.rowid = t.id WHERE tracks_fts MATCH ?1",
+            "f.rank",
+            limit,
+            [words.join(" ")],
+        )
     }
 
     /// Tracks that the library no longer has come last.
@@ -196,10 +208,16 @@ impl Db {
             None => ("min(t.id)", by_name, -1),
             Some(limit) => ("max(t.added_at)", format!("picked DESC, {by_name}"), limit.into()),
         };
+        // Only albums can be kept as a whole.
+        let kept = if name == "t.album" {
+            "EXISTS (SELECT 1 FROM offline_wants w WHERE w.album = t.album AND w.album_artist = t.album_artist)"
+        } else {
+            "NULL"
+        };
         // SQLite takes the bare columns from the row that holds the one minimum or maximum.
         let sql = format!(
             "SELECT {COLUMNS}, {name} AS group_name, {artist} AS group_artist, count(*) AS track_count,
-                    {picked} AS picked FROM tracks t
+                    {picked} AS picked, {kept} AS kept FROM tracks t
              WHERE {name} <> '' {filter} GROUP BY {name}, {artist} ORDER BY {order} LIMIT {limit}"
         );
         let mut statement = self.conn.prepare_cached(&sql)?;
@@ -211,6 +229,7 @@ impl Db {
                 track_count: r.get("track_count")?,
                 album_count: 0,
                 key: String::new(),
+                kept: r.get("kept")?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -255,5 +274,7 @@ pub(super) fn track(r: &Row) -> rusqlite::Result<LibraryTrack> {
             .get::<_, Option<String>>(12)?
             .map(|names| names.split(artists::LISTED).map(Into::into).collect())
             .unwrap_or_default(),
+        copied: r.get(13)?,
+        kept: r.get(14)?,
     })
 }

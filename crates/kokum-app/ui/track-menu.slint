@@ -1,4 +1,4 @@
-import { App, Item, Page, Selection, TrackAction } from "state.slint";
+import { App, Item, Offline, OfflineState, Page, Selection, TrackAction } from "state.slint";
 
 // Gives a track a menu for the right mouse button. If it is one of several that are selected, the menu is
 // for all of them.
@@ -52,6 +52,14 @@ export component TrackMenu inherits Rectangle {
                     activated => { if root.many { Selection.add-to-playlist(playlist.id); } else { App.add-to-playlist(root.item.id, playlist.id); } }
                 }
             }
+            if root.many || root.item.offline != OfflineState.local: MenuItem {
+                property <bool> kept: root.many ? Selection.all-kept
+                    : root.item.offline == OfflineState.kept || root.item.offline == OfflineState.marked;
+                title: !root.many && root.item.offline == OfflineState.copied ? "Kept offline with its album"
+                    : self.kept ? "Stop keeping offline" : "Keep offline";
+                enabled: root.many || root.item.offline != OfflineState.copied;
+                activated => { root.act(TrackAction.keep-offline); }
+            }
             if root.movable: MenuSeparator { }
             if root.movable: MenuItem {
                 title: "Move to top";
@@ -77,6 +85,23 @@ export component TrackMenu inherits Rectangle {
             if root.in-page && App.page == Page.playlist: MenuItem {
                 title: "Remove from this playlist";
                 activated => { root.act(TrackAction.remove-from-playlist); }
+            }
+        }
+        @children
+    }
+}
+
+// The same for an album in the page's list.
+export component AlbumMenu inherits Rectangle {
+    in property <Item> item;
+    // Its place in the list.
+    in property <int> place;
+    ContextMenuArea {
+        enabled: root.item.offline != OfflineState.local;
+        Menu {
+            MenuItem {
+                title: root.item.offline == OfflineState.kept ? "Stop keeping offline" : "Keep offline";
+                activated => { Offline.keep-group(root.place); }
             }
         }
         @children

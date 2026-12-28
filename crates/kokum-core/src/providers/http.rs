@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use ureq::Agent;
+use ureq::config::RedirectAuthHeaders;
 use ureq::unversioned::transport::DefaultConnector;
 
 use super::names::Remembering;
@@ -14,6 +15,8 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const PAGE: usize = 500;
 /// A cover that takes longer is asked for again later, so that it doesn't hold up the others.
 pub const ARTWORK_TIMEOUT: Option<Duration> = Some(Duration::from_secs(15));
+/// A server that sends nothing for so long is gone. It may need a while to make a file smaller.
+const SILENCE: Option<Duration> = Some(Duration::from_secs(60));
 const MAX_BODY: u64 = 64 * 1024 * 1024;
 
 pub fn agent() -> Agent {
@@ -22,6 +25,19 @@ pub fn agent() -> Agent {
         .timeout_global(Some(Duration::from_secs(60)))
         // Covers load several at a time; new secure connections are slow.
         .max_idle_connections_per_host(8)
+        .user_agent(format!("{CLIENT}/{VERSION}"))
+        .build();
+    Agent::with_parts(config, DefaultConnector::default(), Remembering)
+}
+
+/// For whole tracks. Some are large and some connections slow, so there is no limit for all of it.
+pub fn download_agent() -> Agent {
+    let config = Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(10)))
+        .timeout_per_read(SILENCE)
+        .timeout_per_write(SILENCE)
+        // As with the player, a server can send its own address with "https".
+        .redirect_auth_headers(RedirectAuthHeaders::SameHost)
         .user_agent(format!("{CLIENT}/{VERSION}"))
         .build();
     Agent::with_parts(config, DefaultConnector::default(), Remembering)

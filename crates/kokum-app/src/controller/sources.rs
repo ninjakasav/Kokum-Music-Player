@@ -80,6 +80,8 @@ impl Controller {
                 Ok(sources.into_iter().map(|s| (library.playlist_sync(&s), s)).collect::<Vec<_>>())
             },
             |c, sources| {
+                let remote = sources.iter().filter(|(_, s)| c.library.is_remote(&s.kind));
+                c.set_remote(remote.map(|(_, s)| s.id).collect());
                 let (syncing, playlist_syncs) = (c.syncing.borrow(), c.playlist_syncs.borrow());
                 let items: Vec<_> = sources
                     .into_iter()
@@ -226,6 +228,8 @@ impl Controller {
             move |library| library.sync(id, &mut |_| post(|c| c.refresh_sources())),
             move |c, result| {
                 c.syncing.borrow_mut().remove(&id);
+                c.refresh_reach();
+                c.wake_copier();
                 let again = c.folders.take_again(id);
                 match result {
                     // Removed during the sync; `remove_source` has refreshed everything.
@@ -277,6 +281,8 @@ impl Controller {
                 c.sections.borrow_mut().clear();
                 c.with_app(|app| app.set_sections(ModelRc::default()));
                 c.library_changed();
+                c.refresh_reach();
+                c.refresh_copies();
             },
         );
     }

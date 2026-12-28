@@ -7,6 +7,7 @@ use serde_json::json;
 use ureq::Agent;
 
 use super::http::{self, PAGE};
+use crate::offline::Quality;
 use crate::provider::*;
 use crate::{
     Error, LibraryTrack, Lyrics, LyricsLine, PlaylistSync, RemotePlaylist, Result, Track, Traits, locked,
@@ -20,6 +21,7 @@ pub fn descriptor() -> ProviderDescriptor {
         note: "Kokum takes over playlists from Jellyfin, but can't create, change or delete them there. What \
                you change about them in Kokum stays in Kokum. Favorites and plays are sent to the server.",
         playlists: PlaylistSync::FromServer,
+        remote: true,
         fields: &[
             Field {
                 key: "url",
@@ -249,7 +251,8 @@ impl From<Item> for Track {
             favorite: Some(user.is_favorite),
             play_count: user.play_count,
             played_at: user.last_played_date.as_deref().and_then(http::unix_time),
-            version: None,
+            // To a ten-millionth of a second, so another file has another length.
+            version: i.run_time_ticks.map(|ticks| ticks.to_string()),
             // Jellyfin has no tempo, language or ISRC.
             traits: Traits { genres: i.genres, gain: i.normalization_gain, ..Traits::default() },
         }
@@ -262,7 +265,14 @@ impl LibraryProvider for JellyfinProvider {
     }
 
     fn check(&self) -> Result<()> {
-        self.session().map(drop)
+        // Signing in tells as much. Later on, only the server itself can say that it is still there.
+        let signed_in = locked(&self.session).is_some();
+        self.session()?;
+        if signed_in {
+            let url = format!("{}/System/Info/Public", self.base);
+            self.with_session(|_, auth| self.agent.get(&url).header("Authorization", auth).call())?;
+        }
+        Ok(())
     }
 
     fn scan(&self, _known: &KnownTracks, sink: &mut ScanSink) -> Result<Scan> {
@@ -302,6 +312,23 @@ impl LibraryProvider for JellyfinProvider {
             headers: vec![("Authorization".into(), authorization(&session))],
             ..Default::default()
         })
+    }
+
+    fn download(&self, remote_id: &str, quality: Quality) -> Result<StreamSource> {
+        let source = self.stream(remote_id)?;
+        let Quality::Limited(kbps) = quality else { return Ok(source) };
+        // Gives the file as it is, unless it has a higher bit rate.
+        let location = format!(
+            "{}/Audio/{}/universal?userId={}&deviceId={}&maxStreamingBitrate={}\
+             &container=mp3,aac,m4a,flac,opus,ogg,wav&transcodingContainer=mp3&transcodingProtocol=http\
+             &audioCodec=mp3",
+            self.base,
+            http::encode(remote_id),
+            http::encode(&self.session()?.user),
+            http::encode(&self.device),
+            u64::from(kbps) * 1000
+        );
+        Ok(StreamSource { location, ..source })
     }
 
     fn artwork(&self, artwork_id: &str, size: u32) -> Result<Option<Vec<u8>>> {

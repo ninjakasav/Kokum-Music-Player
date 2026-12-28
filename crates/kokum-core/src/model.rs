@@ -65,6 +65,10 @@ pub struct LibraryTrack {
     pub artwork_id: Option<String>,
     pub favorite: bool,
     pub play_count: u32,
+    /// A copy is on this computer.
+    pub copied: bool,
+    /// The user has marked the track itself for that, not only its album.
+    pub kept: bool,
 }
 
 /// A playlist as a provider reports it.
@@ -157,6 +161,8 @@ pub struct Group {
     pub album_count: u32,
     /// Only for artists: what [`TrackQuery::Artist`] finds them by.
     pub key: String,
+    /// Whether the user keeps it offline; only albums can be.
+    pub kept: Option<bool>,
     /// A track to take the artwork from.
     pub sample: LibraryTrack,
 }
@@ -174,6 +180,8 @@ pub struct ArtistRule {
 pub enum TrackQuery {
     All,
     Favorites,
+    /// Those with a copy on this computer.
+    Offline,
     RecentlyPlayed,
     MostPlayed,
     RecentlyAdded,

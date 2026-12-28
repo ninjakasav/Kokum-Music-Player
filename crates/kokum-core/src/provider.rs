@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::offline::Quality;
 use crate::{Error, LibraryTrack, Lyrics, PlaylistSync, RemotePlaylist, Result, Track};
 
 /// Values for a provider's [`Field`]s, by key.
@@ -67,6 +68,11 @@ pub trait LibraryProvider: Send + Sync {
     fn scan(&self, known: &KnownTracks, sink: &mut ScanSink) -> Result<Scan>;
 
     fn stream(&self, remote_id: &str) -> Result<StreamSource>;
+
+    /// What a copy of the track is made from. A source that can't make files smaller gives the original.
+    fn download(&self, remote_id: &str, _quality: Quality) -> Result<StreamSource> {
+        self.stream(remote_id)
+    }
 
     /// The folder with all of its files, if the system reports what changes there. Only asked of providers
     /// without secrets.
@@ -158,6 +164,8 @@ pub struct ProviderDescriptor {
     pub note: &'static str,
     /// The most that it can do for playlists.
     pub playlists: PlaylistSync,
+    /// Its music can be out of reach, so that copies help.
+    pub remote: bool,
     pub fields: &'static [Field],
     /// Creates the provider without contacting it.
     pub build: Arc<Build>,

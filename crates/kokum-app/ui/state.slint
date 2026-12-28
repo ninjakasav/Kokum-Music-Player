@@ -1,5 +1,17 @@
 // What Rust and the interface share.
 
+// Whether a track or album is kept offline.
+export enum OfflineState {
+    // Its music is on this computer anyway.
+    local,
+    remote,
+    // The user wants it, but there is no copy yet.
+    marked,
+    // There is a copy because of something else that is kept, such as its album.
+    copied,
+    kept,
+}
+
 export struct Item {
     // A track, playlist or list position, depending on where the item is shown.
     id: int,
@@ -24,6 +36,9 @@ export struct Item {
     selected: bool,
     // Such as "3 plays"; empty before the first.
     plays: string,
+    offline: OfflineState,
+    // It can't be played now, because its source can't be reached.
+    away: bool,
 }
 
 export struct Section {
@@ -83,7 +98,7 @@ export struct SortOption {
     chosen: bool,
 }
 
-export enum SettingsTab { general, appearance, sound, equalizer, artists, sources, about }
+export enum SettingsTab { general, appearance, sound, equalizer, artists, sources, offline, about }
 
 // What closing the window does.
 export enum CloseAction { quit, minimize, tray }
@@ -119,9 +134,9 @@ export enum EntryAction { edit, choose-art, remove-art, copy, remove }
 export enum TrackList { queue, page, expanded }
 
 // From a track's menu.
-export enum TrackAction { favorite, play-next, play-last, remove-from-playlist }
+export enum TrackAction { favorite, play-next, play-last, keep-offline, remove-from-playlist }
 
-export enum Dialog { none, new-station, edit-station, new-playlist, rename-playlist, remove-station, remove-playlist, remove-smart, delete-history }
+export enum Dialog { none, new-station, edit-station, new-playlist, rename-playlist, remove-station, remove-playlist, remove-smart, delete-history, remove-copies }
 
 export global App {
     in-out property <Page> page: home;
@@ -359,6 +374,7 @@ export global Sources {
 export global Selection {
     in property <int> count;
     in property <bool> all-favorites;
+    in property <bool> all-kept;
     // Ctrl or Shift is held, and a click selects.
     in property <bool> picking;
     // A click with one of these keys.
@@ -535,6 +551,27 @@ export global Equalizer {
     callback switch(bool);
     callback choose(int);
     callback set-band(int, float);
+}
+
+// Copies of music on this computer.
+export global Offline {
+    in property <int> copies;
+    // Something is kept, or was.
+    in property <bool> marked;
+    // Sentences about how much there is, and what is going on.
+    in property <string> used;
+    in property <string> status;
+    in property <[string]> limits;
+    in property <int> limit;
+    in property <[string]> qualities;
+    in property <int> quality;
+    // Keeps an album in the page's list, or doesn't any more.
+    callback keep-group(row: int);
+    callback set-limit(int);
+    callback set-quality(int);
+    callback show();
+    // Asks first.
+    callback remove-all();
 }
 
 // When each track was played.

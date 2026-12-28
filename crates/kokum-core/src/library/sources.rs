@@ -111,6 +111,8 @@ impl Library {
         self.db().remove_source(id)?;
         self.db().update_artists()?;
         locked(&self.providers).remove(&id);
+        locked(&self.away).remove(&id);
+        self.drop_copies_of_removed_sources()?;
         if let Ok(descriptor) = self.registry.get(&source.kind) {
             for field in descriptor.secrets() {
                 if let Err(e) = self.secrets.delete(&secret_key(id, field.key)) {

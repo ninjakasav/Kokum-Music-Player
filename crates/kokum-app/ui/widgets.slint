@@ -1,10 +1,26 @@
-import { App, Item, Selection, Theme, ViewMode } from "state.slint";
+import { App, Item, OfflineState, Selection, Theme, ViewMode } from "state.slint";
 
 export component Label inherits Text {
     color: Theme.text;
     font-size: 13px;
     overflow: elide;
     vertical-alignment: center;
+}
+
+// An arrow for what is kept offline; faint until the copy is there.
+export component OfflineMark inherits VerticalLayout {
+    in property <Item> item;
+    alignment: center;
+    Image {
+        source: @image-url("icons/offline.svg");
+        width: 12px;
+        height: 12px;
+        image-fit: contain;
+        colorize: Theme.text-dim;
+        opacity: root.item.offline == OfflineState.marked ? 0.4 : 1;
+        accessible-role: image;
+        accessible-label: root.item.offline == OfflineState.marked ? "Will be kept offline" : "Kept offline";
+    }
 }
 
 export component IconButton inherits Rectangle {
@@ -401,8 +417,10 @@ export component MediaRow inherits Rectangle {
 
     border-radius: 10px;
     background: root.item.selected ? Theme.accent-soft : area.has-hover ? Theme.surface-3 : root.fill;
+    // It can't be played now.
+    opacity: root.item.away ? 0.4 : 1;
     accessible-role: button;
-    accessible-label: root.item.title + ", " + root.item.subtitle;
+    accessible-label: root.item.title + ", " + root.item.subtitle + (root.item.away ? ", out of reach" : "");
     accessible-action-default => { area.clicked(); }
     // Around the content, so that links come first.
     area := TouchArea {
@@ -437,6 +455,7 @@ export component MediaRow inherits Rectangle {
                     color: Theme.text-faint;
                 }
             }
+            if root.item.offline != OfflineState.local && root.item.offline != OfflineState.remote: OfflineMark { item: root.item; }
             if root.item.favorite: VerticalLayout {
                 alignment: center;
                 Image {
@@ -569,8 +588,10 @@ export component CompactRow inherits Rectangle {
     callback clicked <=> area.clicked;
     border-radius: 6px;
     background: root.item.selected ? Theme.accent-soft : area.has-hover ? Theme.surface-3 : transparent;
+    // It can't be played now.
+    opacity: root.item.away ? 0.4 : 1;
     accessible-role: button;
-    accessible-label: root.item.title + ", " + root.item.subtitle;
+    accessible-label: root.item.title + ", " + root.item.subtitle + (root.item.away ? ", out of reach" : "");
     accessible-action-default => { area.clicked(); }
     // Around the content, so that links come first.
     area := TouchArea {
@@ -602,6 +623,10 @@ export component CompactRow inherits Rectangle {
                 text: root.item.subtitle;
                 font-size: 12px;
                 color: Theme.text-faint;
+            }
+            HorizontalLayout {
+                width: 12px;
+                if root.item.offline != OfflineState.local && root.item.offline != OfflineState.remote: OfflineMark { item: root.item; }
             }
             VerticalLayout {
                 width: 12px;
@@ -640,8 +665,10 @@ export component MediaCard inherits Rectangle {
     // For tracks: a line for the artists and one for the album, which open their pages.
     in property <bool> links;
     callback clicked <=> area.clicked;
+    // It can't be played now.
+    opacity: root.item.away ? 0.4 : 1;
     accessible-role: button;
-    accessible-label: root.item.title + ", " + root.item.subtitle;
+    accessible-label: root.item.title + ", " + root.item.subtitle + (root.item.away ? ", out of reach" : "");
     accessible-action-default => { area.clicked(); }
     // Around the content, so that links come first.
     area := TouchArea {
@@ -675,6 +702,7 @@ export component MediaCard inherits Rectangle {
                 font-weight: 500;
                 color: root.current ? Theme.accent : Theme.text;
             }
+            if root.item.offline != OfflineState.local && root.item.offline != OfflineState.remote: OfflineMark { item: root.item; }
             if root.item.favorite: VerticalLayout {
                 alignment: center;
                 Image {

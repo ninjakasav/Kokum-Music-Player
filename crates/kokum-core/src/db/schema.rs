@@ -3,7 +3,7 @@
 
 /// The version of a library is the number of steps it has taken.
 pub(super) const STEPS: &[&str] =
-    &[SCHEMA, PREFERENCES, STATIONS, ARTISTS, PICTURES, MASTERS, TRAITS, PLAYS, SMART];
+    &[SCHEMA, PREFERENCES, STATIONS, ARTISTS, PICTURES, MASTERS, TRAITS, PLAYS, SMART, OFFLINE];
 
 const SCHEMA: &str = r#"
 CREATE TABLE sources (
@@ -253,4 +253,30 @@ WHEN old.picture IS NOT new.picture BEGIN DELETE FROM pictures WHERE id = old.pi
 CREATE TRIGGER smart_playlists_delete AFTER DELETE ON smart_playlists
 BEGIN DELETE FROM pictures WHERE id = old.picture; END;
 PRAGMA user_version = 9;
+";
+
+/// Added in version 10: what the user keeps offline, and the copies of it.
+const OFFLINE: &str = "
+-- Each row is a track, an album or a playlist. The first ones are copied first.
+CREATE TABLE offline_wants (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    -- By the source's own id, so that a track the library misses for a while stays marked.
+    source_id INTEGER REFERENCES sources(id) ON DELETE CASCADE,
+    remote_id TEXT,
+    album TEXT,
+    album_artist TEXT,
+    playlist_id INTEGER UNIQUE REFERENCES playlists(id) ON DELETE CASCADE,
+    UNIQUE (source_id, remote_id),
+    UNIQUE (album, album_artist)
+);
+-- Only complete ones. Their files are named after the source and its id for the track.
+CREATE TABLE offline_files (
+    source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+    remote_id TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    -- That of the track when it was copied, if its source has versions.
+    version TEXT,
+    PRIMARY KEY (source_id, remote_id)
+) WITHOUT ROWID;
+PRAGMA user_version = 10;
 ";

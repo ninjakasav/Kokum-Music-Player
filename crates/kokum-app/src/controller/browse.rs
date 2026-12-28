@@ -285,7 +285,7 @@ impl Controller {
     }
 
     /// Refreshes whatever shows the library.
-    pub(super) fn library_changed(&self) {
+    pub fn library_changed(&self) {
         self.refresh_sources();
         self.refresh_playlists();
         self.refresh_smart();

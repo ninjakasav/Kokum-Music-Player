@@ -3,6 +3,7 @@ import { App, CloseAction, History, SettingsTab, StartAction, Theme, VisualizerM
 import { Label, Mark, PillButton, TextField, TextLink } from "widgets.slint";
 import { EqualizerTab } from "equalizer.slint";
 import { Choices, Setting } from "setting.slint";
+import { OfflineTab } from "offline.slint";
 import { SoundTab } from "sound.slint";
 import { SourcesPage } from "sources.slint";
 
@@ -328,6 +329,8 @@ component Tab inherits Rectangle {
     in property <bool> active;
     // Something new is there.
     in property <bool> marked;
+    // The window has little room.
+    in property <bool> narrow;
     callback clicked <=> area.clicked;
     height: 40px;
     accessible-role: tab;
@@ -335,10 +338,11 @@ component Tab inherits Rectangle {
     accessible-item-selected: root.active;
     accessible-action-default => { area.clicked(); }
     HorizontalLayout {
-        padding-left: 4px;
-        padding-right: 4px;
+        padding-left: root.narrow ? 2px : 4px;
+        padding-right: self.padding-left;
         Label {
             text: root.text;
+            font-size: root.narrow ? 12px : 13px;
             font-weight: 500;
             overflow: clip;
             color: root.active ? Theme.accent : area.has-hover ? Theme.text : Theme.text-dim;
@@ -358,11 +362,12 @@ component Tab inherits Rectangle {
 }
 
 export component SettingsPage inherits VerticalLayout {
+    in property <bool> narrow;
     spacing: 20px;
     VerticalLayout {
         HorizontalLayout {
             alignment: start;
-            spacing: 20px;
+            spacing: root.narrow ? 4px : 20px;
             for entry in [
                 { text: "General", tab: SettingsTab.general },
                 { text: "Appearance", tab: SettingsTab.appearance },
@@ -370,9 +375,11 @@ export component SettingsPage inherits VerticalLayout {
                 { text: "Equalizer", tab: SettingsTab.equalizer },
                 { text: "Artists", tab: SettingsTab.artists },
                 { text: "Library sources", tab: SettingsTab.sources },
+                { text: "Offline", tab: SettingsTab.offline },
                 { text: "About", tab: SettingsTab.about },
             ]: Tab {
                 text: entry.text;
+                narrow: root.narrow;
                 active: App.settings-tab == entry.tab;
                 marked: entry.tab == SettingsTab.about && App.update-version != "";
                 clicked => { App.open-settings(entry.tab); }
@@ -389,5 +396,6 @@ export component SettingsPage inherits VerticalLayout {
     if App.settings-tab == SettingsTab.equalizer: EqualizerTab { vertical-stretch: 1; }
     if App.settings-tab == SettingsTab.artists: ArtistsTab { vertical-stretch: 1; }
     if App.settings-tab == SettingsTab.sources: SourcesPage { vertical-stretch: 1; }
+    if App.settings-tab == SettingsTab.offline: OfflineTab { vertical-stretch: 1; }
     if App.settings-tab == SettingsTab.about: AboutTab { vertical-stretch: 1; }
 }

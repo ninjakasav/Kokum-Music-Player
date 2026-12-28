@@ -17,7 +17,7 @@ export component DialogLayer inherits Rectangle {
     property <bool> station: App.dialog == Dialog.new-station || App.dialog == Dialog.edit-station;
     property <bool> removing: App.dialog == Dialog.remove-station || App.dialog == Dialog.remove-playlist
         || App.dialog == Dialog.remove-smart
-        || App.dialog == Dialog.delete-history;
+        || App.dialog == Dialog.delete-history || App.dialog == Dialog.remove-copies;
     property <bool> can-accept: !App.dialog-busy && (!root.station || App.dialog-url != "")
         && (root.station || root.removing || App.dialog-name != "");
     callback closed();
@@ -64,6 +64,7 @@ export component DialogLayer inherits Rectangle {
                         : App.dialog == Dialog.rename-playlist ? "Rename playlist"
                         : App.dialog == Dialog.remove-station ? "Remove radio station?"
                         : App.dialog == Dialog.delete-history ? "Delete play history?"
+                        : App.dialog == Dialog.remove-copies ? "Remove all copies?"
                         : App.dialog == Dialog.remove-smart ? "Remove smart playlist?"
                         : "Remove playlist?";
                     font-size: 16px;

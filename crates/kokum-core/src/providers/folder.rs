@@ -34,6 +34,7 @@ pub fn local() -> ProviderDescriptor {
         note: "New, changed and deleted files show up by themselves. Kokum never changes your files. Favorites, play counts and playlists with this music stay \
                in Kokum, on this computer.",
         playlists: PlaylistSync::Off,
+        remote: false,
         fields: &[Field {
             key: "path",
             label: "Folder",
@@ -54,6 +55,7 @@ pub fn network() -> ProviderDescriptor {
                next sync, or when Kokum starts. Kokum never changes its files. \
                Favorites, play counts and playlists with this music stay in Kokum, on this computer.",
         playlists: PlaylistSync::Off,
+        remote: true,
         fields: &[Field {
             key: "path",
             label: "Mounted folder",

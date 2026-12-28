@@ -105,7 +105,7 @@ fn main() -> anyhow::Result<()> {
         std::fs::create_dir_all(dirs.data_dir())?;
         covers = Some(dirs.cache_dir().join("covers"));
         let db = Db::open(&dirs.data_dir().join("library.db"))?;
-        Library::new(db, registry, secrets::keychain())
+        Library::new(db, registry, secrets::keychain()).with_copies(dirs.data_dir().join("offline"))
     };
 
     let ui = MainWindow::new()?;

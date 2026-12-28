@@ -1,15 +1,22 @@
 //! Ties the providers, the index and the keychain together.
 
+mod offline;
+mod playback;
 mod sources;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Instant;
 
 use crate::autoplay::Catalog;
 use crate::db::{Db, PlaylistChange, Source};
 use crate::provider::*;
 use crate::secrets::SecretStore;
-use crate::{Error, LibraryTrack, Lyrics, PlaylistSync, Result, locked, now, radio};
+use crate::store::Store;
+use crate::{Error, LibraryTrack, PlaylistSync, Result, locked, now, radio};
+
+pub use offline::{CopyEnd, CopyNews};
 
 /// Tracks written per transaction.
 const BATCH: usize = 200;
@@ -54,6 +61,12 @@ pub struct Library {
     /// The sources whose playlists are being synced, and whether to start over: something changed
     /// after the start.
     playlist_syncs: Mutex<HashMap<i64, bool>>,
+    /// Copies of music; without a folder there are none.
+    copies: Option<Store>,
+    /// The sources that can't be reached, as far as somebody has noticed.
+    away: Mutex<HashSet<i64>>,
+    /// When something was last played from a source.
+    streamed: Mutex<Option<Instant>>,
 }
 
 impl Library {
@@ -66,7 +79,15 @@ impl Library {
             syncing: Mutex::default(),
             favorite_changes: Mutex::default(),
             playlist_syncs: Mutex::default(),
+            copies: None,
+            away: Mutex::default(),
+            streamed: Mutex::default(),
         }
+    }
+
+    /// Keeps copies of music in this folder.
+    pub fn with_copies(self, folder: PathBuf) -> Self {
+        Self { copies: Some(Store::new(folder)), ..self }
     }
 
     /// For queries. Don't hold it across provider calls.
@@ -82,6 +103,7 @@ impl Library {
     /// `heard` ones is among them.
     pub fn autoplay(&self, seeds: &[i64], heard: &[i64], count: usize) -> Result<Vec<LibraryTrack>> {
         let songs = self.db().songs()?;
+        let songs = self.reachable(songs, seeds)?;
         let picked = Catalog::new(&songs).follow(seeds, heard, count, now(), &mut rand::rng());
         let db = self.db();
         picked.into_iter().map(|id| db.track(id)).collect()
@@ -105,6 +127,7 @@ impl Library {
             // A source removed meanwhile makes the sync fail in some arbitrary way: say what happened.
             self.source(id)?;
         }
+        self.noted_sync(id, &result);
         let error = match &result {
             Ok(report) if !report.complete => Some("Some folders couldn't be read".to_owned()),
             Ok(_) => None,
@@ -277,27 +300,6 @@ impl Library {
         self.db().edit_station(id, name, &url)
     }
 
-    pub fn stream(&self, track: &LibraryTrack) -> Result<StreamSource> {
-        if track.is_radio() {
-            return Ok(StreamSource { location: radio::stream(&track.remote_id)?, ..Default::default() });
-        }
-        let source = self.provider(track.source_id)?.stream(&track.remote_id)?;
-        Ok(StreamSource { gain: self.db().gain(track.id)?, ..source })
-    }
-
-    pub fn artwork(&self, track: &LibraryTrack, size: u32) -> Result<Option<Vec<u8>>> {
-        match &track.artwork_id {
-            Some(id) if track.source_id == radio::RADIO => self.db().picture(id),
-            Some(id) => self.provider(track.source_id)?.artwork(id, size),
-            None => Ok(None),
-        }
-    }
-
-    /// From the track's source. Kokum asks nobody else, because they would learn what is played.
-    pub fn lyrics(&self, track: &LibraryTrack) -> Result<Option<Lyrics>> {
-        if track.is_radio() { Ok(None) } else { self.provider(track.source_id)?.lyrics(track) }
-    }
-
     /// Updates the servers first where they keep favorites, so the two can't disagree. Some of the tracks
     /// may be changed even if others can't be.
     pub fn set_favorites(&self, tracks: &[LibraryTrack], favorite: bool) -> FavoriteChange {
@@ -377,20 +379,5 @@ impl Library {
         let changed = self.db().store_favorites(id, &favorites)?;
         self.restore_favorites(changes)?;
         Ok(changed)
-    }
-
-    pub fn report_playback(&self, track: &LibraryTrack, report: PlaybackReport) -> Result<()> {
-        let play = match report {
-            PlaybackReport::Played => self.db().record_play(track.id, now())?,
-            PlaybackReport::Started => None,
-        };
-        let provider = self.provider(track.source_id)?;
-        if provider.capabilities().playback_reports {
-            provider.report_playback(&track.remote_id, report)?;
-            if let Some(play) = play {
-                self.db().play_reported(play)?;
-            }
-        }
-        Ok(())
     }
 }

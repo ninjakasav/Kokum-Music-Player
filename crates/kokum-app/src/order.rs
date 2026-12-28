@@ -171,6 +171,7 @@ mod tests {
             track_count,
             album_count: 0,
             key: String::new(),
+            kept: None,
             sample: kokum_core::LibraryTrack { year, ..Default::default() },
         };
         let albums = [

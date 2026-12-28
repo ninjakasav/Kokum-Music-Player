@@ -33,6 +33,8 @@ Kokum is a native program written in Rust, with [Slint](https://slint.dev) for t
 
 - Add as many sources as you like, also several of one kind. You browse and search them together.
 - Browsing and search keep working while a server is offline, and a failed sync never removes tracks.
+- **Keep offline**: tracks and albums that you mark are copied to this computer and play without the server.
+  You choose how much space they may take, and their quality.
 - Favorites go both ways between Kokum and your server, and your plays are reported to it.
 - One playlist can have tracks from all your sources. Each Navidrome or Subsonic server gets its own
   version, with only its tracks, and you choose for each server how playlists sync.
@@ -221,6 +223,8 @@ for another server, user or folder, add a new source.
 Some things that are easy to miss:
 
 - **Right-click** a track to add it to your favorites, to a playlist, or to the queue: next or last.
+- **Right-click** a track or an album and choose **Keep offline** to have a copy on this computer. An arrow marks
+  it, faint until the copy is there. The space, the quality and all copies are in Settings, under Offline.
 - **Ctrl + K** searches everything, on any page: artists, albums, playlists, stations and tracks. The arrow keys
   and Enter are enough.
 - **Ctrl + click** and **Shift + click** select several tracks, Ctrl + A selects all of the list, and Esc ends

@@ -232,6 +232,10 @@ impl Controller {
                 close(&app);
                 self.delete_history();
             }
+            Dialog::RemoveCopies => {
+                close(&app);
+                self.remove_copies();
+            }
             Dialog::RemoveStation => {
                 close(&app);
                 self.query(move |library| library.db().remove_station(id), |c, ()| c.refresh_stations());

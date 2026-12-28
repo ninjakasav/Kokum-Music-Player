@@ -60,6 +60,7 @@ pub fn has_an_order(list: &TrackQuery) -> bool {
         | TrackQuery::Genre(_)
         | TrackQuery::Playlist(_)
         | TrackQuery::Smart(_)
+        | TrackQuery::Offline
         | TrackQuery::Favorites => true,
         TrackQuery::All
         | TrackQuery::RecentlyPlayed

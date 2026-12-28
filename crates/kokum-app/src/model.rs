@@ -9,8 +9,8 @@ use kokum_core::smart::SmartPlaylist;
 use kokum_core::{Finder, Group, LibraryTrack, Move, Playlist, radio};
 use slint::{Color, Image, Model, ModelNotify, ModelRc, ModelTracker, SharedString, VecModel};
 
-use crate::Item;
 use crate::art::{Artwork, Key};
+use crate::{Item, OfflineState};
 
 /// Rows whose artwork is fetched before they are seen.
 const AHEAD: usize = 12;
@@ -60,6 +60,31 @@ fn plays(count: u32) -> String {
     }
 }
 
+/// Where the sources are.
+#[derive(Debug, Clone, Default)]
+pub struct Reach {
+    /// Not on this computer, so that copies of their music help.
+    pub remote: HashSet<i64>,
+    /// Nobody can reach them now.
+    pub away: HashSet<i64>,
+}
+
+impl Reach {
+    pub fn can_play(&self, track: &LibraryTrack) -> bool {
+        track.copied || !self.away.contains(&track.source_id)
+    }
+
+    fn state(&self, track: &LibraryTrack) -> OfflineState {
+        match (track.copied, track.kept) {
+            _ if !self.remote.contains(&track.source_id) => OfflineState::Local,
+            (true, true) => OfflineState::Kept,
+            (true, false) => OfflineState::Copied,
+            (false, true) => OfflineState::Marked,
+            (false, false) => OfflineState::Remote,
+        }
+    }
+}
+
 /// An item without artwork.
 pub fn track_item(track: &LibraryTrack) -> Item {
     let (top, bottom) = gradient(if track.album.is_empty() { &track.title } else { &track.album });
@@ -79,6 +104,37 @@ pub fn track_item(track: &LibraryTrack) -> Item {
         bottom,
         favorite: track.favorite,
         plays: plays(track.play_count).into(),
+        offline: REACH.with_borrow(|reach| reach.state(track)),
+        away: !REACH.with_borrow(|reach| reach.can_play(track)),
+        ..Item::default()
+    }
+}
+
+/// An album, artist or genre without artwork.
+fn group_item(group: &Group) -> Item {
+    let (top, bottom) = gradient(&group.name);
+    let tracks = match (group.track_count, group.album_count) {
+        (tracks, 0) => count(tracks as usize),
+        (0, albums) => album_count(albums),
+        (tracks, albums) => format!("{}  ·  {}", count(tracks as usize), album_count(albums)),
+    };
+    // Albums show their artist and the number of tracks; the others only the number.
+    let (subtitle, detail) =
+        if group.artist.is_empty() { (tracks, String::new()) } else { (group.artist.clone(), tracks) };
+    Item {
+        title: (&group.name).into(),
+        subtitle: subtitle.into(),
+        detail: detail.into(),
+        top,
+        bottom,
+        offline: match group.kept {
+            Some(true) => OfflineState::Kept,
+            Some(false) => {
+                let remote = REACH.with_borrow(|r| r.remote.contains(&group.sample.source_id));
+                if remote { OfflineState::Remote } else { OfflineState::Local }
+            }
+            None => OfflineState::Local,
+        },
         ..Item::default()
     }
 }
@@ -155,6 +211,7 @@ pub struct ItemModel {
 
 thread_local! {
     static MODELS: RefCell<Vec<Weak<ItemModel>>> = const { RefCell::new(Vec::new()) };
+    static REACH: RefCell<Reach> = RefCell::default();
 }
 
 impl ItemModel {
@@ -195,11 +252,11 @@ impl ItemModel {
         rows.for_each(|(row, _)| self.notify.row_changed(row));
     }
 
-    /// Whether all that are selected are favorites.
-    pub fn all_favorites(&self) -> bool {
+    /// Whether this is true for all that are selected.
+    pub fn all_selected(&self, is: impl Fn(&LibraryTrack) -> bool) -> bool {
         let selected = self.selected.borrow();
         match &*self.rows.borrow() {
-            Rows::Tracks(t) => t.iter().filter(|t| selected.contains(&t.id)).all(|t| t.favorite),
+            Rows::Tracks(t) => t.iter().filter(|t| selected.contains(&t.id)).all(is),
             Rows::Groups(_) | Rows::Playlists(_) | Rows::Smart(_) | Rows::Stations(_) => false,
         }
     }
@@ -277,6 +334,28 @@ fn models() -> Vec<Rc<ItemModel>> {
     MODELS.with_borrow(|m| m.iter().filter_map(Weak::upgrade).collect())
 }
 
+/// Greys out the tracks that can't be played now, in every list.
+pub fn set_reach(reach: &Reach) {
+    let before = REACH.replace(reach.clone());
+    let changed: HashSet<i64> = before
+        .away
+        .symmetric_difference(&reach.away)
+        .chain(before.remote.symmetric_difference(&reach.remote))
+        .copied()
+        .collect();
+    if changed.is_empty() {
+        return;
+    }
+    for model in models() {
+        let rows: Vec<_> = {
+            let rows = model.rows.borrow();
+            let concerned = |row: &usize| rows.artwork(*row).iter().any(|t| changed.contains(&t.source_id));
+            (0..rows.len()).filter(concerned).collect()
+        };
+        rows.into_iter().for_each(|row| model.notify.row_changed(row));
+    }
+}
+
 /// Redraws the rows that show this artwork.
 pub fn artwork_changed(key: &Key) {
     for model in models() {
@@ -297,6 +376,22 @@ pub fn tracks_changed(changed: &[LibraryTrack]) {
             for (row, track) in tracks.iter_mut().enumerate() {
                 if let Some(&new) = changed.get(&track.id).filter(|new| **new != track) {
                     *track = new.clone();
+                    rows.push(row);
+                }
+            }
+        }
+        rows.into_iter().for_each(|row| model.notify.row_changed(row));
+    }
+}
+
+/// Shows in every list whether this album is kept offline.
+pub fn album_kept(name: &str, artist: &str, kept: bool) {
+    for model in models() {
+        let mut rows = Vec::new();
+        if let Rows::Groups(groups) = &mut *model.rows.borrow_mut() {
+            for (row, group) in groups.iter_mut().enumerate() {
+                if group.kept.is_some() && group.name == name && group.artist == artist {
+                    group.kept = Some(kept);
                     rows.push(row);
                 }
             }
@@ -343,30 +438,7 @@ impl Model for ItemModel {
                     ..track_item(station)
                 }
             }
-            Rows::Groups(groups) => {
-                let group = groups.get(row)?;
-                let (top, bottom) = gradient(&group.name);
-                let tracks = match (group.track_count, group.album_count) {
-                    (tracks, 0) => count(tracks as usize),
-                    (0, albums) => album_count(albums),
-                    (tracks, albums) => format!("{}  ·  {}", count(tracks as usize), album_count(albums)),
-                };
-                // Albums show their artist and the number of tracks; the others only the number.
-                let (subtitle, detail) = if group.artist.is_empty() {
-                    (tracks, String::new())
-                } else {
-                    (group.artist.clone(), tracks)
-                };
-                Item {
-                    id: row as i32,
-                    title: (&group.name).into(),
-                    subtitle: subtitle.into(),
-                    detail: detail.into(),
-                    top,
-                    bottom,
-                    ..Item::default()
-                }
-            }
+            Rows::Groups(groups) => Item { id: row as i32, ..group_item(groups.get(row)?) },
         };
         // Scrolling on should find the covers there.
         (row + 1..=row + AHEAD).filter_map(|r| rows.artwork(r).first()).for_each(|t| self.artwork.ahead(t));
@@ -406,7 +478,8 @@ mod tests {
             kokum_core::ProviderRegistry::default(),
             std::sync::Arc::new(kokum_core::secrets::MemorySecrets::default()),
         );
-        let artwork = Rc::new(Artwork::new(&std::sync::Arc::new(library), crate::art::Disk(None), |_, _| {}));
+        let artwork =
+            Rc::new(Artwork::new(&std::sync::Arc::new(library), crate::art::Disk::new(None), |_, _| {}));
         let queue = ItemModel::new(Rows::Tracks(vec![track(1), track(2)]), &artwork);
         let list = ItemModel::new(Rows::Tracks(vec![track(2)]), &artwork);
         tracks_changed(&[LibraryTrack { favorite: true, play_count: 2, ..track(2) }]);
@@ -432,6 +505,7 @@ mod tests {
             track_count: 1,
             album_count: 0,
             key: String::new(),
+            kept: None,
             sample: track(1),
         };
         let names = |rows: &Rows| match rows {

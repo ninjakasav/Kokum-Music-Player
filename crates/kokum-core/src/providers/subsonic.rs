@@ -8,6 +8,7 @@ use ureq::Agent;
 
 use super::best;
 use super::http::{self, PAGE};
+use crate::offline::Quality;
 use crate::provider::*;
 use crate::{Error, LibraryTrack, Lyrics, LyricsLine, PlaylistSync, RemotePlaylist, Result, Track, Traits};
 
@@ -54,6 +55,7 @@ pub fn navidrome() -> ProviderDescriptor {
                playlists that belong to other users, and Navidrome refuses new tracks in smart playlists. \
                Artwork that you choose for a playlist stays in Kokum.",
         playlists: PlaylistSync::Both,
+        remote: true,
         fields: FIELDS,
         build: Arc::new(|s| SubsonicProvider::build(s, Listing::Search)),
     }
@@ -68,6 +70,7 @@ pub fn subsonic() -> ProviderDescriptor {
                playlists that belong to other users. Artwork that you choose for a playlist stays in Kokum. \
                Not every server can do everything: some don't save changed playlists, favorites or plays.",
         playlists: PlaylistSync::Both,
+        remote: true,
         fields: FIELDS,
         build: Arc::new(|s| SubsonicProvider::build(s, Listing::Albums)),
     }
@@ -106,6 +109,16 @@ impl SubsonicProvider {
     }
 
     /// Holds the sign-in token: never log it.
+    /// A track's file, made smaller if its bit rate is higher than this.
+    fn file(&self, remote_id: &str, max_bitrate: Option<u32>) -> StreamSource {
+        let bitrate = max_bitrate.map(|b| b.to_string());
+        let quality = match &bitrate {
+            Some(b) => ("maxBitRate", b.as_str()),
+            None => ("format", "raw"),
+        };
+        StreamSource { location: self.url("stream", &[("id", remote_id), quality]), ..Default::default() }
+    }
+
     fn url(&self, method: &str, params: &[(&str, &str)]) -> String {
         let auth = [
             ("u", self.username.as_str()),
@@ -306,6 +319,8 @@ struct Song {
     /// When it was last played; only from OpenSubsonic servers.
     played: Option<String>,
     is_video: bool,
+    /// Of the file, in bytes. Another size is another file.
+    size: Option<u64>,
     /// The rest is only from OpenSubsonic servers.
     genres: Value,
     moods: Value,
@@ -351,7 +366,7 @@ impl From<Song> for Track {
             favorite: Some(s.starred.is_some()),
             play_count: s.play_count,
             played_at: s.played.as_deref().and_then(http::unix_time),
-            version: None,
+            version: s.size.map(|size| size.to_string()),
             traits: Traits {
                 genres: texts(&s.genres),
                 moods: texts(&s.moods),
@@ -498,12 +513,17 @@ impl LibraryProvider for SubsonicProvider {
     }
 
     fn stream(&self, remote_id: &str) -> Result<StreamSource> {
-        let bitrate = self.max_bitrate.map(|b| b.to_string());
-        let quality = match &bitrate {
-            Some(b) => ("maxBitRate", b.as_str()),
-            None => ("format", "raw"),
-        };
-        Ok(StreamSource { location: self.url("stream", &[("id", remote_id), quality]), ..Default::default() })
+        Ok(self.file(remote_id, self.max_bitrate))
+    }
+
+    fn download(&self, remote_id: &str, quality: Quality) -> Result<StreamSource> {
+        Ok(self.file(
+            remote_id,
+            match quality {
+                Quality::Original => None,
+                Quality::Limited(kbps) => Some(kbps),
+            },
+        ))
     }
 
     fn artwork(&self, artwork_id: &str, size: u32) -> Result<Option<Vec<u8>>> {

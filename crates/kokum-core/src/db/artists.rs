@@ -29,6 +29,7 @@ impl Db {
                 track_count: r.get("track_count")?,
                 album_count: r.get("album_count")?,
                 key: r.get("key")?,
+                kept: None,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)

@@ -62,8 +62,11 @@ impl Controller {
             Event::Failed { track, reason } if track.is_radio() => {
                 self.message(&format!("Couldn\u{2019}t play \u{201c}{}\u{201d}: {reason}", track.title));
             }
+            // One message about the source is enough.
+            Event::Failed { track, .. } if !self.can_play(&track) => {}
             Event::Failed { track, reason } => {
                 self.message(&format!("Skipped \u{201c}{}\u{201d}: {reason}", track.title));
+                self.look_for(track.source_id);
             }
         }
         if changes_tray {

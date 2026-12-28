@@ -46,6 +46,7 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 | L17 | Playlists sync for each source on its own: both ways, only from the server, or not at all. Changes on both sides are merged; one server's failure doesn't affect the others. Tracks that the library misses for a while are never taken out of a playlist. | done; making and filling one tried on a real Navidrome, the rest with mock servers |
 | L18 | Providers report tempo, mood, language, ISRC, loudness, all genres and the first release, where they have them. No feature needs them. | done |
 | L19 | A history of when each track was played, for statistics. It stays on the computer and can be deleted in Settings. Radio isn't in it. | done |
+| L20 | Tracks and albums can be kept offline: Kokum copies them to this computer, one at a time, and goes on after a restart or a failure. The original by default, or up to 320, 192 or 128 kbit/s. Copies need at most 20 GB unless the user chooses otherwise; what was marked last waits. A new album track or a changed file is copied again. Half-finished files never count, and removing a source deletes its copies. Local folders need no copies. | done; tested with a mock server and a network folder; smaller copies untested on a real Jellyfin |
 
 ## 2. Playback
 
@@ -99,6 +100,7 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 | U29 | Smart playlists are made of rules (text, language, year, length, plays, dates, favorites, source), of which all or any must match, with an order and an optional limit. They are up to date after every play, favorite and sync, play in their own order and then end, and stay in Kokum; "Save as playlist" makes a normal one. Rules of a newer version are kept. In under 200 ms with 15,000 tracks. | done; measured at 32 to 73 ms with 14,630 tracks |
 | U30 | Before a new version changes the library's tables, a copy of it is kept beside it. | done |
 | U31 | Local folders are watched: once nothing has changed for five seconds (after a minute at the latest), Kokum syncs them by itself. A drive that comes back is noticed within half a minute. If the system can't watch a folder, its source says so. Network folders aren't watched. | done; measured |
+| U32 | An arrow marks what is kept offline. When a source can't be reached, one message says so and its tracks without a copy are grey; lists play the others. Kokum looks for the source every half minute, and syncs it when it is back. | done; tested by taking a folder away while Kokum runs |
 
 ## 4. Quality
 

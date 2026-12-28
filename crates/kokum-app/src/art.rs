@@ -2,14 +2,16 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::io::Cursor;
+use std::fs::File;
+use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::{self, FilterType};
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, RgbaImage};
+use kokum_core::store::Store;
 use kokum_core::{Error, Library, LibraryTrack, locked};
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 
@@ -58,67 +60,49 @@ pub enum Outcome<T> {
     Failed(String),
 }
 
-/// Scaled covers on disk; `None` keeps nothing.
+/// Scaled covers on disk; without a folder nothing is kept.
 #[derive(Clone)]
-pub struct Disk(pub Option<PathBuf>);
+pub struct Disk(Option<Store>);
 
 impl Disk {
-    fn path(&self, track: &LibraryTrack, size: u32) -> Option<PathBuf> {
-        let artwork = track.artwork_id.as_ref()?;
-        let name = format!("{:x}-{size}", md5::compute(artwork));
-        Some(self.0.as_ref()?.join(track.source_id.to_string()).join(name))
+    pub fn new(folder: Option<PathBuf>) -> Self {
+        Self(folder.map(Store::new))
+    }
+
+    /// Without a folder, nothing is ever missing.
+    fn has(&self, track: &LibraryTrack, size: u32) -> bool {
+        let Some((store, name)) = self.0.as_ref().zip(name(track, size)) else { return true };
+        store.path(track.source_id, &name).exists()
     }
 
     /// The image, and whether it is still fresh.
     fn read(&self, track: &LibraryTrack, size: u32) -> Option<(RgbaImage, bool)> {
-        let path = self.path(track, size)?;
+        let path = self.0.as_ref()?.path(track.source_id, &name(track, size)?);
         let image = image::load_from_memory(&std::fs::read(&path).ok()?).ok()?;
         let written = path.metadata().and_then(|m| m.modified()).ok()?;
         Some((image.into_rgba8(), written.elapsed().is_ok_and(|age| age < FRESH)))
     }
 
     fn write(&self, track: &LibraryTrack, size: u32, image: &RgbaImage) {
-        let Some(path) = self.path(track, size) else { return };
-        let write = || -> anyhow::Result<()> {
-            let data = encode(image)?;
-            std::fs::create_dir_all(path.parent().unwrap_or(Path::new("")))?;
-            // Renamed when complete, so that nobody reads half a file.
-            let partial = path.with_extension(format!("{:?}", std::thread::current().id()));
-            std::fs::write(&partial, data)?;
-            Ok(std::fs::rename(&partial, &path)?)
-        };
-        if let Err(e) = write() {
+        let Some((store, name)) = self.0.as_ref().zip(name(track, size)) else { return };
+        let fill = |file: &mut File| -> anyhow::Result<()> { Ok(file.write_all(&encode(image)?)?) };
+        if let Err(e) = store.write(track.source_id, &name, fill) {
             log::warn!("a cover wasn't kept: {e}");
         }
     }
 
     /// Deletes the covers of sources that are gone, and the oldest ones beyond the limit.
     pub fn clean(&self, sources: &[i64], limit: u64) {
-        let Some(root) = &self.0 else { return };
-        let list = |dir: &Path| std::fs::read_dir(dir).into_iter().flatten().flatten();
-        let mut files = Vec::new();
-        for dir in list(root) {
-            // Only folders named like a source are ours.
-            let Some(id) = dir.file_name().to_str().and_then(|n| n.parse::<i64>().ok()) else { continue };
-            if !sources.contains(&id) {
-                let _ = std::fs::remove_dir_all(dir.path());
-                continue;
-            }
-            files.extend(list(&dir.path()).filter_map(|f| {
-                let data = f.metadata().ok()?;
-                Some((data.modified().unwrap_or(SystemTime::UNIX_EPOCH), data.len(), f.path()))
-            }));
-        }
-        files.sort_unstable();
-        let mut total: u64 = files.iter().map(|f| f.1).sum();
-        for (_, size, path) in files {
-            if total <= limit {
-                break;
-            }
-            let _ = std::fs::remove_file(path);
-            total -= size;
+        if let Some(store) = &self.0 {
+            store.keep_sources(sources);
+            store.shrink(limit);
         }
     }
+}
+
+/// The name of the file with a track's cover.
+fn name(track: &LibraryTrack, size: u32) -> Option<String> {
+    Some(format!("{:x}-{size}", md5::compute(track.artwork_id.as_ref()?)))
 }
 
 fn encode(image: &RgbaImage) -> image::ImageResult<Vec<u8>> {
@@ -380,7 +364,7 @@ fn fetch(library: &Library, disk: &Disk, track: &LibraryTrack, size: u32) -> Out
 
 /// Puts the large cover of the next track on disk.
 pub fn prepare(library: &Library, disk: &Disk, track: &LibraryTrack) {
-    if track.artwork_id.is_some() && disk.path(track, COVER).is_some_and(|p| !p.exists()) {
+    if track.artwork_id.is_some() && !disk.has(track, COVER) {
         fetch(library, disk, track, COVER);
     }
 }
@@ -483,6 +467,7 @@ mod tests {
             description: "",
             note: "",
             playlists: PlaylistSync::Off,
+            remote: false,
             fields: &[],
             build: Arc::new(move |_| Ok(Arc::new(Slow(counter.clone())))),
         });
@@ -501,7 +486,7 @@ mod tests {
     fn artwork(library: &Arc<Library>, dir: &Path) -> (Artwork, Results) {
         let (sender, results) = channel();
         let ready = move |key, outcome| drop(sender.send((key, outcome)));
-        (Artwork::new(library, Disk(Some(dir.into())), ready), results)
+        (Artwork::new(library, Disk::new(Some(dir.into())), ready), results)
     }
 
     #[test]
@@ -586,7 +571,7 @@ mod tests {
     #[test]
     fn old_covers_and_those_of_removed_sources_are_deleted() {
         let dir = tempfile::tempdir().unwrap();
-        let disk = Disk(Some(dir.path().into()));
+        let disk = Disk::new(Some(dir.path().into()));
         let image = RgbaImage::from_pixel(8, 8, image::Rgba([1, 2, 3, 255]));
         let see_through = RgbaImage::from_pixel(8, 8, image::Rgba([1, 2, 3, 100]));
         disk.write(&track(1, "a"), 8, &image);

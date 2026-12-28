@@ -119,13 +119,15 @@ impl Controller {
     pub(super) fn show_selection(&self) {
         let Some(list) = self.selecting.list.get() else { return };
         let ids = self.selecting.selection.borrow().ids().clone();
-        let favorites = self.with_list(list, |model| {
+        let all = self.with_list(list, |model| {
             model.select(&ids);
-            model.all_favorites()
+            (model.all_selected(|t| t.favorite), model.all_selected(|t| t.kept))
         });
+        let (favorites, kept) = all.unwrap_or_default();
         self.with_selection(|s| {
             s.set_count(ids.len() as i32);
-            s.set_all_favorites(favorites == Some(true));
+            s.set_all_favorites(favorites);
+            s.set_all_kept(kept);
         });
     }
 

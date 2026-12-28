@@ -100,21 +100,7 @@ fn streams_send_their_headers() {
 }
 
 fn remote_track() -> LibraryTrack {
-    LibraryTrack {
-        id: 1,
-        source_id: 1,
-        remote_id: "1".into(),
-        title: "T".into(),
-        artist: String::new(),
-        artists: Vec::new(),
-        album: String::new(),
-        genre: String::new(),
-        year: None,
-        duration_ms: 0,
-        artwork_id: None,
-        favorite: false,
-        play_count: 0,
-    }
+    LibraryTrack { id: 1, source_id: 1, remote_id: "1".into(), title: "T".into(), ..LibraryTrack::default() }
 }
 
 /// Without a limit, mpv keeps up to 200 MB of a stream in memory.
