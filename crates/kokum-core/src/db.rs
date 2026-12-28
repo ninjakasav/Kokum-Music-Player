@@ -15,6 +15,7 @@ mod smart;
 mod songs;
 mod sources;
 mod stations;
+mod stats;
 mod tracks;
 
 use std::path::{Path, PathBuf};

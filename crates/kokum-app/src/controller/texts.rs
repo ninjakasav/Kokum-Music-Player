@@ -72,7 +72,7 @@ pub(super) fn rename_note(servers: &PlaylistServers) -> String {
 pub(super) fn history_note(plays: i32) -> String {
     let what = if plays == 1 { "this play was".into() } else { format!("these {plays} plays were") };
     format!(
-        "Kokum forgets when {what}. Play counts, Recently Played and Autoplay stay as they are. \
+        "Kokum forgets when {what}, and Statistics begins anew. Play counts, Recently Played and Autoplay stay as they are. \
          This can\u{2019}t be undone."
     )
 }

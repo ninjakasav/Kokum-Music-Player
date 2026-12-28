@@ -68,7 +68,7 @@ impl Controller {
                 Some(TrackList::Queue)
             }
             Page::Home => (!app.get_expanded().is_empty()).then_some(TrackList::Expanded),
-            Page::Settings => None,
+            Page::Settings | Page::Stats => None,
             _ => (!app.get_list_is_groups()).then_some(TrackList::Page),
         }
     }

@@ -24,6 +24,7 @@ mod secrets;
 mod selection;
 mod session;
 mod sleep;
+mod stats;
 mod surround;
 mod tray;
 mod visual;

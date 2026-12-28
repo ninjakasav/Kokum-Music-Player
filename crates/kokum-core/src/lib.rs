@@ -17,6 +17,7 @@ pub mod providers;
 pub mod radio;
 pub mod secrets;
 pub mod smart;
+pub mod stats;
 pub mod store;
 pub mod update;
 mod watch;

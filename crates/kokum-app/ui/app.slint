@@ -1,4 +1,4 @@
-import { App, Dialog, Entry, EntryAction, Equalizer, Find, History, Item, Lyrics, Offline, OfflineState, Page, Selection, Sleep, Smart, Sound, SortOption, Sources, Theme, ViewMode } from "state.slint";
+import { App, Dialog, Entry, EntryAction, Equalizer, Find, History, Item, Lyrics, Offline, OfflineState, Page, Selection, Sleep, Smart, Sound, SortOption, Sources, Stats, Theme, ViewMode } from "state.slint";
 import {
     Art, ChevronButton, IconButton, Label, MediaRow, MessageBar, NavItem, PillButton, TextField, ViewSwitch
 } from "widgets.slint";
@@ -8,12 +8,13 @@ import { LyricsPage } from "lyrics.slint";
 import { SearchLayer } from "search.slint";
 import { SelectionBar } from "selection.slint";
 import { SmartLayer, SmartPage } from "smart.slint";
+import { StatsPage } from "stats.slint";
 import { SleepButton } from "sleep.slint";
 import { SettingsPage } from "settings.slint";
 import { DialogLayer } from "dialog.slint";
 import { Tray } from "tray.slint";
 
-export { App, Equalizer, Find, History, Lyrics, Offline, Selection, Sleep, Smart, Sound, Sources, Theme, Tray }
+export { App, Equalizer, Find, History, Lyrics, Offline, Selection, Sleep, Smart, Sound, Sources, Stats, Theme, Tray }
 
 component Line inherits Rectangle {
     height: 1px;
@@ -135,6 +136,7 @@ component LeftSidebar inherits Rectangle {
                 { text: "Tracks", icon: @image-url("icons/note.svg"), page: Page.tracks },
                 { text: "Albums", icon: @image-url("icons/disc.svg"), page: Page.albums },
                 { text: "Genres", icon: @image-url("icons/tag.svg"), page: Page.genres },
+                { text: "Statistics", icon: @image-url("icons/chart.svg"), page: Page.stats },
             ]: NavItem {
                 text: entry.text;
                 icon: entry.icon;
@@ -376,7 +378,7 @@ component Center inherits Rectangle {
                 active: App.shuffled;
                 clicked => { App.shuffle-list(); }
             }
-            if App.page != Page.home && App.page != Page.settings: ViewSwitch {
+            if App.page != Page.home && App.page != Page.settings && App.page != Page.stats: ViewSwitch {
                 view: App.list-is-groups ? App.groups-view : App.tracks-view;
                 chosen(view) => {
                     if App.list-is-groups { App.groups-view = view; } else { App.tracks-view = view; }
@@ -412,7 +414,11 @@ component Center inherits Rectangle {
         }
         if App.page == Page.artist: ArtistPage { vertical-stretch: 1; }
         if App.page == Page.smart: SmartPage { vertical-stretch: 1; }
-        if App.page != Page.home && App.page != Page.settings && App.page != Page.artist && App.page != Page.smart: ListPage { vertical-stretch: 1; }
+        if App.page == Page.stats: StatsPage {
+            vertical-stretch: 1;
+            narrow: root.narrow;
+        }
+        if App.page != Page.home && App.page != Page.settings && App.page != Page.artist && App.page != Page.smart && App.page != Page.stats: ListPage { vertical-stretch: 1; }
         if Selection.count > 0: SelectionBar { narrow: root.narrow; }
     }
 }

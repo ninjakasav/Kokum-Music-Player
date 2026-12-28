@@ -38,6 +38,7 @@ mod smart;
 mod sound;
 mod sources;
 mod stations;
+mod stats;
 mod surround;
 mod texts;
 mod updates;
@@ -71,6 +72,7 @@ use self::selection::Selecting;
 use self::sleep::SleepState;
 use self::smart::SmartState;
 use self::sound::SoundState;
+use self::stats::StatsState;
 use self::updates::Updates;
 use self::visualizer::Visualizer;
 use self::window::WindowState;
@@ -159,6 +161,7 @@ pub struct Controller {
     selecting: Selecting,
     offline: OfflineState,
     smart: SmartState,
+    stats: StatsState,
     sound: SoundState,
     equalizer: EqualizerState,
     sleep: SleepState,
@@ -217,6 +220,7 @@ pub fn start(
         selecting: Selecting::default(),
         offline: OfflineState::default(),
         smart: SmartState::default(),
+        stats: StatsState::default(),
         sound: SoundState::default(),
         equalizer: EqualizerState::default(),
         sleep: SleepState::default(),
@@ -375,6 +379,7 @@ impl Controller {
         self.connect_selection(ui);
         self.connect_find(ui);
         self.connect_smart(ui);
+        self.connect_stats(ui);
         self.connect_sound(ui);
         self.connect_equalizer(ui);
         self.connect_sleep(ui);

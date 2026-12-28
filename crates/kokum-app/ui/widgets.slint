@@ -411,6 +411,8 @@ export component MediaRow inherits Rectangle {
     in property <bool> current;
     in property <bool> show-plays;
     in property <bool> show-detail: true;
+    // Something else at the end.
+    in property <string> note;
     // For tracks: the artists and the album open their pages.
     in property <bool> links;
     callback clicked <=> area.clicked;
@@ -420,7 +422,7 @@ export component MediaRow inherits Rectangle {
     // It can't be played now.
     opacity: root.item.away ? 0.4 : 1;
     accessible-role: button;
-    accessible-label: root.item.title + ", " + root.item.subtitle + (root.item.away ? ", out of reach" : "");
+    accessible-label: root.item.title + ", " + root.item.subtitle + (root.note != "" ? ", " + root.note : "") + (root.item.away ? ", out of reach" : "");
     accessible-action-default => { area.clicked(); }
     // Around the content, so that links come first.
     area := TouchArea {
@@ -476,6 +478,12 @@ export component MediaRow inherits Rectangle {
             }
             if root.show-detail && root.item.detail != "": Label {
                 text: root.item.detail;
+                font-size: 11px;
+                color: Theme.text-faint;
+                overflow: clip;
+            }
+            if root.note != "": Label {
+                text: root.note;
                 font-size: 11px;
                 color: Theme.text-faint;
                 overflow: clip;

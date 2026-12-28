@@ -92,6 +92,10 @@ impl Controller {
             Page::Artists => self.show_groups("Artists", GroupBy::Artist),
             Page::Albums => self.show_groups("Albums", GroupBy::Album),
             Page::Genres => self.show_groups("Genres", GroupBy::Genre),
+            Page::Stats => {
+                self.title("Statistics");
+                self.refresh_stats();
+            }
             // These have their own entry points.
             Page::Playlist | Page::Smart | Page::List | Page::Search | Page::Artist => {}
         }
@@ -270,7 +274,7 @@ impl Controller {
         let Some(page) = self.page() else { return };
         match page {
             // They have no list of their own.
-            Page::Home | Page::Settings | Page::Search => {}
+            Page::Home | Page::Settings | Page::Stats | Page::Search => {}
             Page::Tracks => return self.navigate(Page::Tracks),
             _ => return self.search_list(),
         }
@@ -296,6 +300,7 @@ impl Controller {
             Page::Favorites => self.show_tracks("Favorites", TrackQuery::Favorites),
             Page::Artists | Page::Tracks | Page::Albums | Page::Genres => self.navigate(page),
             Page::Playlist => self.refresh_open_playlist(),
+            Page::Stats => self.refresh_stats(),
             _ => {}
         }
     }

@@ -82,7 +82,7 @@ export struct ProviderItem {
     fields: [FieldItem],
 }
 
-export enum Page { home, favorites, artists, tracks, albums, genres, playlist, list, search, settings, artist, smart }
+export enum Page { home, favorites, artists, tracks, albums, genres, playlist, list, search, settings, artist, smart, stats }
 
 export enum ArtistTab { tracks, albums }
 
@@ -573,6 +573,53 @@ export global Offline {
     callback show();
     // Asks first.
     callback remove-all();
+}
+
+export enum StatsPeriod { month, year, always }
+
+export struct StatsTile {
+    value: string,
+    caption: string,
+}
+
+export struct StatsBar {
+    // Of the highest bar, 0 to 1.
+    share: float,
+    label: string,
+    // Such as "5 December: 3 plays".
+    note: string,
+}
+
+// The most heard of a kind; the three lists have the same length.
+export struct StatsTop {
+    title: string,
+    items: [Item],
+    // Of the first one, 0 to 1.
+    shares: [float],
+    notes: [string],
+}
+
+// What was heard in a month, a year or always.
+export global Stats {
+    // Something has been counted.
+    in property <bool> ready;
+    in property <bool> empty;
+    in property <StatsPeriod> period: month;
+    in property <string> title;
+    in property <bool> can-go-back;
+    in property <bool> can-go-on;
+    in property <[StatsTile]> tiles;
+    in property <string> chart-title;
+    in property <[StatsBar]> bars;
+    in property <string> peak;
+    in property <[StatsTop]> tops;
+    // Of the longest list.
+    in property <int> rows;
+    in property <string> note;
+    callback choose(StatsPeriod);
+    // -1 for the one before, 1 for the next.
+    callback step(int);
+    callback open(list: int, row: int);
 }
 
 // When each track was played.

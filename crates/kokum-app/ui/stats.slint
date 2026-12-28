@@ -1,0 +1,211 @@
+import { Stats, StatsBar, StatsPeriod, StatsTop, Theme } from "state.slint";
+import { ChevronButton, Label, MediaRow, PillButton } from "widgets.slint";
+import { Heading } from "pages.slint";
+import { Hint } from "setting.slint";
+import { TrackMenu } from "track-menu.slint";
+
+component PeriodBar inherits HorizontalLayout {
+    height: 32px;
+    spacing: 8px;
+    for period in [
+        { text: "Month", period: StatsPeriod.month },
+        { text: "Year", period: StatsPeriod.year },
+        { text: "Always", period: StatsPeriod.always },
+    ]: PillButton {
+        text: period.text;
+        active: Stats.period == period.period;
+        clicked => { Stats.choose(period.period); }
+    }
+    Rectangle { horizontal-stretch: 1; }
+    if Stats.period != StatsPeriod.always: ChevronButton {
+        back: true;
+        label: Stats.period == StatsPeriod.month ? "Month before" : "Year before";
+        enabled: Stats.can-go-back;
+        clicked => { Stats.step(-1); }
+    }
+    Label {
+        text: Stats.title;
+        font-size: 14px;
+        font-weight: 600;
+        overflow: clip;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+        // The buttons stay where they are.
+        min-width: Stats.period == StatsPeriod.month ? 130px : 0px;
+    }
+    if Stats.period != StatsPeriod.always: ChevronButton {
+        label: Stats.period == StatsPeriod.month ? "Next month" : "Next year";
+        enabled: Stats.can-go-on;
+        clicked => { Stats.step(1); }
+    }
+}
+
+component Tiles inherits HorizontalLayout {
+    in property <bool> narrow;
+    height: 72px;
+    spacing: 12px;
+    for tile in Stats.tiles: Rectangle {
+        horizontal-stretch: 1;
+        preferred-width: 0;
+        border-radius: 10px;
+        background: Theme.surface-1;
+        accessible-role: text;
+        accessible-label: tile.caption + ": " + tile.value;
+        VerticalLayout {
+            padding-left: 14px;
+            padding-right: 8px;
+            alignment: center;
+            spacing: 2px;
+            Label {
+                text: tile.value;
+                font-size: root.narrow ? 16px : 20px;
+                font-weight: 600;
+            }
+            Label {
+                text: tile.caption;
+                font-size: 11px;
+                color: Theme.text-faint;
+            }
+        }
+    }
+}
+
+component Bar inherits TouchArea {
+    in property <StatsBar> bar;
+    // Of all bars, so that labels only appear where each has room.
+    in property <bool> labelled;
+    property <length> room: self.height - 20px;
+    accessible-role: text;
+    accessible-label: root.bar.note;
+    Rectangle {
+        property <length> wanted: root.room * root.bar.share;
+        x: (parent.width - self.width) / 2;
+        y: root.room - self.height;
+        width: Math.clamp(parent.width * 0.7, 2px, 24px);
+        // A single play can be seen, too.
+        height: root.bar.share == 0 ? 0px : Math.max(self.wanted, 3px);
+        border-top-left-radius: Math.min(4px, self.height);
+        border-top-right-radius: self.border-top-left-radius;
+        background: root.has-hover ? Theme.accent.brighter(25%) : Theme.accent;
+    }
+    if root.labelled: Text {
+        y: root.height - 14px;
+        width: 100%;
+        horizontal-alignment: center;
+        text: root.bar.label;
+        font-size: 10px;
+        color: root.has-hover ? Theme.text : Theme.text-faint;
+    }
+}
+
+component Chart inherits Rectangle {
+    // The bar under the pointer.
+    property <int> pointed: -1;
+    height: 200px;
+    border-radius: 10px;
+    background: Theme.surface-1;
+    VerticalLayout {
+        padding: 14px;
+        spacing: 10px;
+        HorizontalLayout {
+            height: 18px;
+            spacing: 12px;
+            Label {
+                text: Stats.chart-title;
+                font-weight: 500;
+                horizontal-stretch: 1;
+            }
+            Label {
+                text: root.pointed >= 0 && root.pointed < Stats.bars.length ? Stats.bars[root.pointed].note : Stats.peak;
+                font-size: 12px;
+                color: root.pointed >= 0 ? Theme.text : Theme.text-faint;
+                overflow: clip;
+            }
+        }
+        area := Rectangle {
+            Rectangle {
+                y: parent.height - 20px;
+                height: 1px;
+                background: Theme.line;
+            }
+            for bar[i] in Stats.bars: Bar {
+                property <length> step: area.width / Stats.bars.length;
+                x: i * self.step;
+                y: 0;
+                width: self.step;
+                height: area.height;
+                bar: bar;
+                labelled: self.step >= 18px || Math.mod(i, 5) == 0;
+                changed has-hover => {
+                    if self.has-hover { root.pointed = i; } else if root.pointed == i { root.pointed = -1; }
+                }
+            }
+        }
+    }
+}
+
+// The most heard artists, albums, tracks or genres.
+component TopList inherits VerticalLayout {
+    in property <StatsTop> top;
+    callback opened(int);
+    alignment: start;
+    spacing: 4px;
+    Heading {
+        text: root.top.title;
+        height: 28px;
+    }
+    for item[i] in root.top.items: TrackMenu {
+        height: 48px;
+        item: item;
+        in-page: false;
+        MediaRow {
+            item: item;
+            art-size: 36px;
+            fill: transparent;
+            show-detail: false;
+            note: root.top.notes[i];
+            clicked => { root.opened(i); }
+        }
+        // Compared with the first one.
+        Rectangle {
+            x: 52px;
+            y: parent.height - 4px;
+            width: (parent.width - 58px) * root.top.shares[i];
+            height: 2px;
+            border-radius: 1px;
+            background: Theme.accent.with-alpha(0.6);
+        }
+    }
+}
+
+export component StatsPage inherits Flickable {
+    // The window has little room.
+    in property <bool> narrow;
+    content-height: Math.max(self.height, content.preferred-height);
+    content := VerticalLayout {
+        width: root.width;
+        alignment: start;
+        spacing: 16px;
+        PeriodBar { }
+        if Stats.ready && Stats.empty: Hint {
+            text: Stats.period == StatsPeriod.always ? "Play something, and it is counted here." : "Nothing was played in this time.";
+        }
+        if Stats.ready && !Stats.empty: Tiles { narrow: root.narrow; }
+        if Stats.ready && !Stats.empty && Stats.bars.length > 0: Chart { }
+        if Stats.ready && !Stats.empty: lists := Rectangle {
+            // Two lists next to each other, if there is room.
+            property <int> columns: self.width < 460px ? 1 : 2;
+            property <length> column: (self.width - (self.columns - 1) * 24px) / self.columns;
+            property <length> tallest: 32px + Stats.rows * 52px + 16px;
+            height: Math.ceil(Stats.tops.length / self.columns) * self.tallest;
+            for top[i] in Stats.tops: TopList {
+                x: Math.mod(i, lists.columns) * (lists.column + 24px);
+                y: Math.floor(i / lists.columns) * lists.tallest;
+                width: lists.column;
+                top: top;
+                opened(row) => { Stats.open(i, row); }
+            }
+        }
+        if Stats.ready && Stats.note != "": Hint { text: Stats.note; }
+    }
+}

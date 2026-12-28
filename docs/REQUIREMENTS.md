@@ -102,6 +102,7 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 | U30 | Before a new version changes the library's tables, a copy of it is kept beside it. | done |
 | U31 | Local folders are watched: once nothing has changed for five seconds (after a minute at the latest), Kokum syncs them by itself. A drive that comes back is noticed within half a minute. If the system can't watch a folder, its source says so. Network folders aren't watched. | done; measured |
 | U32 | An arrow marks what is kept offline. When a source can't be reached, one message says so and its tracks without a copy are grey; lists play the others. Kokum looks for the source every half minute, and syncs it when it is back. | done; tested by taking a folder away while Kokum runs |
+| U33 | A page shows what was heard in a month, a year or always: plays, hours, different tracks and artists, a chart by day, month or year, and the ten most heard artists, albums, tracks and genres, which open or play with a click. Days begin at midnight in the computer's time zone. A track by several artists counts for each of them. "Always" also counts the plays that servers report from before; the page says since when the chart counts, and how many plays are of tracks that are gone. | done; tried with sample data and a copy of a real library |
 
 ## 4. Quality
 

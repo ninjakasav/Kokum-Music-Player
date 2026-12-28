@@ -13,7 +13,7 @@ use kokum_player::{Device, Layout, Speakers};
 
 use crate::controller::post;
 use crate::install::Install;
-use crate::{ArtistTab, Entry, EntryAction, FillMode, Page, SettingsTab, ViewMode};
+use crate::{ArtistTab, Entry, EntryAction, FillMode, Page, SettingsTab, StatsPeriod, ViewMode};
 
 /// Title, artist, seconds, genre, year and cover colours.
 type Sample = (&'static str, &'static str, u64, &'static str, i32, u32, u32);
@@ -233,6 +233,19 @@ fn add_smart(library: &Library) -> Result<i64> {
     db.save_smart_playlist(None, "Newer discoveries", &rules)
 }
 
+/// Some plays on most days of the last year, more of some tracks than of others.
+fn hear_much(library: &Library) -> Result<()> {
+    let mut db = library.db();
+    db.delete_history()?;
+    let tracks = db.tracks(&TrackQuery::All, None)?;
+    let now = now();
+    for n in 0..900usize {
+        let track = &tracks[(n * n + n / 7) % 97 % tracks.len()];
+        db.record_play(track.id, now - (900 - n as i64) * 34_567 - (n as i64 * 7919) % 50_000)?;
+    }
+    Ok(())
+}
+
 /// As if some tracks and albums had been copied.
 fn keep_some(library: &Library) {
     let mut db = library.db();
@@ -427,6 +440,20 @@ pub fn present(page: Option<&str>) {
                 let action = if page == "remove-playlist" { EntryAction::Remove } else { EntryAction::Edit };
                 let edit = move || post(move |c| c.edit(entry, id, action));
                 slint::Timer::single_shot(std::time::Duration::from_millis(500), edit);
+            }
+            "stats" | "stats-year" | "stats-always" => {
+                if let Err(e) = hear_much(c.library()) {
+                    log::warn!("no statistics in the demo: {e}");
+                }
+                c.navigate(Page::Stats);
+                let period = match page.as_str() {
+                    "stats-year" => StatsPeriod::Year,
+                    "stats-always" => StatsPeriod::Always,
+                    _ => StatsPeriod::Month,
+                };
+                // Once the page knows this month.
+                let choose = move || post(move |c| c.choose_period(period));
+                slint::Timer::single_shot(std::time::Duration::from_millis(500), choose);
             }
             "queue" => c.expand("Now Playing Queue"),
             "grid" => {
