@@ -408,7 +408,8 @@ fn jellyfin_signs_in_again_when_its_token_expires() {
     assert!(log.iter().any(|l| l.contains("ids=j1")));
     assert!(log.iter().any(|l| l.starts_with("DELETE /UserFavoriteItems/j1?userId=u1")));
     assert!(log.iter().any(|l| l.contains("filters=IsFavorite")));
-    assert!(log.iter().any(|l| l == "POST /Sessions/Playing"));
+    // It would count that as a play.
+    assert!(!log.iter().any(|l| l.contains("/Sessions/Playing")));
     assert!(log.iter().any(|l| l == "POST /UserPlayedItems/j1?userId=u1&datePlayed=20240229123015"));
 }
 

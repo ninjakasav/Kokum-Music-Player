@@ -317,16 +317,18 @@ impl LibraryProvider for JellyfinProvider {
     fn download(&self, remote_id: &str, quality: Quality) -> Result<StreamSource> {
         let source = self.stream(remote_id)?;
         let Quality::Limited(kbps) = quality else { return Ok(source) };
-        // Gives the file as it is, unless it has a higher bit rate.
+        // Gives the file as it is, unless it has a higher bit rate. Files have a bit more than their music
+        // needs, so one of 320 kbit/s is above that. Jellyfin makes at most 128 kbit/s for each channel.
+        let bits = u64::from(kbps) * 1000;
         let location = format!(
             "{}/Audio/{}/universal?userId={}&deviceId={}&maxStreamingBitrate={}\
-             &container=mp3,aac,m4a,flac,opus,ogg,wav&transcodingContainer=mp3&transcodingProtocol=http\
+             &audioBitRate={bits}&container=mp3,aac,m4a,flac,opus,ogg,wav&transcodingContainer=mp3&transcodingProtocol=http\
              &audioCodec=mp3",
             self.base,
             http::encode(remote_id),
             http::encode(&self.session()?.user),
             http::encode(&self.device),
-            u64::from(kbps) * 1000
+            bits + bits / 20
         );
         Ok(StreamSource { location, ..source })
     }
@@ -403,21 +405,18 @@ impl LibraryProvider for JellyfinProvider {
     }
 
     fn report_playback(&self, remote_id: &str, report: PlaybackReport) -> Result<()> {
-        let sent = self.with_session(|session, auth| match report {
-            PlaybackReport::Started => self
-                .agent
-                .post(format!("{}/Sessions/Playing", self.base))
-                .header("Authorization", auth)
-                .content_type("application/json")
-                .send(json!({ "ItemId": remote_id }).to_string()),
-            PlaybackReport::Played { at } => self
-                .agent
+        // Jellyfin counts a play for whatever starts, however short. Even if it is only told of progress, it
+        // counts one once it hears nothing for five minutes, and may undo others by that. So it doesn't
+        // hear of what is playing now.
+        let PlaybackReport::Played { at } = report else { return Ok(()) };
+        let sent = self.with_session(|session, auth| {
+            self.agent
                 .post(format!("{}/UserPlayedItems/{}", self.base, http::encode(remote_id)))
                 .query("userId", &session.user)
                 // Without it, Jellyfin only notes that the track was played at all.
                 .query("datePlayed", http::digits(at))
                 .header("Authorization", auth)
-                .send_empty(),
+                .send_empty()
         });
         match sent {
             Err(Error::Remote(e)) if e == "HTTP 404" => Err(Error::NotFound("track")),

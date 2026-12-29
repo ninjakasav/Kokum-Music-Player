@@ -337,10 +337,12 @@ automated tests. Reports about either are welcome in the
 
 ## Known limits
 
-- Folders aren't watched: press **Sync** to see new files, or restart Kokum.
+- Network folders aren't watched: press **Sync** to see new files, or restart Kokum.
 - Kokum detects surround speakers on Linux only. Elsewhere, choose the output device and the number of speakers
   yourself to use surround fill. It isn't advised for stereo speakers or headphones.
 - An output device that is unplugged while music plays was tried on Linux with PipeWire and PulseAudio only.
+- Jellyfin converts to at most 256 kbit/s in stereo, also for offline copies of up to 320.
+- Jellyfin's dashboard doesn't show what Kokum is playing: Jellyfin would count that as another play.
 - Playlists come from Jellyfin to Kokum, but not back: what you change about them stays in Kokum.
 
 The full list of features and their state is in [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
@@ -365,6 +367,9 @@ isn't affected.
 
 After changing a dependency, run `scripts/notices.py`. It updates `THIRD-PARTY-LICENSES.txt`, and says so
 if a library comes without a license text.
+
+`crates/kokum-core/tests/servers.rs` tests Kokum with a real Jellyfin and Navidrome. Those tests are only run by
+hand, with servers made for it: they change play counts and playlists. The file says what they need.
 
 GitHub checks every push, and builds all packages when something about packaging changes.
 
