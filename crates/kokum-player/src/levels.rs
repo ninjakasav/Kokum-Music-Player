@@ -24,22 +24,15 @@ type Rows = Arc<Mutex<VecDeque<(f64, Levels)>>>;
 
 pub struct Meter {
     rows: Rows,
-    /// Set for as long as the filter may write.
-    #[cfg(unix)]
-    pipe: std::io::PipeWriter,
+    /// Open for as long as the filter may write.
+    pipe: FilterEnd,
     clock: Clock,
 }
 
 impl Meter {
-    /// Not available on Windows yet: there, a pipe can't be passed to mpv by its number.
-    #[cfg(not(unix))]
     pub fn new() -> Option<Self> {
-        None
-    }
-
-    #[cfg(unix)]
-    pub fn new() -> Option<Self> {
-        let (reader, pipe) = std::io::pipe().inspect_err(|e| log::warn!("no levels: {e}")).ok()?;
+        let open = || std::io::pipe().and_then(|(reader, pipe)| Ok((reader, FilterEnd::new(pipe)?)));
+        let (reader, pipe) = open().inspect_err(|e| log::warn!("no levels: {e}")).ok()?;
         quiet();
         let rows = Rows::default();
         let filled = rows.clone();
@@ -49,9 +42,7 @@ impl Meter {
     }
 
     /// The value for mpv's `af` option.
-    #[cfg(unix)]
     pub fn filter(&self) -> String {
-        use std::os::fd::AsRawFd;
         let bands: String = (0..BANDS).map(|i| format!("[b{i}]")).collect();
         format!(
             "@levels:lavfi=[asplit=2[out0][copy];\
@@ -60,13 +51,8 @@ impl Meter {
              {bands}amerge=inputs={BANDS},asetnsamples=512,\
              astats=metadata=1:reset=1:measure_perchannel=RMS_level:measure_overall=none,\
              ametadata=mode=print:direct=1:file='pipe\\:{}',anullsink]",
-            self.pipe.as_raw_fd()
+            self.pipe.number()
         )
-    }
-
-    #[cfg(not(unix))]
-    pub fn filter(&self) -> String {
-        String::new()
     }
 
     /// Forgets what was measured, after a seek or for another track.
@@ -79,6 +65,54 @@ impl Meter {
     pub fn at(&mut self, position: f64) -> Option<Levels> {
         let now = self.clock.at(position, Instant::now());
         take(&mut locked(&self.rows), now)
+    }
+}
+
+/// The end of the pipe that the filter writes to. ffmpeg knows it by its number.
+#[cfg(unix)]
+struct FilterEnd(std::io::PipeWriter);
+
+#[cfg(unix)]
+impl FilterEnd {
+    #[expect(clippy::unnecessary_wraps, reason = "it can fail on Windows")]
+    fn new(pipe: std::io::PipeWriter) -> std::io::Result<Self> {
+        Ok(Self(pipe))
+    }
+
+    fn number(&self) -> libc::c_int {
+        std::os::fd::AsRawFd::as_raw_fd(&self.0)
+    }
+}
+
+/// On Windows only the C library numbers its files. Kokum and ffmpeg must share it, so mpv has to be one
+/// that was built for the UCRT.
+#[cfg(windows)]
+struct FilterEnd(libc::c_int);
+
+#[cfg(windows)]
+impl FilterEnd {
+    fn new(pipe: std::io::PipeWriter) -> std::io::Result<Self> {
+        use std::os::windows::io::{AsRawHandle, IntoRawHandle};
+        // SAFETY: the handle is open.
+        let number = unsafe { libc::open_osfhandle(pipe.as_raw_handle() as libc::intptr_t, libc::O_BINARY) };
+        if number == -1 {
+            return Err(std::io::Error::last_os_error());
+        }
+        // It is closed with its number from now on.
+        let _ = pipe.into_raw_handle();
+        Ok(Self(number))
+    }
+
+    fn number(&self) -> libc::c_int {
+        self.0
+    }
+}
+
+#[cfg(windows)]
+impl Drop for FilterEnd {
+    fn drop(&mut self) {
+        // SAFETY: only this closes it, and once. The filter is gone by now.
+        unsafe { libc::close(self.0) };
     }
 }
 
@@ -97,6 +131,10 @@ fn quiet() {
         }
     }
 }
+
+/// On Windows, Kokum has no standard error output that anyone would see.
+#[cfg(not(unix))]
+fn quiet() {}
 
 /// Removes everything up to `now`, and returns the last of it.
 fn take(rows: &mut VecDeque<(f64, Levels)>, now: f64) -> Option<Levels> {

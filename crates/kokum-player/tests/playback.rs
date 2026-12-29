@@ -232,7 +232,6 @@ fn late_tone(dir: &Path, channels: u16) -> LibraryTrack {
     track
 }
 
-#[cfg(unix)]
 #[test]
 fn levels_match_what_is_heard() {
     let dir = tempfile::tempdir().unwrap();
@@ -297,7 +296,6 @@ fn stopping_after_the_track_can_be_called_off() {
     assert_eq!(started(&until(&events, |e| *e == Event::Stopped)), [2]);
 }
 
-#[cfg(unix)]
 #[test]
 fn the_equalizer_changes_what_is_heard() {
     let dir = tempfile::tempdir().unwrap();
@@ -325,7 +323,6 @@ fn the_equalizer_changes_what_is_heard() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn levels_can_be_switched_while_playing() {
     let dir = tempfile::tempdir().unwrap();

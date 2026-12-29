@@ -46,6 +46,55 @@ jobs:
           appstreamcli validate --no-net packaging/flatpak/*.metainfo.xml
           shellcheck scripts/*.sh packaging/install.sh packaging/appimage/build.sh
 
+  windows:
+    name: Linter and tests on Windows
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.1
+      # aws-lc's own, instead of installing an assembler.
+      AWS_LC_SYS_PREBUILT_NASM: 1
+      # From MSYS2, which the system comes with. It uses the same C library as Kokum does.
+      UCRT: C:/msys64/ucrt64
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust and mpv
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy
+          /c/msys64/usr/bin/pacman -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-{mpv,tools}
+          # What Microsoft's linker needs to find the functions in the library.
+          mkdir libmpv
+          (cd libmpv && PATH=$UCRT/bin:$PATH "$UCRT/bin/gendef.exe" "$UCRT/bin/libmpv-2.dll")
+          lib=$('/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe' -latest -products '*' \
+            -find 'VC/Tools/MSVC/**/bin/Hostx64/x64/lib.exe' | head -1)
+          "$(cygpath "$lib")" -nologo -machine:x64 -def:libmpv/libmpv-2.def -out:libmpv/mpv.lib
+          echo "RUSTFLAGS=-L native=$(cygpath -m "$PWD/libmpv")" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace --no-run
+      - name: Tests
+        run: PATH=$(cygpath "$UCRT")/bin:$PATH cargo test --locked --workspace --no-fail-fast
+      - name: Show the demo
+        # The system has no OpenGL.
+        env:
+          SLINT_BACKEND: winit-software
+        run: |
+          export PATH=$(cygpath "$UCRT")/bin:$PATH
+          cargo build --locked
+          mkdir pictures
+          for page in home mini equalizer; do
+            timeout 60 target/debug/kokum.exe --page $page --screenshot pictures/$page.png
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-pictures
+          path: pictures
+          if-no-files-found: error
+
   oldest-rust:
     name: Oldest supported Rust
     runs-on: ubuntu-26.04
