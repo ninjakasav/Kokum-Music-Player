@@ -2,7 +2,8 @@
 
 import { App, Lyrics, Theme } from "state.slint";
 import { Art, IconButton, Label, PillButton, Slider, TrackLinks } from "widgets.slint";
-import { FavoriteButton, NowPlaying, Transport, VolumeSlider } from "player.slint";
+import { FavoriteButton, NowPlaying, Transport } from "player.slint";
+import { MuteButton, VolumeSlider } from "volume.slint";
 import { SleepButton } from "sleep.slint";
 
 component LyricsButton inherits PillButton {
@@ -124,6 +125,8 @@ export component PlayerBar inherits Rectangle {
                 play-size: 46px;
             }
             if !root.narrow: VolumeSlider { }
+            // No room for more, but silence needs a reason.
+            if root.narrow && (App.muted || App.volume <= 0): MuteButton { }
             VerticalLayout {
                 alignment: center;
                 IconButton {

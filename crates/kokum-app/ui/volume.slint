@@ -1,0 +1,98 @@
+import { App, Theme } from "state.slint";
+import { IconButton, Label, Slider, TextLink } from "widgets.slint";
+
+// Mutes, and brings the volume back. Red while nothing can be heard.
+export component MuteButton inherits VerticalLayout {
+    out property <bool> silent: App.muted || App.volume <= 0;
+    alignment: center;
+    Rectangle {
+        width: 18px;
+        height: 18px;
+        accessible-role: button;
+        accessible-label: root.silent ? "Unmute" : "Mute";
+        accessible-action-default => { area.clicked(); }
+        Image {
+            source: root.silent ? @image-url("icons/volume-off.svg") : @image-url("icons/volume.svg");
+            width: 100%;
+            height: 100%;
+            image-fit: contain;
+            colorize: root.silent ? (area.has-hover ? Theme.danger.brighter(20%) : Theme.danger)
+                : area.has-hover ? white : Theme.text;
+        }
+        // Easier to hit than the icon alone.
+        area := TouchArea {
+            x: -6px;
+            y: -6px;
+            width: 30px;
+            height: 30px;
+            clicked => { App.toggle-mute(); }
+        }
+    }
+}
+
+export component VolumeSlider inherits HorizontalLayout {
+    spacing: 8px;
+    MuteButton { }
+    VerticalLayout {
+        alignment: center;
+        Slider {
+            width: 90px;
+            label: "Volume";
+            live: true;
+            value: App.muted ? 0 : App.volume;
+            fill: Theme.text;
+            knob: white;
+            moved(value) => {
+                App.volume = value;
+                App.muted = false;
+                App.set-volume(value);
+            }
+        }
+    }
+}
+
+// Says after a start that the sound is still off. It waits until something plays, as nobody misses the sound before.
+export component MuteToast inherits Rectangle {
+    width: row.preferred-width;
+    height: 36px;
+    border-radius: 18px;
+    border-width: 1px;
+    border-color: Theme.danger.with-alpha(60%);
+    background: #2a2433;
+    accessible-role: groupbox;
+    accessible-label: "Kokum is muted";
+    // Clicks don't reach what is below.
+    TouchArea { }
+    row := HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 6px;
+        spacing: 10px;
+        Label {
+            text: "Kokum is muted";
+            font-size: 12px;
+            overflow: clip;
+        }
+        VerticalLayout {
+            alignment: center;
+            TextLink {
+                text: "Unmute";
+                clicked => { App.toggle-mute(); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                width: 24px;
+                icon: @image-url("icons/close.svg");
+                icon-size: 9px;
+                label: "Close";
+                clicked => { App.mute-notice = false; }
+            }
+        }
+    }
+    Timer {
+        interval: 10s;
+        running: App.playing;
+        triggered => { App.mute-notice = false; }
+    }
+}

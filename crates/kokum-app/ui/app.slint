@@ -1,6 +1,7 @@
 import { App, Dialog, Equalizer, Find, History, Lyrics, Offline, Page, Selection, Sleep, Smart, Sound, Sources, Stats, Theme } from "state.slint";
 import { ChevronButton } from "widgets.slint";
 import { NowPlaying, TitleBar, Visualizer } from "player.slint";
+import { MuteToast } from "volume.slint";
 import { Line, LeftSidebar, ListsLayer, Separator } from "sidebar.slint";
 import { Center } from "center.slint";
 import { PlayerBar, PlayerPage, RightSidebar } from "now-playing.slint";
@@ -261,6 +262,11 @@ export component MainWindow inherits Window {
                 back: root.openness < 0.5;
                 label: App.compact ? "Full player" : "Mini player";
                 clicked => { App.set-mini(!App.compact); }
+            }
+            // Over the page, or in the free line of the mini player.
+            if App.mute-notice && App.muted: MuteToast {
+                x: App.compact ? frame.width - root.mini-width + 14px : (frame.width - self.width) / 2;
+                y: App.compact ? 54px : frame.height - self.height - 16px - (root.bar && !App.player-open ? root.bar-height : 0px);
             }
             if Find.shown && !App.compact: SearchLayer { border-radius: frame.border-radius; }
             if Smart.editing && !App.compact: SmartLayer { border-radius: frame.border-radius; }

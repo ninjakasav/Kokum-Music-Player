@@ -89,6 +89,7 @@ use crate::{App, History, MainWindow, Page, session};
 const FAVORITES_EVERY: Duration = Duration::from_secs(60);
 /// The preferences' names.
 const VOLUME: &str = "volume";
+const MUTED: &str = "muted";
 const REPEAT: &str = "repeat";
 const HIDDEN_SECTIONS: &str = "hidden-sections";
 /// The sections of Home, and what the preferences call them.
@@ -357,6 +358,7 @@ impl Controller {
         on!(on_seek, |c, ms| c.player.seek(ms.max(0.0) as u64));
         on!(on_seek_by, |c, ms| c.player.seek_by(ms.into()));
         on!(on_set_volume, |c, volume| c.set_volume(volume));
+        on!(on_toggle_mute, |c| c.toggle_mute());
         on!(on_toggle_shuffle, |c| c.toggle_shuffle());
         on!(on_cycle_repeat, |c| c.cycle_repeat());
         on!(on_toggle_favorite, |c| c.toggle_favorite());

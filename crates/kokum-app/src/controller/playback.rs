@@ -9,9 +9,12 @@ use slint::platform::{PointerEventButton, WindowEvent};
 
 use super::playlists::existing;
 use super::texts::{queued_note, unreachable_note};
-use super::{Controller, REPEAT, VOLUME, post};
-use crate::choice::Choice;
+use super::{Controller, MUTED, REPEAT, VOLUME, post};
+use crate::choice::{Choice, yes_or_no};
 use crate::{App, RepeatMode, TrackAction, TrackList};
+
+/// The volume after unmuting when it was at zero.
+const AUDIBLE: f32 = 0.3;
 
 impl Controller {
     pub(super) fn play(&self, list: TrackList, row: usize) {
@@ -150,12 +153,26 @@ impl Controller {
     pub(super) fn set_volume(&self, volume: f32) {
         self.player.set_volume(volume);
         self.volume_timer.start(slint::TimerMode::SingleShot, Duration::from_secs(1), || {
-            post(|c| c.save(vec![(VOLUME, c.volume())]));
+            post(|c| c.save(c.volume()));
         });
     }
 
-    pub(super) fn volume(&self) -> String {
-        self.ui.upgrade().map_or(1.0, |ui| ui.global::<App>().get_volume()).to_string()
+    /// Off, or back to the volume from before.
+    pub fn toggle_mute(&self) {
+        self.with_app(|app| {
+            let (muted, volume) = after_click(app.get_muted(), app.get_volume());
+            app.set_muted(muted);
+            app.set_mute_notice(false);
+            app.set_volume(volume);
+            self.set_volume(if muted { 0.0 } else { volume });
+        });
+    }
+
+    /// The volume, as it is saved.
+    pub(super) fn volume(&self) -> Vec<(&'static str, String)> {
+        let Some(ui) = self.ui.upgrade() else { return Vec::new() };
+        let app = ui.global::<App>();
+        vec![(VOLUME, app.get_volume().to_string()), (MUTED, yes_or_no(app.get_muted()).into())]
     }
 
     /// For the demo: a right click on a track, then on "Add to playlist".
@@ -181,5 +198,30 @@ pub(super) fn repeat(mode: RepeatMode) -> Repeat {
         RepeatMode::Off => Repeat::Off,
         RepeatMode::All => Repeat::All,
         RepeatMode::One => Repeat::One,
+    }
+}
+
+/// Whether it is muted, and the volume, after a click on the icon.
+fn after_click(muted: bool, volume: f32) -> (bool, f32) {
+    let silent = muted || volume <= 0.0;
+    // With the slider at its start, there is no volume to go back to.
+    (!silent, if volume <= 0.0 { AUDIBLE } else { volume })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_click_mutes_and_brings_the_volume_back() {
+        let (muted, volume) = after_click(false, 0.65);
+        assert_eq!((muted, volume), (true, 0.65));
+        assert_eq!(after_click(muted, volume), (false, 0.65));
+    }
+
+    #[test]
+    fn there_is_sound_after_unmuting_at_zero() {
+        assert_eq!(after_click(false, 0.0), (false, AUDIBLE));
+        assert_eq!(after_click(true, 0.0), (false, AUDIBLE));
     }
 }

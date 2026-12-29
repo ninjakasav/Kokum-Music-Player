@@ -3,7 +3,7 @@
 use kokum_core::LibraryTrack;
 
 use super::playback::repeat;
-use super::{Controller, REPEAT, VOLUME};
+use super::{Controller, MUTED, REPEAT, VOLUME};
 use crate::choice::Choice;
 use crate::listening::Listening;
 use crate::saved::{self, Place};
@@ -19,7 +19,10 @@ impl Controller {
             if let Some(volume) = volume {
                 app.set_volume(volume);
             }
-            self.player.set_volume(app.get_volume());
+            let muted = self.saved_switch(MUTED, false);
+            app.set_muted(muted);
+            app.set_mute_notice(muted);
+            self.player.set_volume(if muted { 0.0 } else { app.get_volume() });
             let mode = RepeatMode::named(self.saved(REPEAT).as_deref());
             app.set_repeat(mode);
             self.player.set_repeat(repeat(mode));
@@ -109,7 +112,7 @@ impl Controller {
     pub(super) fn save_now(&self) {
         let mut values = self.unsaved();
         if self.volume_timer.running() {
-            values.push((VOLUME, self.volume()));
+            values.extend(self.volume());
         }
         values.extend(self.unsaved_equalizer());
         let db = self.library.db();

@@ -346,6 +346,11 @@ pub fn present(page: Option<&str>) {
                 c.sleep_after(30);
                 c.set_mini(true);
             }
+            "muted" | "muted-mini" => {
+                c.toggle_mute();
+                c.with_app(|app| app.set_mute_notice(true));
+                c.set_mini(page == "muted-mini");
+            }
             "equalizer" => {
                 c.switch_equalizer(true);
                 c.choose_preset(6);

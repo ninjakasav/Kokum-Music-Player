@@ -229,6 +229,10 @@ export global App {
     in property <string> position-text: "0:00";
     in property <string> duration-text: "0:00";
     in-out property <float> volume: 0.65;
+    // Keeps the volume for later.
+    in-out property <bool> muted;
+    // It was muted when Kokum started, and the user may not know.
+    in-out property <bool> mute-notice;
     in property <bool> shuffle;
     in property <RepeatMode> repeat;
     in property <image> backdrop;
@@ -322,6 +326,7 @@ export global App {
     callback seek(ms: float);
     callback seek-by(ms: int);
     callback set-volume(float);
+    callback toggle-mute();
     callback toggle-shuffle();
     callback cycle-repeat();
     callback toggle-favorite();

@@ -246,6 +246,8 @@ Some things that are easy to miss:
 - The window can be made as narrow as 600 pixels. Below 1080 the sidebar shows only icons, with the playlists and
   radio stations behind the last one; below 910 the player becomes a bar at the bottom, and its **arrow** opens the
   whole player.
+- **Click** the volume icon to mute, and again to get the volume back. Moving the slider also ends muting.
+  The icon is red while muted, and Kokum reminds you if it was still muted when it started.
 - The **wave button** below the play controls changes the visualizer or turns it off.
 
 ### Autoplay
