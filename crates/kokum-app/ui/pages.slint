@@ -77,6 +77,8 @@ component Carousel inherits VerticalLayout {
 }
 
 export component HomePage inherits Flickable {
+    in property <bool> narrow;
+    property <int> columns: root.narrow ? 2 : 4;
     content-height: Math.max(self.height, content.preferred-height);
     content := VerticalLayout {
         width: root.width;
@@ -103,21 +105,22 @@ export component HomePage inherits Flickable {
                     clicked => { App.see-all(s); }
                 }
             }
-            HorizontalLayout {
+            // Equal columns, also when there are fewer tracks.
+            for row in Math.ceil(min(section.items.length, 4) / root.columns): HorizontalLayout {
                 height: 64px;
                 spacing: 12px;
-                // Four equal columns, also when there are fewer tracks.
-                for i in 4: Rectangle {
+                for column in root.columns: Rectangle {
+                    property <int> index: row * root.columns + column;
                     horizontal-stretch: 1;
                     preferred-width: 0;
-                    if i < section.items.length: TrackMenu {
-                        item: section.items[i];
+                    if self.index < section.items.length: TrackMenu {
+                        item: section.items[parent.index];
                         MediaRow {
-                            item: section.items[i];
+                            item: section.items[index];
                             show-plays: section.show-plays;
                             show-detail: !section.show-plays;
                             current: App.has-track && self.item.id == App.now.id;
-                            clicked => { App.play-in-section(s, i); }
+                            clicked => { App.play-in-section(s, index); }
                         }
                     }
                 }

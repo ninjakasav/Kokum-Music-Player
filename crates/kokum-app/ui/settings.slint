@@ -137,8 +137,7 @@ component AppearanceTab inherits VerticalLayout {
     Setting {
         title: "Sections on Home";
         note: "Click one to show or hide it. With all of them hidden, the Now Playing Queue fills the page.";
-        HorizontalLayout {
-            alignment: start;
+        FlexboxLayout {
             spacing: 8px;
             for section[i] in App.section-choices: PillButton {
                 text: section.title;
@@ -361,6 +360,19 @@ component Tab inherits Rectangle {
     area := TouchArea { }
 }
 
+// Scrolls if the window is too low for all of the tab.
+component Scrolled inherits Flickable {
+    content-width: self.width;
+    content-height: Math.max(self.height, content.preferred-height);
+    vertical-stretch: 1;
+    content := VerticalLayout {
+        x: 0;
+        width: root.width;
+        alignment: start;
+        @children
+    }
+}
+
 export component SettingsPage inherits VerticalLayout {
     in property <bool> narrow;
     spacing: 20px;
@@ -390,12 +402,12 @@ export component SettingsPage inherits VerticalLayout {
             background: Theme.line;
         }
     }
-    if App.settings-tab == SettingsTab.general: GeneralTab { vertical-stretch: 1; }
-    if App.settings-tab == SettingsTab.appearance: AppearanceTab { vertical-stretch: 1; }
-    if App.settings-tab == SettingsTab.sound: SoundTab { vertical-stretch: 1; }
-    if App.settings-tab == SettingsTab.equalizer: EqualizerTab { vertical-stretch: 1; }
+    if App.settings-tab == SettingsTab.general: Scrolled { GeneralTab { } }
+    if App.settings-tab == SettingsTab.appearance: Scrolled { AppearanceTab { } }
+    if App.settings-tab == SettingsTab.sound: Scrolled { SoundTab { } }
+    if App.settings-tab == SettingsTab.equalizer: Scrolled { EqualizerTab { narrow: root.narrow; } }
     if App.settings-tab == SettingsTab.artists: ArtistsTab { vertical-stretch: 1; }
     if App.settings-tab == SettingsTab.sources: SourcesPage { vertical-stretch: 1; }
-    if App.settings-tab == SettingsTab.offline: OfflineTab { vertical-stretch: 1; }
-    if App.settings-tab == SettingsTab.about: AboutTab { vertical-stretch: 1; }
+    if App.settings-tab == SettingsTab.offline: Scrolled { OfflineTab { } }
+    if App.settings-tab == SettingsTab.about: Scrolled { AboutTab { } }
 }

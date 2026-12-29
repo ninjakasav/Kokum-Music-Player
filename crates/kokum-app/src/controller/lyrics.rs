@@ -47,6 +47,15 @@ impl Controller {
         self.load_lyrics();
     }
 
+    /// Closes what is in front of the page: the lyrics and, in a small window, the player and the lists.
+    pub fn uncover_page(&self) {
+        self.show_lyrics(false);
+        self.with_app(|app| {
+            app.set_player_open(false);
+            app.set_lists_open(false);
+        });
+    }
+
     /// Looks for the current track's lyrics, if they are shown and aren't there yet.
     pub(super) fn load_lyrics(&self) {
         if self.with_lyrics(|l| l.get_shown()) != Some(true) {

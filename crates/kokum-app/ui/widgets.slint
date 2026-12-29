@@ -277,6 +277,8 @@ export component NavItem inherits Rectangle {
     in property <image> icon;
     in property <bool> active;
     in property <bool> marked;
+    // The text is only for screen readers.
+    in property <bool> icons-only;
     callback clicked <=> area.clicked;
 
     height: 40px;
@@ -286,8 +288,8 @@ export component NavItem inherits Rectangle {
     accessible-label: root.marked ? root.text + ", update available" : root.text;
     accessible-action-default => { area.clicked(); }
     HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
+        padding-left: root.icons-only ? 10px : 12px;
+        padding-right: 10px;
         spacing: 12px;
         VerticalLayout {
             alignment: center;
@@ -299,7 +301,7 @@ export component NavItem inherits Rectangle {
                 colorize: root.active ? Theme.accent : Theme.text;
             }
         }
-        Label {
+        if !root.icons-only: Label {
             horizontal-stretch: 1;
             text: root.text;
             font-weight: root.active ? 500 : 400;
@@ -307,7 +309,7 @@ export component NavItem inherits Rectangle {
         }
     }
     if root.marked: Mark {
-        x: parent.width - 20px;
+        x: parent.width - (root.icons-only ? 9px : 20px);
     }
     area := TouchArea { }
 }

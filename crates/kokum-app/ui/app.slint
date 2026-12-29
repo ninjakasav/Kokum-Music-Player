@@ -1,465 +1,16 @@
-import { App, Dialog, Entry, EntryAction, Equalizer, Find, History, Item, Lyrics, Offline, OfflineState, Page, Selection, Sleep, Smart, Sound, SortOption, Sources, Stats, Theme, ViewMode } from "state.slint";
-import {
-    Art, ChevronButton, IconButton, Label, MediaRow, MessageBar, NavItem, PillButton, TextField, ViewSwitch
-} from "widgets.slint";
+import { App, Dialog, Equalizer, Find, History, Lyrics, Offline, Page, Selection, Sleep, Smart, Sound, Sources, Stats, Theme } from "state.slint";
+import { ChevronButton } from "widgets.slint";
 import { NowPlaying, TitleBar, Visualizer } from "player.slint";
-import { ArtistPage, EmptyLibrary, ExpandedSection, HomePage, ListPage } from "pages.slint";
-import { LyricsPage } from "lyrics.slint";
+import { Line, LeftSidebar, ListsLayer, Separator } from "sidebar.slint";
+import { Center } from "center.slint";
+import { PlayerBar, PlayerPage, RightSidebar } from "now-playing.slint";
 import { SearchLayer } from "search.slint";
-import { SelectionBar } from "selection.slint";
-import { SmartLayer, SmartPage } from "smart.slint";
-import { StatsPage } from "stats.slint";
+import { SmartLayer } from "smart.slint";
 import { SleepButton } from "sleep.slint";
-import { SettingsPage } from "settings.slint";
 import { DialogLayer } from "dialog.slint";
 import { Tray } from "tray.slint";
 
 export { App, Equalizer, Find, History, Lyrics, Offline, Selection, Sleep, Smart, Sound, Sources, Stats, Theme, Tray }
-
-component Line inherits Rectangle {
-    height: 1px;
-    background: Theme.line-soft;
-}
-
-component Separator inherits Rectangle {
-    width: 1px;
-    background: Theme.line;
-}
-
-// The heading of a list in the sidebar; clicking it shows or hides the list.
-component ListHeading inherits Rectangle {
-    in property <string> text;
-    in property <bool> open;
-    in property <string> add-label;
-    callback toggled <=> area.clicked;
-    callback add();
-    height: 32px;
-    accessible-role: button;
-    accessible-label: root.text;
-    accessible-expandable: true;
-    accessible-expanded: root.open;
-    accessible-action-default => { area.clicked(); }
-    area := TouchArea { }
-    HorizontalLayout {
-        spacing: 8px;
-        VerticalLayout {
-            alignment: center;
-            Image {
-                source: root.open ? @image-url("icons/chevron-down.svg") : @image-url("icons/chevron-right.svg");
-                width: 10px;
-                height: 10px;
-                colorize: area.has-hover ? Theme.text : Theme.text-dim;
-            }
-        }
-        Label {
-            text: root.text;
-            font-size: 11px;
-            font-weight: 500;
-            color: area.has-hover ? Theme.text : Theme.text-dim;
-            horizontal-stretch: 1;
-        }
-        if root.add-label != "": IconButton {
-            width: 32px;
-            icon: @image-url("icons/plus.svg");
-            label: root.add-label;
-            clicked => { root.add(); }
-        }
-    }
-}
-
-component Hint inherits Text {
-    color: Theme.text-faint;
-    font-size: 12px;
-    wrap: word-wrap;
-}
-
-// A playlist or station, with a menu for the right mouse button.
-component EntryRow inherits Rectangle {
-    in property <Entry> kind;
-    in property <Item> item;
-    in property <bool> current;
-    in property <bool> marked;
-    callback clicked <=> row.clicked;
-    height: 44px;
-    ContextMenuArea {
-        Menu {
-            MenuItem {
-                title: root.kind == Entry.playlist ? "Rename…" : root.kind == Entry.smart ? "Edit rules…" : "Edit…";
-                activated => { App.edit(root.kind, root.item.id, EntryAction.edit); }
-            }
-            MenuItem {
-                title: "Choose artwork…";
-                activated => { App.edit(root.kind, root.item.id, EntryAction.choose-art); }
-            }
-            MenuItem {
-                title: "Remove artwork";
-                enabled: root.item.own-art;
-                activated => { App.edit(root.kind, root.item.id, EntryAction.remove-art); }
-            }
-            if root.kind == Entry.smart: MenuItem {
-                title: "Save as playlist";
-                activated => { App.edit(root.kind, root.item.id, EntryAction.copy); }
-            }
-            if root.kind == Entry.playlist && root.item.offline != OfflineState.local: MenuSeparator { }
-            if root.kind == Entry.playlist && root.item.offline != OfflineState.local: MenuItem {
-                title: root.item.offline == OfflineState.kept ? "Stop keeping offline" : "Keep offline";
-                activated => { Offline.keep-playlist(root.item.id); }
-            }
-            MenuSeparator { }
-            MenuItem {
-                title: "Remove…";
-                activated => { App.edit(root.kind, root.item.id, EntryAction.remove); }
-            }
-        }
-        row := MediaRow {
-            art-size: 32px;
-            item: root.item;
-            current: root.current;
-            fill: root.marked ? Theme.surface-2 : transparent;
-            show-detail: false;
-        }
-    }
-}
-
-component LeftSidebar inherits Rectangle {
-    width: 232px;
-    VerticalLayout {
-        padding: 20px;
-        padding-top: 10px;
-        spacing: 12px;
-        VerticalLayout {
-            spacing: 4px;
-            for entry in [
-                { text: "Home", icon: @image-url("icons/home.svg"), page: Page.home },
-                { text: "Favorites", icon: @image-url("icons/heart.svg"), page: Page.favorites },
-                { text: "Artists", icon: @image-url("icons/mic.svg"), page: Page.artists },
-                { text: "Tracks", icon: @image-url("icons/note.svg"), page: Page.tracks },
-                { text: "Albums", icon: @image-url("icons/disc.svg"), page: Page.albums },
-                { text: "Genres", icon: @image-url("icons/tag.svg"), page: Page.genres },
-                { text: "Statistics", icon: @image-url("icons/chart.svg"), page: Page.stats },
-            ]: NavItem {
-                text: entry.text;
-                icon: entry.icon;
-                active: App.page == entry.page || (App.page == Page.artist && entry.page == Page.artists);
-                clicked => {
-                    App.search-text = "";
-                    App.navigate(entry.page);
-                }
-            }
-        }
-        Line { background: Theme.line; }
-        lists := Flickable {
-            vertical-stretch: 1;
-            content-height: content.preferred-height;
-            content := VerticalLayout {
-                width: lists.width;
-                alignment: start;
-                spacing: 4px;
-                ListHeading {
-                    text: "PLAYLISTS";
-                    open: App.playlists-open;
-                    add-label: "New playlist";
-                    toggled => {
-                        App.playlists-open = !App.playlists-open;
-                        App.save-layout();
-                    }
-                    add => {
-                        App.playlists-open = true;
-                        App.new-playlist();
-                    }
-                }
-                if App.playlists-open: VerticalLayout {
-                    spacing: 4px;
-                    for item in App.playlists: EntryRow {
-                        kind: Entry.playlist;
-                        item: item;
-                        marked: App.page == Page.playlist && App.playlist == item.id;
-                        clicked => { App.open-playlist(item.id); }
-                    }
-                    for item in Smart.playlists: EntryRow {
-                        kind: Entry.smart;
-                        item: item;
-                        marked: App.page == Page.smart && Smart.current == item.id;
-                        clicked => { Smart.open(item.id); }
-                    }
-                    if App.playlists.length + Smart.playlists.length == 0: Hint { text: "Use + to make one, or right-click a track."; }
-                }
-                ListHeading {
-                    text: "RADIO STATIONS";
-                    open: App.stations-open;
-                    add-label: "Add a radio station";
-                    toggled => {
-                        App.stations-open = !App.stations-open;
-                        App.save-layout();
-                    }
-                    add => {
-                        App.stations-open = true;
-                        App.new-station();
-                    }
-                }
-                if App.stations-open: VerticalLayout {
-                    spacing: 4px;
-                    for item[i] in App.stations: EntryRow {
-                        kind: Entry.station;
-                        item: item;
-                        current: App.has-track && App.now.id == item.id;
-                        marked: self.current;
-                        clicked => { App.play-station(i); }
-                    }
-                    if App.stations.length == 0: Hint {
-                        text: "Add a stream address to listen to internet radio.";
-                    }
-                }
-                ListHeading {
-                    text: "RECENT ALBUMS";
-                    open: App.albums-open;
-                    toggled => {
-                        App.albums-open = !App.albums-open;
-                        App.save-layout();
-                    }
-                }
-                if App.albums-open: VerticalLayout {
-                    spacing: 4px;
-                    for item[i] in App.recent-albums: MediaRow {
-                        height: 44px;
-                        art-size: 32px;
-                        item: item;
-                        fill: transparent;
-                        show-detail: false;
-                        clicked => { App.open-recent-album(i); }
-                    }
-                    if App.recent-albums.length == 0: Hint { text: "Nothing here yet."; }
-                }
-            }
-        }
-        NavItem {
-            text: "Settings";
-            marked: App.update-version != "";
-            icon: @image-url("icons/settings.svg");
-            active: App.page == Page.settings;
-            clicked => { App.navigate(Page.settings); }
-        }
-    }
-}
-
-// Changes the order of a page's list.
-component OrderButton inherits VerticalLayout {
-    in property <string> text;
-    in property <string> label: root.text;
-    in property <image> icon;
-    in property <image> end-icon;
-    in property <bool> narrow;
-    in property <bool> active;
-    callback clicked();
-    alignment: center;
-    if !root.narrow: PillButton {
-        text: root.text;
-        icon: root.icon;
-        end-icon: root.end-icon;
-        active: root.active;
-        accessible-label: root.label;
-        clicked => { root.clicked(); }
-    }
-    if root.narrow: IconButton {
-        icon: root.icon;
-        label: root.label;
-        fill: root.active ? Theme.accent-soft : Theme.surface-3;
-        tint: root.active ? Theme.accent : Theme.text;
-        clicked => { root.clicked(); }
-    }
-}
-
-// What the page's list is sorted by, and which way.
-component SortMenu inherits Rectangle {
-    in property <bool> narrow;
-    function arrow(descending: bool) -> image {
-        descending ? @image-url("icons/arrow-down.svg") : @image-url("icons/arrow-up.svg")
-    }
-    function way(option: SortOption) -> string {
-        option.name + (option.descending ? ", descending" : ", ascending")
-    }
-    horizontal-stretch: 0;
-    HorizontalLayout {
-        OrderButton {
-            text: App.sorted-by.name;
-            label: "Sort by: " + root.way(App.sorted-by);
-            icon: root.arrow(App.sorted-by.descending);
-            end-icon: @image-url("icons/chevron-down.svg");
-            narrow: root.narrow;
-            active: !App.shuffled;
-            clicked => { menu.show(); }
-        }
-    }
-    // Stays open, so that the direction can be changed with a second click.
-    menu := PopupWindow {
-        x: root.width - self.width;
-        y: root.height + 2px;
-        width: 176px;
-        close-policy: close-on-click-outside;
-        Rectangle {
-            background: #2a2433;
-            border-radius: 12px;
-            border-width: 1px;
-            border-color: Theme.surface-5;
-            VerticalLayout {
-                padding: 6px;
-                spacing: 2px;
-                for option[i] in App.sort-options: Rectangle {
-                    property <bool> current: option.chosen && !App.shuffled;
-                    height: 32px;
-                    border-radius: 8px;
-                    background: self.current ? Theme.accent-soft : area.has-hover ? Theme.surface-3 : transparent;
-                    accessible-role: button;
-                    accessible-label: root.way(option);
-                    accessible-action-default => { area.clicked(); }
-                    HorizontalLayout {
-                        padding-left: 10px;
-                        padding-right: 10px;
-                        Label {
-                            text: option.name;
-                            font-size: 12px;
-                            font-weight: 500;
-                            horizontal-stretch: 1;
-                            color: current ? Theme.accent : Theme.text;
-                        }
-                        Image {
-                            source: root.arrow(option.descending);
-                            width: 11px;
-                            image-fit: contain;
-                            colorize: current ? Theme.accent : Theme.text-dim;
-                        }
-                    }
-                    area := TouchArea { clicked => { App.sort-list(i); } }
-                }
-            }
-        }
-    }
-}
-
-component Center inherits Rectangle {
-    property <bool> ordered: App.page == Page.tracks || App.page == Page.favorites
-        || App.page == Page.albums || App.page == Page.artists;
-    // The window has little room.
-    in property <bool> narrow;
-    if Lyrics.shown: LyricsPage { }
-    // Only hidden, so that it is as before when the lyrics close.
-    VerticalLayout {
-        visible: !Lyrics.shown;
-        padding: 12px;
-        padding-left: 16px;
-        padding-right: 16px;
-        spacing: 8px;
-        HorizontalLayout {
-            height: 36px;
-            spacing: 16px;
-            if App.page == Page.playlist && App.playlist-row >= 0: Art {
-                width: 36px;
-                radius: 8px;
-                item: App.playlists[App.playlist-row];
-            }
-            if App.page == Page.smart && Smart.row >= 0: Art {
-                width: 36px;
-                radius: 8px;
-                item: Smart.playlists[Smart.row];
-            }
-            Label {
-                text: App.list-title;
-                // The names of pages are short, and there is always room for them.
-                min-width: root.ordered ? self.preferred-width : 0px;
-                font-size: 24px;
-                font-weight: 600;
-                horizontal-stretch: 1;
-            }
-            if root.ordered: SortMenu { narrow: root.narrow; }
-            if root.ordered: OrderButton {
-                text: "Shuffle";
-                icon: @image-url("icons/shuffle.svg");
-                narrow: root.narrow;
-                active: App.shuffled;
-                clicked => { App.shuffle-list(); }
-            }
-            if App.page != Page.home && App.page != Page.settings && App.page != Page.stats: ViewSwitch {
-                view: App.list-is-groups ? App.groups-view : App.tracks-view;
-                chosen(view) => {
-                    if App.list-is-groups { App.groups-view = view; } else { App.tracks-view = view; }
-                    App.save-layout();
-                }
-            }
-            TextField {
-                min-width: 130px;
-                preferred-width: 240px;
-                max-width: 240px;
-                horizontal-stretch: 0;
-                placeholder: App.page == Page.artists ? "Search artists"
-                    : App.page == Page.albums ? "Search albums"
-                    : App.page == Page.genres ? "Search genres"
-                    : App.page == Page.favorites ? "Search favorites"
-                    : App.page == Page.playlist || App.page == Page.smart ? "Search this playlist"
-                    : App.page == Page.artist ? "Search this artist"
-                    : App.page == Page.list ? "Search this list"
-                    : "Search all tracks";
-                text <=> App.search-text;
-                has-icon: true;
-                icon: @image-url("icons/search.svg");
-                edited(text) => { App.search(text); }
-            }
-        }
-        if App.message != "": MessageBar { }
-        if App.page == Page.home && !App.library-empty && App.expanded == "" && !App.queue-only: HomePage { vertical-stretch: 1; }
-        if App.page == Page.home && !App.library-empty && (App.expanded != "" || App.queue-only): ExpandedSection { vertical-stretch: 1; }
-        if App.page == Page.home && App.library-empty: EmptyLibrary { vertical-stretch: 1; }
-        if App.page == Page.settings: SettingsPage {
-            vertical-stretch: 1;
-            narrow: root.narrow;
-        }
-        if App.page == Page.artist: ArtistPage { vertical-stretch: 1; }
-        if App.page == Page.smart: SmartPage { vertical-stretch: 1; }
-        if App.page == Page.stats: StatsPage {
-            vertical-stretch: 1;
-            narrow: root.narrow;
-        }
-        if App.page != Page.home && App.page != Page.settings && App.page != Page.artist && App.page != Page.smart && App.page != Page.stats: ListPage { vertical-stretch: 1; }
-        if Selection.count > 0: SelectionBar { narrow: root.narrow; }
-    }
-}
-
-component RightSidebar inherits Rectangle {
-    width: 340px;
-    VerticalLayout {
-        padding: 20px;
-        padding-top: 16px;
-        spacing: 16px;
-        alignment: start;
-        HorizontalLayout {
-            height: 28px;
-            spacing: 8px;
-            Label {
-                text: "Now Playing";
-                font-size: 12px;
-                font-weight: 500;
-                color: Theme.text-dim;
-                horizontal-stretch: 1;
-            }
-            SleepButton { }
-            VerticalLayout {
-                alignment: center;
-                // Next to the button for the mini player.
-                padding-right: 32px;
-                PillButton {
-                    height: 24px;
-                    text: "Lyrics";
-                    active: Lyrics.shown;
-                    enabled: Lyrics.shown || (App.has-track && !App.live);
-                    clicked => {
-                        Lyrics.shown = !Lyrics.shown;
-                        Lyrics.load();
-                    }
-                }
-            }
-        }
-        NowPlaying { spacing: 16px; }
-    }
-}
 
 export component MainWindow inherits Window {
     title: App.has-track ? App.now.title + " - " + App.now.subtitle + " - Kokum" : "Kokum";
@@ -470,7 +21,7 @@ export component MainWindow inherits Window {
     background: transparent;
     preferred-width: App.mini ? 359px : 1440px;
     preferred-height: App.mini ? 513px : 900px;
-    min-width: App.mini ? 359px : 1080px;
+    min-width: App.mini ? 359px : 600px;
     min-height: App.mini ? 513px : 640px;
     forward-focus: keys;
 
@@ -496,13 +47,27 @@ export component MainWindow inherits Window {
     property <Dialog> dialog: App.dialog;
     // From the menu of something that was found.
     changed dialog => {
-        if root.dialog != Dialog.none { Find.shown = false; }
+        if root.dialog != Dialog.none {
+            Find.shown = false;
+            App.lists-open = false;
+        }
     }
     property <int> selected: Selection.count;
     // Escape and Ctrl+A are for the list now, not for the search field.
     changed selected => {
         if root.selected > 0 { keys.focus(); }
     }
+
+    // With less room, the sidebar only has icons; with even less, the player is a bar at the bottom.
+    property <bool> icons-only: root.width < 1080px;
+    property <bool> bar: root.width < 910px;
+    // Not from the page itself: its layout depends on it.
+    property <length> page-width: root.width - 2px - (root.icons-only ? 65px : 233px) - (root.bar ? 0px : 341px);
+    changed bar => { App.player-open = false; }
+    changed icons-only => { App.lists-open = false; }
+    property <length> bar-height: 84px;
+    // Next to the button for the mini player, which is over the page then.
+    property <length> reserved: root.bar ? 36px : 0px;
 
     // 1 is the full player, 0 the mini player.
     property <float> openness: App.compact ? 0 : 1;
@@ -530,6 +95,14 @@ export component MainWindow inherits Window {
             key-pressed(event) => {
                 if event.text == " " {
                     App.toggle();
+                    return accept;
+                }
+                if event.text == Key.Escape && App.lists-open {
+                    App.lists-open = false;
+                    return accept;
+                }
+                if event.text == Key.Escape && App.player-open {
+                    App.player-open = false;
                     return accept;
                 }
                 if event.text == Key.Escape && Lyrics.shown {
@@ -588,14 +161,16 @@ export component MainWindow inherits Window {
 
             // One for both players, so that it moves on while one turns into the other.
             Rectangle {
+                property <length> full-width: root.bar ? root.width : 340px;
                 x: frame.width - self.width;
-                width: root.mini-width + (340px - root.mini-width) * root.openness;
+                width: root.mini-width + (self.full-width - root.mini-width) * root.openness;
                 border-bottom-right-radius: frame.border-radius;
-                border-bottom-left-radius: frame.border-radius * (1 - root.openness);
+                border-bottom-left-radius: root.bar ? frame.border-radius : frame.border-radius * (1 - root.openness);
                 clip: true;
                 Visualizer {
                     y: parent.height - self.height;
-                    height: min(parent.height * 0.42, 420px);
+                    property <length> tall: min(parent.height * 0.42, 420px);
+                    height: root.bar && !App.player-open ? self.tall + (root.bar-height - self.tall) * root.openness : self.tall;
                     strength: 0.55 + 0.45 * root.openness;
                 }
             }
@@ -616,15 +191,31 @@ export component MainWindow inherits Window {
                     // One line for all three columns; the vertical ones start from it.
                     Line { background: Theme.line; }
                     HorizontalLayout {
-                        LeftSidebar { }
+                        vertical-stretch: 1;
+                        LeftSidebar { icons-only: root.icons-only; }
                         Separator { }
-                        Center {
+                        if !App.player-open: Center {
                             horizontal-stretch: 1;
-                            narrow: root.width < 1280px;
+                            narrow: root.page-width < 706px;
+                            reserved: root.reserved;
                         }
-                        Separator { }
-                        RightSidebar { }
+                        if App.player-open: PlayerPage {
+                            horizontal-stretch: 1;
+                            art-size: clamp(root.height - 376px, 200px, 360px);
+                            reserved: root.reserved;
+                        }
+                        if !root.bar: Separator { }
+                        if !root.bar: RightSidebar { }
                     }
+                    if root.bar && !App.player-open: Line { background: Theme.line; }
+                    if root.bar && !App.player-open: PlayerBar {
+                        height: root.bar-height;
+                        narrow: root.width < 720px;
+                    }
+                }
+                if App.lists-open: ListsLayer {
+                    top: 42px;
+                    bottom: root.bar && !App.player-open ? root.bar-height + 2px : 1px;
                 }
             }
             if root.openness < 1: Rectangle {
@@ -673,7 +264,7 @@ export component MainWindow inherits Window {
             }
             if Find.shown && !App.compact: SearchLayer { border-radius: frame.border-radius; }
             if Smart.editing && !App.compact: SmartLayer { border-radius: frame.border-radius; }
-        if App.dialog != Dialog.none && !App.compact: DialogLayer {
+            if App.dialog != Dialog.none && !App.compact: DialogLayer {
                 border-radius: frame.border-radius;
                 closed => { keys.focus(); }
             }

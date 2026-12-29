@@ -37,7 +37,7 @@ use anyhow::{Context, bail};
 use kokum_core::db::Db;
 use kokum_core::secrets::MemorySecrets;
 use kokum_core::{Library, ProviderRegistry};
-use slint::ComponentHandle;
+use slint::{ComponentHandle, LogicalSize};
 
 pub use ui::*;
 
@@ -53,6 +53,7 @@ Usage: kokum [OPTIONS]
 
   --demo               Try it with sample data; nothing is saved
   --screenshot <FILE>  Save a picture of the demo and quit
+  --size <SIZE>        The demo's window, such as 700x640
   --page <PAGE>        Open the demo at home, albums, tracks, sources or mini
   --help               Show this text";
 
@@ -61,6 +62,7 @@ struct Args {
     demo: bool,
     screenshot: Option<PathBuf>,
     page: Option<String>,
+    size: Option<LogicalSize>,
 }
 
 fn parse_args() -> anyhow::Result<Args> {
@@ -72,6 +74,13 @@ fn parse_args() -> anyhow::Result<Args> {
             "--screenshot" => {
                 args.demo = true;
                 args.screenshot = Some(rest.next().context("--screenshot needs a file")?.into());
+            }
+            "--size" => {
+                let size = rest.next().and_then(|size| {
+                    let (width, height) = size.split_once('x')?;
+                    Some(LogicalSize::new(width.parse().ok()?, height.parse().ok()?))
+                });
+                args.size = Some(size.context("--size needs a size, such as 700x640")?);
             }
             "--page" => args.page = Some(rest.next().context("--page needs a page")?),
             "--help" | "-h" => {
@@ -125,6 +134,9 @@ fn main() -> anyhow::Result<()> {
             }
             let _ = slint::quit_event_loop();
         });
+    }
+    if let Some(size) = args.size.filter(|_| args.demo) {
+        ui.window().set_size(size);
     }
     controller::open_window()?;
     if let Err(e) = session::quit_on_signals() {

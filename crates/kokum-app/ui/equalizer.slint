@@ -14,7 +14,6 @@ component Band inherits Rectangle {
     // From the top: 0 for the highest.
     property <float> place: (0.5 - root.gain / (2 * Equalizer.range)).clamp(0, 1);
 
-    width: 48px;
     opacity: root.enabled ? 1 : 0.45;
     accessible-role: slider;
     accessible-label: root.name + " hertz";
@@ -84,6 +83,7 @@ component Band inherits Rectangle {
 }
 
 export component EqualizerTab inherits VerticalLayout {
+    in property <bool> narrow;
     alignment: start;
     spacing: 28px;
     Setting {
@@ -108,8 +108,9 @@ export component EqualizerTab inherits VerticalLayout {
     }
     HorizontalLayout {
         alignment: start;
-        spacing: 14px;
+        spacing: root.narrow ? 7px : 14px;
         for band[i] in Equalizer.bands: Band {
+            width: root.narrow ? 41px : 48px;
             height: 260px;
             name: band.name;
             gain: band.gain;

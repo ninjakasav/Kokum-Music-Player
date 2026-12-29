@@ -34,7 +34,7 @@ impl Controller {
     pub fn open_artist(&self, artist: Group) {
         // Some are only named by albums.
         let tab = if artist.track_count == 0 { ArtistTab::Albums } else { ArtistTab::Tracks };
-        self.show_lyrics(false);
+        self.uncover_page();
         self.with_app(|app| {
             app.set_page(Page::Artist);
             app.set_search_text("".into());

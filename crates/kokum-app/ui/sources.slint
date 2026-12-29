@@ -189,8 +189,7 @@ component AddSource inherits VerticalLayout {
     property <ProviderItem> provider: Sources.providers[root.chosen];
     spacing: 12px;
     Heading { text: "Add a source"; }
-    HorizontalLayout {
-        alignment: start;
+    FlexboxLayout {
         spacing: 8px;
         for provider[i] in Sources.providers: PillButton {
             text: provider.name;
@@ -216,8 +215,10 @@ component AddSource inherits VerticalLayout {
 }
 
 export component SourcesPage inherits Flickable {
+    content-width: self.width;
     content-height: Math.max(self.height, content.preferred-height);
     content := VerticalLayout {
+        x: 0;
         width: root.width;
         alignment: start;
         spacing: 12px;

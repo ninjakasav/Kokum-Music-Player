@@ -194,6 +194,9 @@ export global App {
     in-out property <bool> playlists-open: true;
     in-out property <bool> stations-open: true;
     in-out property <bool> albums-open;
+    // In a window with little room, over the page: those lists, and the whole player.
+    in-out property <bool> lists-open;
+    in-out property <bool> player-open;
     // Their ids are those of the tracks that play them.
     in property <[Item]> stations;
     in property <[Item]> recent-albums;

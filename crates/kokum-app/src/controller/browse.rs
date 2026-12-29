@@ -192,7 +192,7 @@ impl Controller {
             move |c, playlists| {
                 let row = playlists.iter().position(|p| p.id == i64::from(id));
                 if let Some((row, playlist)) = row.and_then(|r| Some((r, playlists.get(r)?))) {
-                    c.show_lyrics(false);
+                    c.uncover_page();
                     c.with_app(|app| {
                         app.set_page(Page::Playlist);
                         app.set_search_text("".into());
@@ -234,7 +234,7 @@ impl Controller {
 
     /// Tracks that aren't one of the sidebar's pages.
     pub(super) fn show_page(&self, title: &str, query: TrackQuery) {
-        self.show_lyrics(false);
+        self.uncover_page();
         self.with_app(|app| {
             app.set_page(Page::List);
             app.set_search_text("".into());

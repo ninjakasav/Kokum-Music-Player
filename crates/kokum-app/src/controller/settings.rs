@@ -81,7 +81,7 @@ impl Controller {
         if tab == SettingsTab::Sound {
             self.count_gains();
         }
-        self.show_lyrics(false);
+        self.uncover_page();
         self.navigate(Page::Settings);
     }
 

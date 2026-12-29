@@ -102,6 +102,8 @@ component TimedLyrics inherits Rectangle {
 }
 
 export component LyricsPage inherits VerticalLayout {
+    // For the button that is over the first line's end.
+    in property <length> reserved;
     padding: 12px;
     padding-left: 16px;
     padding-right: 16px;
@@ -109,6 +111,7 @@ export component LyricsPage inherits VerticalLayout {
     HorizontalLayout {
         height: 48px;
         spacing: 16px;
+        padding-right: root.reserved;
         VerticalLayout {
             horizontal-stretch: 1;
             alignment: center;
@@ -126,7 +129,9 @@ export component LyricsPage inherits VerticalLayout {
             }
         }
         VerticalLayout {
-            alignment: center;
+            // In line with the button that is next to it then.
+            padding-top: root.reserved > 0 ? 4px : 10px;
+            alignment: start;
             IconButton {
                 icon: @image-url("icons/close.svg");
                 icon-size: 11px;

@@ -243,6 +243,9 @@ Some things that are easy to miss:
 - **Random order** gives a page a new order each time you turn it on. Favorites also play in that order.
 - **Search** looks through the page you are on: artists on Artists, albums on Albums, and so on.
 - The **arrow** at the top of the player switches to the mini player and back.
+- The window can be made as narrow as 600 pixels. Below 1080 the sidebar shows only icons, with the playlists and
+  radio stations behind the last one; below 910 the player becomes a bar at the bottom, and its **arrow** opens the
+  whole player.
 - The **wave button** below the play controls changes the visualizer or turns it off.
 
 ### Autoplay

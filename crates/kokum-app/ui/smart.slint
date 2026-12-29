@@ -91,7 +91,7 @@ export component SmartLayer inherits Rectangle {
             return accept;
         }
         Rectangle {
-            width: 620px;
+            width: min(620px, root.width - 32px);
             height: content.preferred-height;
             border-radius: 16px;
             background: #2a2433;

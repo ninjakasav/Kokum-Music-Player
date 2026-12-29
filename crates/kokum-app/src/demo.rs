@@ -471,6 +471,8 @@ pub fn present(page: Option<&str>) {
                 slint::Timer::single_shot(std::time::Duration::from_millis(500), expand);
             }
             "mini" => c.set_mini(true),
+            "player" => c.with_app(|app| app.set_player_open(true)),
+            "lists" => c.with_app(|app| app.set_lists_open(true)),
             "bars" => c.cycle_visualizer(),
             "mini-bars" => {
                 c.cycle_visualizer();

@@ -299,7 +299,7 @@ impl Controller {
         &self.library
     }
 
-    fn with_app(&self, f: impl FnOnce(App)) {
+    pub fn with_app(&self, f: impl FnOnce(App)) {
         if let Some(ui) = self.ui.upgrade() {
             f(ui.global::<App>());
         }
@@ -312,7 +312,7 @@ impl Controller {
             ($callback:ident, $($handler:tt)*) => { connect!(self, app.$callback, $($handler)*) };
         }
         on!(on_navigate, |c, page| {
-            c.show_lyrics(false);
+            c.uncover_page();
             c.navigate(page);
         });
         on!(on_shuffle_list, |c| c.shuffle_list());

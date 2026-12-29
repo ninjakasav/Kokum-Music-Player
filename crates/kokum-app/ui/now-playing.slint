@@ -1,0 +1,187 @@
+// Where the player is in the full window: at the right, or below everything if there is little room.
+
+import { App, Lyrics, Theme } from "state.slint";
+import { Art, IconButton, Label, PillButton, Slider, TrackLinks } from "widgets.slint";
+import { FavoriteButton, NowPlaying, Transport, VolumeSlider } from "player.slint";
+import { SleepButton } from "sleep.slint";
+
+component LyricsButton inherits PillButton {
+    height: 24px;
+    text: "Lyrics";
+    active: Lyrics.shown;
+    enabled: Lyrics.shown || (App.has-track && !App.live);
+    clicked => {
+        Lyrics.shown = !Lyrics.shown;
+        App.player-open = false;
+        Lyrics.load();
+    }
+}
+
+// The player in its own column.
+export component RightSidebar inherits Rectangle {
+    width: 340px;
+    VerticalLayout {
+        padding: 20px;
+        padding-top: 16px;
+        spacing: 16px;
+        alignment: start;
+        HorizontalLayout {
+            height: 28px;
+            spacing: 8px;
+            Label {
+                text: "Now Playing";
+                font-size: 12px;
+                font-weight: 500;
+                color: Theme.text-dim;
+                horizontal-stretch: 1;
+            }
+            SleepButton { }
+            VerticalLayout {
+                alignment: center;
+                // Next to the button for the mini player.
+                padding-right: 32px;
+                LyricsButton { }
+            }
+        }
+        NowPlaying { spacing: 16px; }
+    }
+}
+
+// The player as a bar. Its artwork and its last button open the player's page.
+export component PlayerBar inherits Rectangle {
+    in property <bool> narrow;
+    height: 84px;
+    VerticalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 6px;
+        padding-bottom: 8px;
+        spacing: 4px;
+        HorizontalLayout {
+            height: 14px;
+            spacing: 10px;
+            Label {
+                text: App.position-text;
+                font-size: 11px;
+                color: Theme.text-faint;
+                overflow: clip;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Slider {
+                    label: "Position";
+                    enabled: App.has-track && !App.live;
+                    value: App.duration-ms > 0 ? App.position-ms / App.duration-ms : 0;
+                    moved(value) => { App.seek(value * App.duration-ms); }
+                }
+            }
+            Label {
+                text: App.duration-text;
+                font-size: 11px;
+                color: Theme.text-faint;
+                overflow: clip;
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout {
+                alignment: center;
+                Art {
+                    width: 44px;
+                    height: 44px;
+                    radius: 8px;
+                    item: App.now;
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        accessible-role: button;
+                        accessible-label: "Show the player";
+                        accessible-action-default => { self.clicked(); }
+                        clicked => { App.player-open = true; }
+                    }
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Label {
+                    min-width: 0;
+                    text: App.has-track ? App.now.title : "Nothing playing";
+                    font-weight: 500;
+                }
+                TrackLinks {
+                    height: 15px;
+                    item: App.now;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                FavoriteButton { width: 28px; }
+            }
+            Transport {
+                spacing: 6px;
+                play-size: 46px;
+            }
+            if !root.narrow: VolumeSlider { }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: @image-url("icons/chevron-up.svg");
+                    icon-size: 12px;
+                    label: "Show the player";
+                    clicked => { App.player-open = true; }
+                }
+            }
+        }
+    }
+}
+
+// The whole player in place of the page.
+export component PlayerPage inherits VerticalLayout {
+    in property <length> art-size;
+    in property <length> reserved;
+    padding: 12px;
+    padding-left: 16px;
+    padding-right: 16px;
+    spacing: 8px;
+    HorizontalLayout {
+        height: 36px;
+        spacing: 8px;
+        padding-right: root.reserved;
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: @image-url("icons/chevron-down.svg");
+                icon-size: 12px;
+                label: "Close the player";
+                clicked => { App.player-open = false; }
+            }
+        }
+        Label {
+            text: "Now Playing";
+            font-size: 12px;
+            font-weight: 500;
+            color: Theme.text-dim;
+            horizontal-stretch: 1;
+        }
+        SleepButton { }
+        VerticalLayout {
+            alignment: center;
+            LyricsButton { }
+        }
+    }
+    HorizontalLayout {
+        alignment: center;
+        vertical-stretch: 1;
+        VerticalLayout {
+            alignment: center;
+            NowPlaying {
+                width: 380px;
+                spacing: 16px;
+                bar-width: 280px;
+                art-size: root.art-size;
+            }
+        }
+    }
+}

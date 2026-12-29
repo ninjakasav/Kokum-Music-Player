@@ -150,7 +150,7 @@ impl Controller {
             },
             move |c, (playlists, choices)| {
                 let Some(playlist) = playlists.into_iter().find(|p| p.id == id) else { return };
-                c.show_lyrics(false);
+                c.uncover_page();
                 c.with_app(|app| {
                     app.set_page(Page::Smart);
                     app.set_search_text("".into());

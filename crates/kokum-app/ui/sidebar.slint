@@ -1,0 +1,279 @@
+// The pages, playlists, radio stations and recent albums at the left.
+
+import { App, Entry, EntryAction, Item, Offline, OfflineState, Page, Smart, Theme } from "state.slint";
+import { IconButton, Label, MediaRow, NavItem } from "widgets.slint";
+
+export component Line inherits Rectangle {
+    height: 1px;
+    background: Theme.line-soft;
+}
+
+export component Separator inherits Rectangle {
+    width: 1px;
+    background: Theme.line;
+}
+
+// The heading of a list in the sidebar; clicking it shows or hides the list.
+component ListHeading inherits Rectangle {
+    in property <string> text;
+    in property <bool> open;
+    in property <string> add-label;
+    callback toggled <=> area.clicked;
+    callback add();
+    height: 32px;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-expandable: true;
+    accessible-expanded: root.open;
+    accessible-action-default => { area.clicked(); }
+    area := TouchArea { }
+    HorizontalLayout {
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Image {
+                source: root.open ? @image-url("icons/chevron-down.svg") : @image-url("icons/chevron-right.svg");
+                width: 10px;
+                height: 10px;
+                colorize: area.has-hover ? Theme.text : Theme.text-dim;
+            }
+        }
+        Label {
+            text: root.text;
+            font-size: 11px;
+            font-weight: 500;
+            color: area.has-hover ? Theme.text : Theme.text-dim;
+            horizontal-stretch: 1;
+        }
+        if root.add-label != "": IconButton {
+            width: 32px;
+            icon: @image-url("icons/plus.svg");
+            label: root.add-label;
+            clicked => { root.add(); }
+        }
+    }
+}
+
+component Hint inherits Text {
+    color: Theme.text-faint;
+    font-size: 12px;
+    wrap: word-wrap;
+}
+
+// A playlist or station, with a menu for the right mouse button.
+component EntryRow inherits Rectangle {
+    in property <Entry> kind;
+    in property <Item> item;
+    in property <bool> current;
+    in property <bool> marked;
+    callback clicked <=> row.clicked;
+    height: 44px;
+    ContextMenuArea {
+        Menu {
+            MenuItem {
+                title: root.kind == Entry.playlist ? "Rename…" : root.kind == Entry.smart ? "Edit rules…" : "Edit…";
+                activated => { App.edit(root.kind, root.item.id, EntryAction.edit); }
+            }
+            MenuItem {
+                title: "Choose artwork…";
+                activated => { App.edit(root.kind, root.item.id, EntryAction.choose-art); }
+            }
+            MenuItem {
+                title: "Remove artwork";
+                enabled: root.item.own-art;
+                activated => { App.edit(root.kind, root.item.id, EntryAction.remove-art); }
+            }
+            if root.kind == Entry.smart: MenuItem {
+                title: "Save as playlist";
+                activated => { App.edit(root.kind, root.item.id, EntryAction.copy); }
+            }
+            if root.kind == Entry.playlist && root.item.offline != OfflineState.local: MenuSeparator { }
+            if root.kind == Entry.playlist && root.item.offline != OfflineState.local: MenuItem {
+                title: root.item.offline == OfflineState.kept ? "Stop keeping offline" : "Keep offline";
+                activated => { Offline.keep-playlist(root.item.id); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: "Remove…";
+                activated => { App.edit(root.kind, root.item.id, EntryAction.remove); }
+            }
+        }
+        row := MediaRow {
+            art-size: 32px;
+            item: root.item;
+            current: root.current;
+            fill: root.marked ? Theme.surface-2 : transparent;
+            show-detail: false;
+        }
+    }
+}
+
+// Playlists, radio stations and recent albums.
+component Lists inherits Flickable {
+    content-height: content.preferred-height;
+    content := VerticalLayout {
+        width: root.width;
+        alignment: start;
+        spacing: 4px;
+        ListHeading {
+            text: "PLAYLISTS";
+            open: App.playlists-open;
+            add-label: "New playlist";
+            toggled => {
+                App.playlists-open = !App.playlists-open;
+                App.save-layout();
+            }
+            add => {
+                App.playlists-open = true;
+                App.new-playlist();
+            }
+        }
+        if App.playlists-open: VerticalLayout {
+            spacing: 4px;
+            for item in App.playlists: EntryRow {
+                kind: Entry.playlist;
+                item: item;
+                marked: App.page == Page.playlist && App.playlist == item.id;
+                clicked => { App.open-playlist(item.id); }
+            }
+            for item in Smart.playlists: EntryRow {
+                kind: Entry.smart;
+                item: item;
+                marked: App.page == Page.smart && Smart.current == item.id;
+                clicked => { Smart.open(item.id); }
+            }
+            if App.playlists.length + Smart.playlists.length == 0: Hint { text: "Use + to make one, or right-click a track."; }
+        }
+        ListHeading {
+            text: "RADIO STATIONS";
+            open: App.stations-open;
+            add-label: "Add a radio station";
+            toggled => {
+                App.stations-open = !App.stations-open;
+                App.save-layout();
+            }
+            add => {
+                App.stations-open = true;
+                App.new-station();
+            }
+        }
+        if App.stations-open: VerticalLayout {
+            spacing: 4px;
+            for item[i] in App.stations: EntryRow {
+                kind: Entry.station;
+                item: item;
+                current: App.has-track && App.now.id == item.id;
+                marked: self.current;
+                clicked => {
+                        App.play-station(i);
+                        App.lists-open = false;
+                    }
+            }
+            if App.stations.length == 0: Hint {
+                text: "Add a stream address to listen to internet radio.";
+            }
+        }
+        ListHeading {
+            text: "RECENT ALBUMS";
+            open: App.albums-open;
+            toggled => {
+                App.albums-open = !App.albums-open;
+                App.save-layout();
+            }
+        }
+        if App.albums-open: VerticalLayout {
+            spacing: 4px;
+            for item[i] in App.recent-albums: MediaRow {
+                height: 44px;
+                art-size: 32px;
+                item: item;
+                fill: transparent;
+                show-detail: false;
+                clicked => { App.open-recent-album(i); }
+            }
+            if App.recent-albums.length == 0: Hint { text: "Nothing here yet."; }
+        }
+    }
+}
+
+// `icons-only` when the window has little room; the lists are behind a button then.
+export component LeftSidebar inherits Rectangle {
+    in property <bool> icons-only;
+    width: root.icons-only ? 64px : 232px;
+    VerticalLayout {
+        padding: root.icons-only ? 12px : 20px;
+        padding-top: 10px;
+        spacing: 12px;
+        VerticalLayout {
+            spacing: 4px;
+            for entry in [
+                { text: "Home", icon: @image-url("icons/home.svg"), page: Page.home },
+                { text: "Favorites", icon: @image-url("icons/heart.svg"), page: Page.favorites },
+                { text: "Artists", icon: @image-url("icons/mic.svg"), page: Page.artists },
+                { text: "Tracks", icon: @image-url("icons/note.svg"), page: Page.tracks },
+                { text: "Albums", icon: @image-url("icons/disc.svg"), page: Page.albums },
+                { text: "Genres", icon: @image-url("icons/tag.svg"), page: Page.genres },
+                { text: "Statistics", icon: @image-url("icons/chart.svg"), page: Page.stats },
+            ]: NavItem {
+                text: entry.text;
+                icon: entry.icon;
+                icons-only: root.icons-only;
+                active: App.page == entry.page || (App.page == Page.artist && entry.page == Page.artists);
+                clicked => {
+                    App.search-text = "";
+                    App.navigate(entry.page);
+                }
+            }
+        }
+        Line { background: Theme.line; }
+        if !root.icons-only: Lists { vertical-stretch: 1; }
+        if root.icons-only: NavItem {
+            text: "Playlists and radio";
+            icon: @image-url("icons/view-list.svg");
+            icons-only: true;
+            active: App.lists-open || App.page == Page.playlist || App.page == Page.smart;
+            clicked => { App.lists-open = !App.lists-open; }
+        }
+        if root.icons-only: Rectangle { vertical-stretch: 1; }
+        NavItem {
+            text: "Settings";
+            icons-only: root.icons-only;
+            marked: App.update-version != "";
+            icon: @image-url("icons/settings.svg");
+            active: App.page == Page.settings;
+            clicked => { App.navigate(Page.settings); }
+        }
+    }
+}
+
+// The lists beside the icons, over the page. A click elsewhere closes them.
+export component ListsLayer inherits Rectangle {
+    in property <length> top;
+    in property <length> bottom;
+    // The icons and the title bar stay usable.
+    TouchArea {
+        x: 65px;
+        y: root.top;
+        width: root.width - self.x;
+        height: root.height - self.y;
+        clicked => { App.lists-open = false; }
+    }
+    Rectangle {
+        x: 65px;
+        y: root.top;
+        width: 252px;
+        height: root.height - root.top - root.bottom;
+        background: #2a2433;
+        // Clicks between the rows stay here.
+        TouchArea { }
+        VerticalLayout {
+            padding: 12px;
+            Lists { vertical-stretch: 1; }
+        }
+        Rectangle {
+            x: parent.width - 1px;
+            width: 1px;
+            background: Theme.line;
+        }
+    }
+}

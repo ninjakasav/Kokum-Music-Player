@@ -45,7 +45,7 @@ export component SearchLayer inherits Rectangle {
         }
         card := Rectangle {
             y: 72px;
-            width: 600px;
+            width: min(600px, root.width - 32px);
             height: min(content.preferred-height, root.height - 2 * self.y);
             border-radius: 16px;
             background: #2a2433;
