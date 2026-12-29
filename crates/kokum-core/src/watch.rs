@@ -209,8 +209,10 @@ fn identity(root: &Path) -> Option<Identity> {
     }
     #[cfg(not(unix))]
     {
-        drop(meta);
-        Some((0, 0))
+        // When it was made; without that, every folder there looks the same.
+        let made = meta.created().ok().and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok());
+        let made = made.unwrap_or_default();
+        Some((made.as_secs(), made.subsec_nanos().into()))
     }
 }
 

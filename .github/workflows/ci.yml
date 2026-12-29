@@ -74,11 +74,15 @@ jobs:
           "$(cygpath "$lib")" -nologo -machine:x64 -def:libmpv/libmpv-2.def -out:libmpv/mpv.lib
           echo "RUSTFLAGS=-L native=$(cygpath -m "$PWD/libmpv")" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo clippy --locked --workspace --all-targets --keep-going -- -D warnings
+      # From here on, one failure doesn't hide the next.
       - run: cargo test --locked --workspace --no-run
+        if: ${{ !cancelled() }}
       - name: Tests
+        if: ${{ !cancelled() }}
         run: PATH=$(cygpath "$UCRT")/bin:$PATH cargo test --locked --workspace --no-fail-fast
       - name: Show the demo
+        if: ${{ !cancelled() }}
         # The system has no OpenGL.
         env:
           SLINT_BACKEND: winit-software
@@ -89,7 +93,8 @@ jobs:
           for page in home mini equalizer; do
             timeout 60 target/debug/kokum.exe --page $page --screenshot pictures/$page.png
           done
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-pictures
           path: pictures
