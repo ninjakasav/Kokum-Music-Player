@@ -87,7 +87,7 @@ fn local_folder_scans_incrementally_and_removes_deleted_files() {
     let track = library.db().tracks(&TrackQuery::Search("ann on".into()), None).unwrap().remove(0);
     assert_eq!((track.title.as_str(), track.duration_ms), ("One", 1000));
     assert_eq!(library.artwork(&track, 100).unwrap().unwrap(), b"jpeg");
-    assert!(library.stream(&track).unwrap().location.ends_with("a/one.wav"));
+    assert!(Path::new(&library.stream(&track).unwrap().location).ends_with("a/one.wav"));
 
     // The favorite is local, and a rescan that re-reads the file keeps it.
     set_favorite(&library, &track, true).unwrap();
@@ -1304,7 +1304,7 @@ fn a_moved_folder_keeps_favorites_and_playlists() {
     assert_eq!(sync(&library, id).unwrap(), SyncReport { found: 1, changed: 0, removed: 0, complete: true });
     assert_eq!(titles(&library, TrackQuery::Favorites), ["One"]);
     assert_eq!(in_kokum(&library), pairs(&[("Mix", "One")]));
-    assert!(library.stream(&track).unwrap().location.contains("/new/"));
+    assert!(Path::new(&library.stream(&track).unwrap().location).starts_with(&new));
 }
 
 /// A keychain that is locked from the nth change on, and lets one more through after a failure.

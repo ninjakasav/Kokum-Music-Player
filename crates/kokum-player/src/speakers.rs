@@ -21,7 +21,7 @@ pub struct Speakers {
 }
 
 /// The kinds of speakers that an output has.
-#[cfg_attr(not(target_os = "linux"), expect(dead_code, reason = "only Linux detects them"))]
+#[cfg_attr(not(any(target_os = "linux", test)), expect(dead_code, reason = "only Linux detects them"))]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Pairs {
     pub front: bool,
@@ -30,7 +30,7 @@ pub struct Pairs {
     pub side: bool,
 }
 
-#[cfg_attr(not(target_os = "linux"), expect(dead_code, reason = "only Linux detects them"))]
+#[cfg_attr(not(any(target_os = "linux", test)), expect(dead_code, reason = "only Linux detects them"))]
 impl Pairs {
     pub fn layout(self) -> Option<Layout> {
         // Some call the rear pair of a 5.1 set the side pair.
