@@ -74,12 +74,16 @@ mpv() {
     # Everything that isn't part of Windows, with its license.
     ldd "$files/libmpv-2.dll" | awk 'tolower($3) ~ /^\/ucrt64\// { print $3 }' | sort -u >"$work/needed"
     rm -f "$work/sources"
-    local path package version
+    local path package version name
     while read -r path; do
         cp "$path" "$files"
         read -r package version < <(pacman -Qo "$path" | sed -E 's/.* is owned by //')
-        [[ -d $files/licenses/${package#mingw-w64-ucrt-x86_64-} ]] ||
-            cp -rL "/ucrt64/share/licenses/${package#mingw-w64-ucrt-x86_64-}" "$files/licenses/"
+        name=${package#mingw-w64-ucrt-x86_64-}
+        if [[ -d /ucrt64/share/licenses/$name ]]; then
+            cp -rLT "/ucrt64/share/licenses/$name" "$files/licenses/$name"
+        else
+            cp "packaging/notices/$name.txt" "$files/licenses/"
+        fi
         echo "$package $version" >>"$work/sources"
     done <"$work/needed"
     strip --strip-unneeded "$files"/*.dll
