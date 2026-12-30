@@ -18,6 +18,7 @@ mod sound;
 mod speakers;
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::mpsc::{Sender, channel};
 use std::thread::JoinHandle;
 
@@ -95,6 +96,8 @@ pub struct Snapshot {
 pub struct Options {
     /// Plays without a sound device, in real time; for tests and screenshots.
     pub silent: bool,
+    /// A file with the certificates to trust, where mpv doesn't find the system's by itself.
+    pub certificates: Option<PathBuf>,
 }
 
 type Resolver = dyn Fn(&LibraryTrack) -> Result<StreamSource, String> + Send;

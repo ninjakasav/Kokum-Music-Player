@@ -100,6 +100,37 @@ fn try_mpv<T>(what: &str, result: Result<T, libmpv2::Error>) {
     }
 }
 
+/// An mpv that only plays music, and only what Kokum tells it to.
+fn open(options: &Options) -> Result<Mpv, libmpv2::Error> {
+    Mpv::with_initializer(|init| {
+        // The user's mpv.conf and scripts are for the mpv player, not for Kokum.
+        init.set_option("config", "no")?;
+        // An mpv that was built without scripts doesn't know these.
+        for option in ["load-scripts", "ytdl"] {
+            let _ = init.set_option(option, "no");
+        }
+        init.set_option("terminal", "no")?;
+        init.set_option("idle", "yes")?;
+        init.set_option("vid", "no")?;
+        init.set_option("audio-display", "no")?;
+        init.set_option("audio-client-name", CLIENT_NAME)?;
+        init.set_option("gapless-audio", "weak")?;
+        init.set_option("prefetch-playlist", "yes")?;
+        init.set_option("replaygain", ReplayGain::default().name())?;
+        // By default up to 200 MB of a stream stay in memory. This holds minutes of lossless music;
+        // seeking further asks the server again.
+        init.set_option("demuxer-max-bytes", "24MiB")?;
+        init.set_option("demuxer-max-back-bytes", "8MiB")?;
+        if options.silent {
+            init.set_option("ao", "null")?;
+        }
+        if let Some(file) = options.certificates.as_ref().and_then(|f| f.to_str()) {
+            init.set_option("tls-ca-file", file)?;
+        }
+        Ok(())
+    })
+}
+
 impl Engine {
     pub fn new(
         options: &Options,
@@ -107,30 +138,7 @@ impl Engine {
         resolve: Box<Resolver>,
         on_event: Box<dyn FnMut(Event) + Send>,
     ) -> Result<Self, libmpv2::Error> {
-        let mut mpv = Mpv::with_initializer(|init| {
-            // The user's mpv.conf and scripts are for the mpv player, not for Kokum.
-            init.set_option("config", "no")?;
-            // An mpv that was built without scripts doesn't know these.
-            for option in ["load-scripts", "ytdl"] {
-                let _ = init.set_option(option, "no");
-            }
-            init.set_option("terminal", "no")?;
-            init.set_option("idle", "yes")?;
-            init.set_option("vid", "no")?;
-            init.set_option("audio-display", "no")?;
-            init.set_option("audio-client-name", CLIENT_NAME)?;
-            init.set_option("gapless-audio", "weak")?;
-            init.set_option("prefetch-playlist", "yes")?;
-            init.set_option("replaygain", ReplayGain::default().name())?;
-            // By default up to 200 MB of a stream stay in memory. This holds minutes of lossless music;
-            // seeking further asks the server again.
-            init.set_option("demuxer-max-bytes", "24MiB")?;
-            init.set_option("demuxer-max-back-bytes", "8MiB")?;
-            if options.silent {
-                init.set_option("ao", "null")?;
-            }
-            Ok(())
-        })?;
+        let mut mpv = open(options)?;
         mpv.observe_property("idle-active", Format::Flag, 0)?;
         mpv.observe_property(STREAM_TITLE, Format::String, 0)?;
         if !options.silent {

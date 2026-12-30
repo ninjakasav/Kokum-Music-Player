@@ -171,7 +171,7 @@ pub fn start(
     covers: Option<PathBuf>,
     silent: bool,
 ) -> anyhow::Result<()> {
-    let options = Options { silent };
+    let options = Options { silent, ..Options::default() };
     let playback = Playback::new(library.clone(), &options, |notice| post(move |c| c.notice(notice)))?;
     let artwork = Rc::new(Artwork::new(&library, art::Disk::new(covers), |key, outcome| {
         post(move |c| {

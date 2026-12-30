@@ -196,6 +196,8 @@ export component TextField inherits Rectangle {
     in property <image> icon;
     in property <bool> has-icon;
     in property <bool> secret;
+    // An address or a name: phones don't correct it, or begin it with a capital letter.
+    in property <bool> exact;
     in-out property <string> text <=> input.text;
     callback edited(string);
     callback accepted(string);
@@ -230,6 +232,10 @@ export component TextField inherits Rectangle {
                 vertical-alignment: center;
                 single-line: true;
                 input-type: root.secret ? InputType.password : InputType.text;
+                input-method-hints: {
+                    capitalization: root.exact ? CapitalizationMode.none : CapitalizationMode.sentences,
+                    auto-correct: !root.exact,
+                };
                 selection-background-color: Theme.accent-fill;
                 selection-foreground-color: Theme.on-accent;
                 accessible-label: root.placeholder;

@@ -50,7 +50,7 @@ fn scans_and_plays_every_common_format() {
     let (sender, events) = channel();
     let resolver = library.clone();
     let player = Player::new(
-        &Options { silent: true },
+        &Options { silent: true, ..Options::default() },
         move |t| resolver.stream(t).map_err(|e| e.to_string()),
         move |e| drop(sender.send(e)),
     )
@@ -94,7 +94,7 @@ fn streams_send_their_headers() {
             gain: Some(-3.5),
         })
     };
-    let player = Player::new(&Options { silent: true }, resolve, |_| {}).unwrap();
+    let player = Player::new(&Options { silent: true, ..Options::default() }, resolve, |_| {}).unwrap();
     player.play(vec![remote_track()], 0);
     assert_eq!(header.recv_timeout(Duration::from_secs(5)).unwrap(), TOKEN);
 }
@@ -139,7 +139,7 @@ fn a_long_stream_is_not_downloaded_at_once() {
 
     let (sender, events) = channel();
     let player = Player::new(
-        &Options { silent: true },
+        &Options { silent: true, ..Options::default() },
         move |_| Ok(StreamSource { location: url.clone(), ..Default::default() }),
         move |e| drop(sender.send(e)),
     )

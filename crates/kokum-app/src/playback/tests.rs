@@ -58,7 +58,7 @@ fn ids(tracks: &[LibraryTrack]) -> Vec<i64> {
 
 fn start(library: &Arc<Library>) -> (Playback, Receiver<Notice>) {
     let (sender, notices) = channel();
-    let options = Options { silent: true };
+    let options = Options { silent: true, ..Options::default() };
     let playback = Playback::new(library.clone(), &options, move |notice| drop(sender.send(notice))).unwrap();
     (playback, notices)
 }

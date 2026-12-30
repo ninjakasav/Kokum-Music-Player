@@ -45,7 +45,9 @@ fn player() -> (Player, Receiver<Event>) {
         "unresolvable" => Err("offline".to_string()),
         path => Ok(StreamSource { location: path.into(), ..Default::default() }),
     };
-    let player = Player::new(&Options { silent: true }, resolve, move |e| drop(sender.send(e))).unwrap();
+    let player =
+        Player::new(&Options { silent: true, ..Options::default() }, resolve, move |e| drop(sender.send(e)))
+            .unwrap();
     (player, events)
 }
 
