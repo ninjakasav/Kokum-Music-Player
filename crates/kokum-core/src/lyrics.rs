@@ -1,11 +1,62 @@
 //! Lyrics, with or without times, and the LRC format that they often come in.
 
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+
+use crate::{Result, now};
+
 /// One line. Lines that are sung at the same time, such as a translation, are one with a line break.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LyricsLine {
     /// When it begins. Either every line has a time or none.
     pub ms: Option<u64>,
     pub text: String,
+}
+
+/// When the first and the last line begin, which tells whether lyrics have changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Span {
+    pub first: u64,
+    pub last: u64,
+}
+
+/// A correction by the user, with what it takes to find the track's files. The names are those in the file
+/// that [`export`] writes, which other programs read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Offset {
+    /// To be added to every time.
+    pub offset_ms: i64,
+    /// Those of the lyrics that it is for; `None` if they weren't shown since this is kept.
+    pub first_line_ms: Option<i64>,
+    pub last_line_ms: Option<i64>,
+    pub source: String,
+    pub source_kind: String,
+    /// What the source calls the track: a server's id, or the path in the folder.
+    pub id: String,
+    /// The music file, if the source is a folder.
+    pub path: Option<PathBuf>,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub album_artist: String,
+    pub disc: Option<i64>,
+    pub track: Option<i64>,
+    pub year: Option<i64>,
+    pub duration_ms: i64,
+}
+
+/// Writes the offsets as JSON.
+pub fn export(offsets: &[Offset], path: &Path) -> Result<()> {
+    #[derive(Serialize)]
+    struct File<'a> {
+        format: &'a str,
+        version: u32,
+        exported_at: i64,
+        offsets: &'a [Offset],
+    }
+    let file = File { format: "kokum-lyrics-offsets", version: 1, exported_at: now(), offsets };
+    Ok(std::fs::write(path, serde_json::to_string_pretty(&file)? + "\n")?)
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -73,6 +124,11 @@ impl Lyrics {
 
     pub fn has_times(&self) -> bool {
         self.lines.first().is_some_and(|l| l.ms.is_some())
+    }
+
+    /// `None` for lyrics without times.
+    pub fn span(&self) -> Option<Span> {
+        Some(Span { first: self.lines.first()?.ms?, last: self.lines.last()?.ms? })
     }
 
     /// The line that is sung at this time; none before the first.

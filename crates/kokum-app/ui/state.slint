@@ -496,6 +496,13 @@ export global Lyrics {
     callback load();
     // Goes to the time of a line.
     callback jump(line: int);
+    // How many milliseconds later than written the lines begin; earlier if it is negative.
+    in property <int> offset;
+    callback change-offset(ms: int);
+    // How many tracks have one.
+    in property <int> offsets;
+    // Asks for the file.
+    callback export-offsets();
 }
 
 // Which of a track's loudness values counts.

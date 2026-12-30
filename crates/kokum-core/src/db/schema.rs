@@ -2,8 +2,20 @@
 //! changes; `tests/data` has a library to try them on.
 
 /// The version of a library is the number of steps it has taken.
-pub(super) const STEPS: &[&str] =
-    &[SCHEMA, PREFERENCES, STATIONS, ARTISTS, PICTURES, MASTERS, TRAITS, PLAYS, SMART, OFFLINE];
+pub(super) const STEPS: &[&str] = &[
+    SCHEMA,
+    PREFERENCES,
+    STATIONS,
+    ARTISTS,
+    PICTURES,
+    MASTERS,
+    TRAITS,
+    PLAYS,
+    SMART,
+    OFFLINE,
+    OFFSETS,
+    SPANS,
+];
 
 const SCHEMA: &str = r#"
 CREATE TABLE sources (
@@ -279,4 +291,23 @@ CREATE TABLE offline_files (
     PRIMARY KEY (source_id, remote_id)
 ) WITHOUT ROWID;
 PRAGMA user_version = 10;
+";
+
+/// Added in version 11: how much later the lyrics of a track begin than they say.
+const OFFSETS: &str = "
+CREATE TABLE lyrics_offsets (
+    -- By the source's own id, like what is kept offline.
+    source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+    remote_id TEXT NOT NULL,
+    ms INTEGER NOT NULL,
+    PRIMARY KEY (source_id, remote_id)
+) WITHOUT ROWID;
+PRAGMA user_version = 11;
+";
+
+/// Added in version 12: when the first and the last line of the lyrics began that an offset is for.
+const SPANS: &str = "
+ALTER TABLE lyrics_offsets ADD COLUMN first_ms INTEGER;
+ALTER TABLE lyrics_offsets ADD COLUMN last_ms INTEGER;
+PRAGMA user_version = 12;
 ";

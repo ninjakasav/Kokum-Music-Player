@@ -314,6 +314,13 @@ pub fn present(page: Option<&str>) {
                 c.shuffle_list();
             }
             "lyrics" | "lyrics-plain" | "lyrics-none" => c.show_lyrics(true),
+            "lyrics-offset" => {
+                c.show_lyrics(true);
+                // As soon as they are there, as the buttons do it.
+                slint::Timer::single_shot(std::time::Duration::from_millis(300), || {
+                    post(|c| c.change_offset(-10_500));
+                });
+            }
             "sources" => c.open_settings(SettingsTab::Sources),
             // A server that isn't there: saving a new address fails.
             "edit-source" => {

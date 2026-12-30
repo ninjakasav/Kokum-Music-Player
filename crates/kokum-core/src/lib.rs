@@ -28,7 +28,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub use error::{Error, Result};
 pub use find::{Finder, Found};
 pub use library::{CopyEnd, CopyNews, FavoriteChange, Library, PlaylistServers, SyncReport};
-pub use lyrics::{Lyrics, LyricsLine};
+pub use lyrics::{Lyrics, LyricsLine, Span};
 pub use model::*;
 pub use moves::Move;
 pub use offline::Want;
