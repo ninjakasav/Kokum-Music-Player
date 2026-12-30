@@ -162,6 +162,7 @@ impl Controller {
         });
         tray.set_has_track(app.get_has_track());
         tray.set_playing(app.get_playing());
+        tray.set_muted(app.get_muted() || app.get_volume() <= 0.0);
         tray.set_window_shown(self.window.on_screen());
     }
 

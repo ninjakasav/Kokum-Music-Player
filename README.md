@@ -74,7 +74,7 @@ Kokum is a native program written in Rust, with [Slint](https://slint.dev) for t
 - Smart playlists: say what you want, such as Hindi songs from the 90s that you haven't played for a month
 - Playlists and stations with your own artwork, from a right click
 - An accent color that follows the album art, or any color you like
-- Home sections you can expand or hide, and a tray icon
+- Home sections you can expand or hide, and a tray icon that shows if Kokum plays, is paused or is muted
 - Looks for updates when you ask, or once a day if you turn that on in Settings, under About, and links to
   the file for the way you installed it
 

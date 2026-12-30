@@ -152,6 +152,7 @@ impl Controller {
 
     pub(super) fn set_volume(&self, volume: f32) {
         self.player.set_volume(volume);
+        self.update_tray();
         self.volume_timer.start(slint::TimerMode::SingleShot, Duration::from_secs(1), || {
             post(|c| c.save(c.volume()));
         });
