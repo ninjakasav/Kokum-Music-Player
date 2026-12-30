@@ -7,6 +7,38 @@ export component Label inherits Text {
     vertical-alignment: center;
 }
 
+// Above a field, or between fields.
+export component Caption inherits Label {
+    font-size: 11px;
+    color: Theme.text-dim;
+}
+
+// The frame of a dialog. Clicks don't go through it.
+export component DialogCard inherits Rectangle {
+    border-radius: 16px;
+    background: Theme.raised;
+    border-width: 1px;
+    border-color: Theme.border;
+    drop-shadow-blur: 32px;
+    drop-shadow-color: #00000080;
+    accessible-role: groupbox;
+    TouchArea { }
+    @children
+}
+
+component FavoriteMark inherits VerticalLayout {
+    alignment: center;
+    Image {
+        source: @image-url("icons/heart-small.svg");
+        width: 12px;
+        height: 12px;
+        image-fit: contain;
+        colorize: Theme.accent;
+        accessible-role: image;
+        accessible-label: "Favorite";
+    }
+}
+
 // An arrow for what is kept offline; faint until the copy is there.
 export component OfflineMark inherits VerticalLayout {
     in property <Item> item;
@@ -408,7 +440,6 @@ export component TrackLinks inherits Rectangle {
 export component MediaRow inherits Rectangle {
     in property <Item> item;
     in property <length> art-size: 56px;
-    in property <length> inset: 6px;
     in property <color> fill: Theme.surface-1;
     in property <bool> current;
     in property <bool> show-plays;
@@ -429,8 +460,8 @@ export component MediaRow inherits Rectangle {
     // Around the content, so that links come first.
     area := TouchArea {
         HorizontalLayout {
-            padding-left: root.inset;
-            padding-right: root.inset;
+            padding-left: 6px;
+            padding-right: 6px;
             spacing: 10px;
             VerticalLayout {
                 alignment: center;
@@ -459,19 +490,8 @@ export component MediaRow inherits Rectangle {
                     color: Theme.text-faint;
                 }
             }
-            if root.item.offline != OfflineState.local && root.item.offline != OfflineState.remote: OfflineMark { item: root.item; }
-            if root.item.favorite: VerticalLayout {
-                alignment: center;
-                Image {
-                    source: @image-url("icons/heart-small.svg");
-                    width: 12px;
-                    height: 12px;
-                    image-fit: contain;
-                    colorize: Theme.accent;
-                    accessible-role: image;
-                    accessible-label: "Favorite";
-                }
-            }
+            if App.has-offline-mark(root.item): OfflineMark { item: root.item; }
+            if root.item.favorite: FavoriteMark { }
             if root.show-plays && root.item.plays != "": Label {
                 text: root.item.plays;
                 font-size: 11px;
@@ -636,19 +656,11 @@ export component CompactRow inherits Rectangle {
             }
             HorizontalLayout {
                 width: 12px;
-                if root.item.offline != OfflineState.local && root.item.offline != OfflineState.remote: OfflineMark { item: root.item; }
+                if App.has-offline-mark(root.item): OfflineMark { item: root.item; }
             }
-            VerticalLayout {
+            HorizontalLayout {
                 width: 12px;
-                alignment: center;
-                if root.item.favorite: Image {
-                    source: @image-url("icons/heart-small.svg");
-                    height: 12px;
-                    image-fit: contain;
-                    colorize: Theme.accent;
-                    accessible-role: image;
-                    accessible-label: "Favorite";
-                }
+                if root.item.favorite: FavoriteMark { }
             }
             Label {
                 width: 56px;
@@ -712,19 +724,8 @@ export component MediaCard inherits Rectangle {
                 font-weight: 500;
                 color: root.current ? Theme.accent : Theme.text;
             }
-            if root.item.offline != OfflineState.local && root.item.offline != OfflineState.remote: OfflineMark { item: root.item; }
-            if root.item.favorite: VerticalLayout {
-                alignment: center;
-                Image {
-                    source: @image-url("icons/heart-small.svg");
-                    width: 12px;
-                    height: 12px;
-                    image-fit: contain;
-                    colorize: Theme.accent;
-                    accessible-role: image;
-                    accessible-label: "Favorite";
-                }
-            }
+            if App.has-offline-mark(root.item): OfflineMark { item: root.item; }
+            if root.item.favorite: FavoriteMark { }
         }
         if root.links: TrackLinks {
             x: 0;

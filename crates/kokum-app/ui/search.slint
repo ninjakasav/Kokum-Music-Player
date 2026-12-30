@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { Find, Theme } from "state.slint";
-import { Label, MediaRow, TextField } from "widgets.slint";
+import { DialogCard, Label, MediaRow, TextField } from "widgets.slint";
 import { TrackMenu } from "track-menu.slint";
 
 // One search for everything, over any page. The arrow keys choose, Enter opens.
@@ -43,19 +43,11 @@ export component SearchLayer inherits Rectangle {
             }
             return accept;
         }
-        card := Rectangle {
+        card := DialogCard {
             y: 72px;
             width: min(600px, root.width - 32px);
             height: min(content.preferred-height, root.height - 2 * self.y);
-            border-radius: 16px;
-            background: #2a2433;
-            border-width: 1px;
-            border-color: Theme.border;
-            drop-shadow-blur: 32px;
-            drop-shadow-color: #00000080;
-            accessible-role: groupbox;
             accessible-label: "Search everything";
-            TouchArea { }
             content := VerticalLayout {
                 padding: 12px;
                 spacing: 8px;

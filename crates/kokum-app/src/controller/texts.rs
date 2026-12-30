@@ -1,9 +1,7 @@
 //! Sentences that the interface shows.
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use kokum_core::db::Source;
-use kokum_core::{CopyEnd, Error, LibraryTrack, PlaylistServers, PlaylistSync};
+use kokum_core::{CopyEnd, Error, LibraryTrack, PlaylistServers, PlaylistSync, now};
 
 use crate::model::count;
 
@@ -157,10 +155,7 @@ pub(super) fn playlist_status(mode: PlaylistSync, source: &Source) -> String {
     match (mode, &source.playlists_error, source.playlists_synced_at) {
         (PlaylistSync::Off, ..) => format!("{count}, not synced"),
         (_, Some(error), _) => format!("{count}. {error}"),
-        (_, None, Some(at)) => {
-            let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
-            format!("{count}, synced {}", ago(now - at))
-        }
+        (_, None, Some(at)) => format!("{count}, synced {}", ago(now() - at)),
         (_, None, None) => count,
     }
 }

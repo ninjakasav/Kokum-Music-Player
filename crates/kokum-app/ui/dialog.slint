@@ -1,15 +1,10 @@
 import { App, Dialog, Smart, Theme } from "state.slint";
-import { Label, PillButton, TextField } from "widgets.slint";
+import { Caption, DialogCard, Label, PillButton, TextField } from "widgets.slint";
 
 component Note inherits Text {
     color: Theme.text-dim;
     font-size: 12px;
     wrap: word-wrap;
-}
-
-component Caption inherits Label {
-    font-size: 11px;
-    color: Theme.text-dim;
 }
 
 // Asks for a station's or playlist's data, or whether to remove something.
@@ -42,18 +37,10 @@ export component DialogLayer inherits Rectangle {
             }
             return accept;
         }
-        card := Rectangle {
+        card := DialogCard {
             width: 420px;
             height: content.preferred-height;
-            border-radius: 16px;
-            background: #2a2433;
-            border-width: 1px;
-            border-color: Theme.border;
-            drop-shadow-blur: 32px;
-            drop-shadow-color: #00000080;
-            accessible-role: groupbox;
             accessible-label: title.text;
-            TouchArea { }
             content := VerticalLayout {
                 padding: 20px;
                 spacing: 14px;

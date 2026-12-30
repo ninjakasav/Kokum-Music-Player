@@ -1,7 +1,7 @@
 //! Looks for a newer Kokum, and shows where to get it.
 
 use std::cell::Cell;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use kokum_core::update::{self, Release};
 
@@ -116,7 +116,7 @@ impl Controller {
 }
 
 fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |t| t.as_secs())
+    kokum_core::now() as u64
 }
 
 /// Also if the clock was wrong and the last time is in the future.

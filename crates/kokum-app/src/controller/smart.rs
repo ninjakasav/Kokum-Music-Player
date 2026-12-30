@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use kokum_core::db::Db;
 use kokum_core::smart::{Rules, SmartEntry, SmartPlaylist};
-use kokum_core::{Library, LibraryTrack, Result, TrackQuery};
+use kokum_core::{Library, Result, TrackQuery};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::Controller;
@@ -106,12 +106,7 @@ impl Controller {
             let Some(id) = open.filter(|_| c.open_smart_id() == open) else { return };
             let Some(playlist) = c.smart_playlist(id) else { return c.navigate(Page::Home) };
             c.show_smart_note(&playlist, choices);
-            let ids = |tracks: &[LibraryTrack]| tracks.iter().map(|t| t.id).collect::<Vec<_>>();
-            if ids(&tracks) == ids(&c.browser.all_tracks()) {
-                c.title(&playlist.name);
-            } else {
-                c.show_tracks(&playlist.name, TrackQuery::Smart(id));
-            }
+            c.refresh_tracks(&playlist.name, &tracks, TrackQuery::Smart(id));
         });
     }
 

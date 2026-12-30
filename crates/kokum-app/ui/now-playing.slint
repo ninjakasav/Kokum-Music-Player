@@ -1,8 +1,8 @@
 // Where the player is in the full window: at the right, or below everything if there is little room.
 
 import { App, Lyrics, Theme } from "state.slint";
-import { Art, IconButton, Label, PillButton, Slider, TrackLinks } from "widgets.slint";
-import { FavoriteButton, NowPlaying, Transport } from "player.slint";
+import { Art, IconButton, Label, PillButton, TrackLinks } from "widgets.slint";
+import { FavoriteButton, NowPlaying, PositionSlider, Transport } from "player.slint";
 import { MuteButton, VolumeSlider } from "volume.slint";
 import { SleepButton } from "sleep.slint";
 
@@ -70,12 +70,7 @@ export component PlayerBar inherits Rectangle {
             VerticalLayout {
                 horizontal-stretch: 1;
                 alignment: center;
-                Slider {
-                    label: "Position";
-                    enabled: App.has-track && !App.live;
-                    value: App.duration-ms > 0 ? App.position-ms / App.duration-ms : 0;
-                    moved(value) => { App.seek(value * App.duration-ms); }
-                }
+                PositionSlider { }
             }
             Label {
                 text: App.duration-text;

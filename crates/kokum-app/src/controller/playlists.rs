@@ -59,12 +59,7 @@ impl Controller {
                 return;
             }
             let Some(playlist) = playlist else { return c.navigate(Page::Home) };
-            let ids = |tracks: &[LibraryTrack]| tracks.iter().map(|t| t.id).collect::<Vec<_>>();
-            if ids(&tracks) == ids(&c.browser.all_tracks()) {
-                c.title(&playlist.name);
-            } else {
-                c.show_tracks(&playlist.name, TrackQuery::Playlist(id));
-            }
+            c.refresh_tracks(&playlist.name, &tracks, TrackQuery::Playlist(id));
         });
     }
 

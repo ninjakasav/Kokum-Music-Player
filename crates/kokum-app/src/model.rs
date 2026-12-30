@@ -229,19 +229,26 @@ impl ItemModel {
         model
     }
 
-    pub fn tracks(&self) -> Vec<LibraryTrack> {
+    /// No tracks if the rows are something else.
+    fn with_tracks<T>(&self, f: impl FnOnce(&[LibraryTrack]) -> T) -> T {
         match &*self.rows.borrow() {
-            Rows::Tracks(t) => t.clone(),
-            Rows::Groups(_) | Rows::Playlists(_) | Rows::Smart(_) | Rows::Stations(_) => Vec::new(),
+            Rows::Tracks(tracks) => f(tracks),
+            Rows::Groups(_) | Rows::Playlists(_) | Rows::Smart(_) | Rows::Stations(_) => f(&[]),
         }
+    }
+
+    pub fn tracks(&self) -> Vec<LibraryTrack> {
+        self.with_tracks(<[_]>::to_vec)
     }
 
     /// The tracks' ids.
     pub fn ids(&self) -> Vec<i64> {
-        match &*self.rows.borrow() {
-            Rows::Tracks(t) => t.iter().map(|t| t.id).collect(),
-            Rows::Groups(_) | Rows::Playlists(_) | Rows::Smart(_) | Rows::Stations(_) => Vec::new(),
-        }
+        self.with_tracks(|tracks| tracks.iter().map(|t| t.id).collect())
+    }
+
+    /// Whether these are its tracks, in this order. They may have changed otherwise.
+    pub fn has_same(&self, tracks: &[LibraryTrack]) -> bool {
+        self.with_tracks(|own| own.iter().map(|t| t.id).eq(tracks.iter().map(|t| t.id)))
     }
 
     /// Marks these tracks, and no others.
@@ -498,17 +505,17 @@ mod tests {
         }
         assert!(!queue.row_data(0).unwrap().favorite);
         // Moved, and replaced by as many others.
-        let ids = |model: &ItemModel| model.tracks().iter().map(|t| t.id).collect::<Vec<_>>();
         let moving = ItemModel::new(Rows::Tracks([1, 2, 3, 4].map(track).into()), &artwork);
         let step = |track, from, to| Move { track, from, to };
         moving.select(&HashSet::from([4, 2, 9]));
         assert_eq!(moving.move_track(step(2, 1, 3)), Some(0));
         assert_eq!(moving.move_track(step(4, 2, 0)), Some(0));
-        assert_eq!(ids(&moving), [4, 1, 3, 2]);
+        assert_eq!(moving.ids(), [4, 1, 3, 2]);
         assert!(moving.move_track(step(4, 1, 0)).is_none() && moving.move_track(step(2, 3, 4)).is_none());
         assert_eq!([0, 1, 3].map(|row| moving.row_data(row).unwrap().selected), [true, false, true]);
         assert!(!moving.replace_tracks(&[track(1)]) && moving.replace_tracks(&[5, 1, 3, 6].map(track)));
-        assert_eq!(ids(&moving), [5, 1, 3, 6]);
+        assert_eq!(moving.ids(), [5, 1, 3, 6]);
+        assert!(moving.has_same(&[5, 1, 3, 6].map(track)) && !moving.has_same(&[5, 1, 6, 3].map(track)));
         let group = |name: &str| Group {
             name: name.into(),
             artist: String::new(),

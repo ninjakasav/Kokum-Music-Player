@@ -2,6 +2,7 @@
 
 import { App, Entry, EntryAction, Item, Offline, OfflineState, Page, Smart, Theme } from "state.slint";
 import { IconButton, Label, MediaRow, NavItem } from "widgets.slint";
+import { Hint } from "setting.slint";
 
 export component Line inherits Rectangle {
     height: 1px;
@@ -52,12 +53,6 @@ component ListHeading inherits Rectangle {
             clicked => { root.add(); }
         }
     }
-}
-
-component Hint inherits Text {
-    color: Theme.text-faint;
-    font-size: 12px;
-    wrap: word-wrap;
 }
 
 // A playlist or station, with a menu for the right mouse button.
@@ -263,7 +258,7 @@ export component ListsLayer inherits Rectangle {
         y: root.top;
         width: 252px;
         height: root.height - root.top - root.bottom;
-        background: #2a2433;
+        background: Theme.raised;
         // Clicks between the rows stay here.
         TouchArea { }
         VerticalLayout {

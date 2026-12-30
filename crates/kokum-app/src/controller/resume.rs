@@ -57,15 +57,7 @@ impl Controller {
 
     /// Shows the track that waits to be played.
     pub(super) fn restored(&self, track: LibraryTrack, ms: u64) {
-        self.with_app(|app| {
-            app.set_now(self.item_now(&track));
-            app.set_live(track.is_radio());
-            app.set_has_track(true);
-            app.set_playing(false);
-        });
-        if let Some(media) = &mut *self.media.borrow_mut() {
-            media.track(&track);
-        }
+        self.show_now(&track, false);
         *self.listening.borrow_mut() = Listening::to(track.clone(), ms);
         self.load_lyrics();
         self.position(ms, track.duration_ms);

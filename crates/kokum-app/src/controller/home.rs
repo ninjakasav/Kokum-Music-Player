@@ -1,6 +1,6 @@
 //! Home's sections, the one that fills the page, and the sidebar's recent albums.
 
-use kokum_core::{Library, LibraryTrack, Result, TrackQuery};
+use kokum_core::{Library, Result, TrackQuery};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use super::{Controller, HIDDEN_SECTIONS, Hidden, HomeSection, SECTIONS};
@@ -108,8 +108,7 @@ impl Controller {
         else {
             return app.set_expanded("".into());
         };
-        let ids = |tracks: &[LibraryTrack]| tracks.iter().map(|t| t.id).collect::<Vec<_>>();
-        if ids(&self.expanded.borrow().tracks()) == ids(&tracks) {
+        if self.expanded.borrow().has_same(&tracks) {
             crate::model::tracks_changed(&tracks);
         } else {
             *self.expanded.borrow_mut() = ItemModel::new(Rows::Tracks(tracks), &self.artwork);

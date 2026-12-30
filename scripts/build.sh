@@ -64,7 +64,8 @@ cargo build --release --locked --package kokum-app
 
 name=kokum-$version-linux-$machine
 files=$CARGO_TARGET_DIR/$name
-rm -rf "$files"
+# Also the folders of older versions.
+rm -rf "$CARGO_TARGET_DIR"/kokum-*-linux-"$machine"
 mkdir -p "$files" dist
 install -m755 "$CARGO_TARGET_DIR/release/kokum" packaging/install.sh "$files"
 install -m644 packaging/kokum.svg packaging/kokum.desktop README.md LICENSE THIRD-PARTY-LICENSES.txt "$files"

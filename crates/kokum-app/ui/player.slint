@@ -60,6 +60,14 @@ component RoundButton inherits IconButton {
     enabled: App.has-track;
 }
 
+// How far the track is.
+export component PositionSlider inherits Slider {
+    label: "Position";
+    enabled: App.has-track && !App.live;
+    value: App.duration-ms > 0 ? App.position-ms / App.duration-ms : 0;
+    moved(value) => { App.seek(value * App.duration-ms); }
+}
+
 // Ten seconds back or forward: the number is inside the icon's arrow.
 component JumpButton inherits RoundButton {
     width: 48px;
@@ -274,13 +282,7 @@ export component NowPlaying inherits VerticalLayout {
         }
         VerticalLayout {
             alignment: center;
-            Slider {
-                width: root.bar-width;
-                label: "Position";
-                enabled: App.has-track && !App.live;
-                value: App.duration-ms > 0 ? App.position-ms / App.duration-ms : 0;
-                moved(value) => { App.seek(value * App.duration-ms); }
-            }
+            PositionSlider { width: root.bar-width; }
         }
         Label {
             min-width: 24px;

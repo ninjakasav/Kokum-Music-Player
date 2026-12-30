@@ -134,15 +134,7 @@ impl Controller {
 
     fn track_started(&self, track: LibraryTrack) {
         let changed = self.listening.borrow().id() != Some(track.id);
-        self.with_app(|app| {
-            app.set_now(self.item_now(&track));
-            app.set_live(track.is_radio());
-            app.set_has_track(true);
-            app.set_playing(true);
-        });
-        if let Some(media) = &mut *self.media.borrow_mut() {
-            media.track(&track);
-        }
+        self.show_now(&track, true);
         if !track.is_radio() {
             let skipped = self.listening.borrow().skipped();
             self.autoplay.borrow_mut().started(track.id, skipped);
@@ -158,6 +150,19 @@ impl Controller {
         self.report(track, PlaybackReport::Started);
         if changed && self.is_on(Page::Home) {
             self.refresh_home(false);
+        }
+    }
+
+    /// Shows the current track here and in the system's controls.
+    pub(super) fn show_now(&self, track: &LibraryTrack, playing: bool) {
+        self.with_app(|app| {
+            app.set_now(self.item_now(track));
+            app.set_live(track.is_radio());
+            app.set_has_track(true);
+            app.set_playing(playing);
+        });
+        if let Some(media) = &mut *self.media.borrow_mut() {
+            media.track(track);
         }
     }
 

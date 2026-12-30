@@ -1,13 +1,8 @@
 import { ScrollView } from "std-widgets.slint";
 import { App, RuleInput, RuleItem, Smart, Theme } from "state.slint";
-import { IconButton, Label, PillButton, TextField } from "widgets.slint";
+import { Caption, DialogCard, IconButton, Label, PillButton, TextField } from "widgets.slint";
 import { Dropdown } from "dropdown.slint";
 import { ListPage } from "pages.slint";
-
-component Caption inherits Label {
-    font-size: 11px;
-    color: Theme.text-dim;
-}
 
 component RuleRow inherits HorizontalLayout {
     in property <RuleItem> rule;
@@ -90,16 +85,9 @@ export component SmartLayer inherits Rectangle {
             }
             return accept;
         }
-        Rectangle {
+        DialogCard {
             width: min(620px, root.width - 32px);
             height: content.preferred-height;
-            border-radius: 16px;
-            background: #2a2433;
-            border-width: 1px;
-            border-color: Theme.border;
-            drop-shadow-blur: 32px;
-            drop-shadow-color: #00000080;
-            accessible-role: groupbox;
             accessible-label: title.text;
             content := VerticalLayout {
                 padding: 20px;

@@ -139,6 +139,10 @@ export enum TrackAction { favorite, play-next, play-last, keep-offline, remove-f
 export enum Dialog { none, new-station, edit-station, new-playlist, rename-playlist, remove-station, remove-playlist, remove-smart, delete-history, remove-copies }
 
 export global App {
+    // Whether it is kept offline, or will be.
+    public pure function has-offline-mark(item: Item) -> bool {
+        item.offline != OfflineState.local && item.offline != OfflineState.remote
+    }
     in-out property <Page> page: home;
     // The window has the mini player's size.
     in-out property <bool> mini;
@@ -653,6 +657,8 @@ export global Theme {
     in property <color> on-accent: white;
     out property <color> accent-soft: self.accent.with-alpha(0.15);
     out property <color> panel: #12141cbf;
+    // Dialogs, menus and what else lies over a page.
+    out property <color> raised: #2a2433;
     out property <color> border: #ffffff1f;
     out property <color> text: #ffffffe6;
     out property <color> text-dim: #ffffff99;

@@ -44,11 +44,6 @@ impl Browser {
         self.list.borrow().tracks()
     }
 
-    /// Also those that the search hides.
-    pub(super) fn all_tracks(&self) -> Vec<LibraryTrack> {
-        self.whole.borrow().tracks()
-    }
-
     pub(super) fn shown(&self) -> Rc<ItemModel> {
         self.list.borrow().clone()
     }
@@ -147,6 +142,15 @@ impl Controller {
         self.show_list(title, shown, move |library| {
             Ok(Rows::Tracks(library.db().tracks(&query, limit.then_some(500))?))
         });
+    }
+
+    /// Brings an open list up to date. If it still has these tracks, it keeps its place.
+    pub(super) fn refresh_tracks(&self, title: &str, tracks: &[LibraryTrack], query: TrackQuery) {
+        if self.browser.whole.borrow().has_same(tracks) {
+            self.title(title);
+        } else {
+            self.show_tracks(title, query);
+        }
     }
 
     fn show_groups(&self, title: &str, by: GroupBy) {
