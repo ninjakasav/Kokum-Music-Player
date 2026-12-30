@@ -79,6 +79,7 @@ impl Controller {
                 self.refresh_sources();
                 self.refresh_artist_rules();
                 self.refresh_history();
+                self.count_offsets();
             }
             Page::Favorites => {
                 self.show_tracks("Favorites", TrackQuery::Favorites);

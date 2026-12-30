@@ -4,6 +4,7 @@ mod artists;
 mod credits;
 mod find;
 mod history;
+mod lyrics;
 mod merge;
 mod offline;
 mod pictures;

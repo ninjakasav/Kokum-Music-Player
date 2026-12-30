@@ -74,7 +74,7 @@ Kokum is a native program written in Rust, with [Slint](https://slint.dev) for t
 - Smart playlists: say what you want, such as Hindi songs from the 90s that you haven't played for a month
 - Playlists and stations with your own artwork, from a right click
 - An accent color that follows the album art, or any color you like
-- Home sections you can expand or hide, and a tray icon
+- Home sections you can expand or hide, and a tray icon that shows if Kokum plays, is paused or is muted
 - Looks for updates when you ask, or once a day if you turn that on in Settings, under About, and links to
   the file for the way you installed it
 
@@ -236,7 +236,10 @@ Some things that are easy to miss:
   **Move to top**, **Move up** and **Move down**.
 - **Lyrics**, above the cover, shows the words of the current track in place of the page. They come from an
   `.lrc` file beside the track, from its tags, or from your server. Kokum asks no lyrics websites, because
-  they would learn what you listen to.
+  they would learn what you listen to. If the words come too early or too late, **+** shows them half a second
+  later and **−** half a second earlier. Kokum remembers this for the track; a click on the number resets it.
+  When the lyrics themselves change, it starts at zero again. **Export**, in Settings under General, saves these
+  offsets [for other programs](#lyrics-offsets-for-other-programs).
 - The **+** next to Playlists makes a new one, empty or with the tracks in the queue.
 - **Right-click** a playlist or radio station to rename, edit or remove it, or to choose its artwork.
 - **Click** the cover in the player to open its album, or an artist's name to open the artist.
@@ -326,6 +329,46 @@ Uninstalling keeps both folders; delete them if you don't need them. An older ve
 open a library that a newer one has used. Before a new version changes the library, Kokum keeps a copy beside it,
 such as `library.db.v8`. To go back, close Kokum, move `library.db` and any `library.db-wal` and
 `library.db-shm` away, and give the copy the name `library.db`. What you did since then is not in it.
+
+### Lyrics offsets for other programs
+
+The export is a JSON file for programs that correct the lyrics themselves:
+
+```json
+{
+  "format": "kokum-lyrics-offsets",
+  "version": 1,
+  "exported_at": 1798570800,
+  "offsets": [
+    {
+      "offset_ms": 1500,
+      "first_line_ms": 12340,
+      "last_line_ms": 201500,
+      "source": "Home server",
+      "source_kind": "navidrome",
+      "id": "4uLU6hMCjMI75M1A2tKUQC",
+      "path": null,
+      "title": "Midnight Drive",
+      "artist": "Neon Coast",
+      "album": "Midnight Drive EP",
+      "album_artist": "Neon Coast",
+      "disc": 1,
+      "track": 1,
+      "year": 2021,
+      "duration_ms": 222000
+    }
+  ]
+}
+```
+
+- Add `offset_ms` to every time in the lyrics. It is negative if they should begin earlier. The `[offset:]` tag
+  of LRC files counts the other way around.
+- `first_line_ms` and `last_line_ms` are when the first and the last line begin now, with an `[offset:]` tag
+  already counted in. Leave a file alone if its times are others: it was changed since. A line can be empty.
+  Both are `null` if the lyrics weren't shown since Kokum keeps these times.
+- `id` is the server's own id for the track, or the path in the folder; `path` is the music file, if the source
+  is a folder. `disc`, `track` and `year` can be `null`.
+- Kokum forgets an offset when it next shows the changed lyrics. Until then it is still in the export.
 
 ## Platforms
 

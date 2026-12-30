@@ -3,6 +3,8 @@ export component Tray inherits SystemTrayIcon {
     in property <string> song;
     in property <bool> has-track;
     in property <bool> playing;
+    // Nothing can be heard, whether it plays or not.
+    in property <bool> muted;
     in property <bool> window-shown;
     callback icon-clicked();
     callback toggle();
@@ -14,9 +16,11 @@ export component Tray inherits SystemTrayIcon {
     callback quit();
 
     clicked => { root.icon-clicked(); }
-    icon: @image-url("../../../packaging/kokum.svg");
+    // Simpler than Kokum's own icon, as they are only about 22 pixels wide.
+    icon: root.muted ? @image-url("icons/tray-muted.svg")
+        : root.playing ? @image-url("icons/tray-playing.svg") : @image-url("icons/tray-paused.svg");
     title: "Kokum";
-    tooltip: root.has-track ? root.song : "Kokum";
+    tooltip: (root.has-track ? root.song : "Kokum") + (root.muted ? " (muted)" : root.has-track && !root.playing ? " (paused)" : "");
 
     Menu {
         MenuItem {

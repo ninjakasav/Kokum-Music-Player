@@ -1196,6 +1196,86 @@ fn lyrics(library: &Library, title: &str) -> Option<String> {
 }
 
 #[test]
+fn lyrics_offsets_belong_to_one_track() {
+    let dir = tempfile::tempdir().unwrap();
+    for title in ["One", "Two"] {
+        write_wav(&dir.path().join(format!("{title}.wav")), title, "Ann");
+    }
+    let (library, _) = library();
+    let folder = settings(&[("path", dir.path().to_str().unwrap())]);
+    let source = library.add_source("local-folder", "Music", &folder).unwrap();
+    library.sync(source, &mut |_| {}).unwrap();
+    let (one, two) = (track_id(&library, "One"), track_id(&library, "Two"));
+    let span = Span { first: 1000, last: 90_000 };
+    let offsets = || [one, two].map(|id| library.db().lyrics_offset(id, span).unwrap());
+    assert_eq!(offsets(), [0, 0]);
+    library.db().set_lyrics_offset(one, 500, span).unwrap();
+    library.db().set_lyrics_offset(one, -1500, span).unwrap();
+    assert_eq!(offsets(), [-1500, 0]);
+    // A sync leaves it alone.
+    library.sync(source, &mut |_| {}).unwrap();
+    assert_eq!(offsets(), [-1500, 0]);
+    library.db().set_lyrics_offset(two, 500, span).unwrap();
+
+    let file = dir.path().join("offsets.json");
+    lyrics::export(&library.db().lyrics_offsets().unwrap(), &file).unwrap();
+    let file: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    assert_eq!((&file["format"], &file["version"]), (&"kokum-lyrics-offsets".into(), &1.into()));
+    let first = &file["offsets"][0];
+    assert_eq!((&first["title"], &first["id"]), (&"One".into(), &"One.wav".into()));
+    assert_eq!(first["path"].as_str().map(Path::new), Some(dir.path().join("One.wav").as_path()));
+    assert_eq!(
+        [&first["offset_ms"], &first["first_line_ms"], &first["last_line_ms"]],
+        [-1500, 1000, 90_000].map(serde_json::Value::from).each_ref()
+    );
+    assert_eq!(file["offsets"].as_array().unwrap().len(), 2);
+
+    library.db().set_lyrics_offset(one, 0, span).unwrap();
+    assert_eq!(offsets(), [0, 500]);
+    // The lyrics were corrected at their source: the offset is gone, also for the old ones.
+    let corrected = Span { first: 1500, last: 90_500 };
+    assert_eq!(library.db().lyrics_offset(two, corrected).unwrap(), 0);
+    assert_eq!(offsets(), [0, 0]);
+    assert!(library.db().lyrics_offsets().unwrap().is_empty());
+}
+
+/// Offsets from the days when only they were kept.
+#[test]
+fn lyrics_offsets_without_times_get_them() {
+    let dir = tempfile::tempdir().unwrap();
+    write_wav(&dir.path().join("One.wav"), "One", "Ann");
+    let path = dir.path().join("library.db");
+    let open = || {
+        Library::new(
+            Db::open(&path).unwrap(),
+            ProviderRegistry::with_builtin(),
+            Arc::new(MemorySecrets::default()),
+        )
+    };
+    let library = open();
+    let folder = settings(&[("path", dir.path().to_str().unwrap())]);
+    let source = library.add_source("local-folder", "Music", &folder).unwrap();
+    library.sync(source, &mut |_| {}).unwrap();
+    let one = track_id(&library, "One");
+    library.db().set_lyrics_offset(one, 2000, Span { first: 0, last: 0 }).unwrap();
+    drop(library);
+    let old = rusqlite::Connection::open(&path).unwrap();
+    old.execute_batch(
+        "ALTER TABLE lyrics_offsets DROP COLUMN first_ms; ALTER TABLE lyrics_offsets DROP COLUMN last_ms;
+         PRAGMA user_version = 11;",
+    )
+    .unwrap();
+    drop(old);
+    let library = open();
+    assert_eq!(library.db().lyrics_offsets().unwrap()[0].first_line_ms, None);
+    // Whatever is shown first is what it was made for.
+    let span = Span { first: 1000, last: 90_000 };
+    assert_eq!(library.db().lyrics_offset(one, span).unwrap(), 2000);
+    assert_eq!(library.db().lyrics_offsets().unwrap()[0].last_line_ms, Some(90_000));
+    assert_eq!(library.db().lyrics_offset(one, Span { last: 1, ..span }).unwrap(), 0);
+}
+
+#[test]
 fn lyrics_of_files_come_from_beside_them_or_from_their_tags() {
     use lofty::config::WriteOptions;
     use lofty::tag::{ItemKey, Tag, TagExt, TagType};
@@ -1393,7 +1473,7 @@ fn long_playlists_change_in_parts() {
 }
 
 /// Takes a library back to the tables of version 5.
-const VERSION_5: &str = "DROP TABLE offline_wants; DROP TABLE offline_files; DROP TABLE smart_playlists;
+const VERSION_5: &str = "DROP TABLE lyrics_offsets; DROP TABLE offline_wants; DROP TABLE offline_files; DROP TABLE smart_playlists;
     DROP TABLE plays;
     ALTER TABLE tracks DROP COLUMN genres; ALTER TABLE tracks DROP COLUMN moods;
     ALTER TABLE tracks DROP COLUMN language; ALTER TABLE tracks DROP COLUMN isrc;

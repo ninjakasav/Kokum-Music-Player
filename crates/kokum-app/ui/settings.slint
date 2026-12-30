@@ -1,5 +1,5 @@
 import { ListView } from "std-widgets.slint";
-import { App, CloseAction, History, SettingsTab, StartAction, Theme, VisualizerMode } from "state.slint";
+import { App, CloseAction, History, Lyrics, SettingsTab, StartAction, Theme, VisualizerMode } from "state.slint";
 import { Label, Mark, PillButton, TextField, TextLink } from "widgets.slint";
 import { EqualizerTab } from "equalizer.slint";
 import { Choices, Setting } from "setting.slint";
@@ -59,6 +59,20 @@ component GeneralTab inherits VerticalLayout {
                 text: "Delete history…";
                 enabled: History.plays > 0;
                 clicked => { History.delete(); }
+            }
+        }
+    }
+    Setting {
+        title: "Lyrics offsets";
+        note: (Lyrics.offsets == 0 ? "None yet. Use + and − above the lyrics when they come too early or too late."
+            : Lyrics.offsets == 1 ? "You corrected the lyrics of 1 track." : "You corrected the lyrics of " + Lyrics.offsets + " tracks.")
+            + " The export lists them with what it takes to find each track, for a program that corrects the lyrics themselves.";
+        HorizontalLayout {
+            alignment: start;
+            PillButton {
+                text: "Export…";
+                enabled: Lyrics.offsets > 0;
+                clicked => { Lyrics.export-offsets(); }
             }
         }
     }

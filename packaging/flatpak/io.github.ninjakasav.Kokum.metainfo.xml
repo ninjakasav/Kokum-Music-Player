@@ -40,8 +40,8 @@
     </screenshot>
   </screenshots>
   <branding>
-    <color type="primary" scheme_preference="light">#f3b6dc</color>
-    <color type="primary" scheme_preference="dark">#4a2340</color>
+    <color type="primary" scheme_preference="light">#f8b9c1</color>
+    <color type="primary" scheme_preference="dark">#4a1524</color>
   </branding>
   <content_rating type="oars-1.1"/>
   <releases>
