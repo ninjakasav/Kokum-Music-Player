@@ -12,8 +12,8 @@
 ![Kokum's Home page, with the queue, recent and most played tracks, and the player](docs/screenshot.png)
 
 Kokum is a native program written in Rust, with [Slint](https://slint.dev) for the interface and
-[mpv](https://mpv.io)'s library for playback. There is no web view inside. It runs on Linux; see
-[Platforms](#platforms) for Windows and macOS.
+[mpv](https://mpv.io)'s library for playback. There is no web view inside. It runs on Linux, and
+on Windows as a preview; see [Platforms](#platforms).
 
 **Contents:** [Features](#features) · [Install](#install) · [First steps](#first-steps) ·
 [Keyboard](#keyboard) · [Your data](#your-data) · [Platforms](#platforms) ·
@@ -103,7 +103,7 @@ They are for 64-bit Intel and AMD computers. Pick the one for your system:
 | Older systems, or without installing | `.AppImage` | Debian 12, Ubuntu 24.04, the current Fedora |
 | Any system with Flatpak | `.flatpak` | Arch Linux |
 | Any other Linux | `.tar.gz` | |
-| Windows 10 (1809) or newer | `-setup.exe`, or `.zip` | Only by automated tests |
+| Windows 10 (1809) or newer, as a preview | `-setup.exe`, or `.zip` | Only by automated tests |
 
 > [!NOTE]
 > The `.deb`, `.rpm` and `.tar.gz` need glibc 2.39 and **mpv 0.38**, or newer. Debian 12 and Ubuntu
@@ -112,7 +112,7 @@ They are for 64-bit Intel and AMD computers. Pick the one for your system:
 ### Debian and Ubuntu
 
 ```sh
-sudo apt install ./kokum_0.8.0-1_amd64.deb
+sudo apt install ./kokum_0.8.1-1_amd64.deb
 ```
 
 To remove it: `sudo apt remove kokum`
@@ -120,7 +120,7 @@ To remove it: `sudo apt remove kokum`
 ### Fedora
 
 ```sh
-sudo dnf install ./kokum-0.8.0-1.x86_64.rpm
+sudo dnf install ./kokum-0.8.1-1.x86_64.rpm
 ```
 
 To remove it: `sudo dnf remove kokum`
@@ -128,7 +128,7 @@ To remove it: `sudo dnf remove kokum`
 ### openSUSE
 
 ```sh
-sudo zypper install --allow-unsigned-rpm ./kokum-0.8.0-1.x86_64.rpm
+sudo zypper install --allow-unsigned-rpm ./kokum-0.8.1-1.x86_64.rpm
 ```
 
 To remove it: `sudo zypper remove kokum`
@@ -136,7 +136,7 @@ To remove it: `sudo zypper remove kokum`
 ### Arch Linux
 
 ```sh
-sudo pacman -U kokum-0.8.0-1-x86_64.pkg.tar.zst
+sudo pacman -U kokum-0.8.1-1-x86_64.pkg.tar.zst
 ```
 
 To remove it: `sudo pacman -R kokum`
@@ -146,8 +146,8 @@ To remove it: `sudo pacman -R kokum`
 One file that runs without being installed, on systems with glibc 2.36 or newer:
 
 ```sh
-chmod +x kokum-0.8.0-x86_64.AppImage
-./kokum-0.8.0-x86_64.AppImage
+chmod +x kokum-0.8.1-x86_64.AppImage
+./kokum-0.8.1-x86_64.AppImage
 ```
 
 It uses the same library and settings as the packages above. It adds no menu entry; tools such as
@@ -156,7 +156,7 @@ Gear Lever can do that. To remove it, delete the file.
 ### Flatpak
 
 ```sh
-flatpak install --user ./kokum-0.8.0-x86_64.flatpak
+flatpak install --user ./kokum-0.8.1-x86_64.flatpak
 flatpak run io.github.ninjakasav.Kokum
 ```
 
@@ -176,23 +176,24 @@ To remove it: `flatpak uninstall --user io.github.ninjakasav.Kokum`
 Install mpv's library (libmpv, from mpv 0.38 or newer) with your package manager, then:
 
 ```sh
-tar -xzf kokum-0.8.0-linux-x86_64.tar.gz
-cd kokum-0.8.0-linux-x86_64
+tar -xzf kokum-0.8.1-linux-x86_64.tar.gz
+cd kokum-0.8.1-linux-x86_64
 ./install.sh
 ```
 
 This installs Kokum for you only, in `~/.local`. For everyone, use
 `sudo PREFIX=/usr/local ./install.sh`. To remove it, run the same command with `--uninstall` at the end.
 
-### Windows
+### Windows (preview)
 
 > [!NOTE]
-> Kokum for Windows is new, and has only been tried by automated tests. Please say in the
-> [issues](https://github.com/ninjakasav/Kokum-Music-Player/issues) how it works for you.
+> Kokum for Windows is a preview: only automated tests have tried it so far, and nobody has used it on a real
+> computer. Please say in the [issues](https://github.com/ninjakasav/Kokum-Music-Player/issues) how it works
+> for you.
 
-- **Installer:** open `kokum-0.8.0-windows-x86_64-setup.exe`. It installs Kokum for you only and needs no
+- **Installer:** open `kokum-0.8.1-windows-x86_64-setup.exe`. It installs Kokum for you only and needs no
   administrator. To update Kokum, open the newer one. To remove it, use Windows' settings, under Apps.
-- **Without installing:** unpack `kokum-0.8.0-windows-x86_64.zip` and open `kokum.exe` in its folder. It uses
+- **Without installing:** unpack `kokum-0.8.1-windows-x86_64.zip` and open `kokum.exe` in its folder. It uses
   the same library and settings.
 
 The files aren't signed, so Windows warns that it doesn't know the publisher: choose **More info**, then
@@ -395,7 +396,7 @@ The export is a JSON file for programs that correct the lyrics themselves:
 |---|---|
 | Linux | Works. Developed and used on Arch Linux with KDE Plasma on Wayland. |
 | GNOME | Not tested. The tray icon needs an extension there. |
-| Windows | New. Built, installed and tested automatically, but nobody has reported using it yet. |
+| Windows | Preview. Built, installed and tested automatically, but nobody has reported using it yet. |
 | macOS | Never built or tested. The code is meant to support it, but there are no packages. |
 
 Kokum has been used with a real Navidrome library of over 14,000 tracks. On real servers, Subsonic was
@@ -445,8 +446,8 @@ GitHub checks every push, and builds all packages when something about packaging
 
 1. Raise `version` in `Cargo.toml`, and in the file names in this README. Run `cargo update --workspace`,
    and add the version to the Flatpak's `metainfo.xml` in `packaging/flatpak`.
-2. Commit, then push a tag with the same version: `git tag -a v0.8.0 -m "Kokum 0.8.0"` and
-   `git push origin main v0.8.0`.
+2. Commit, then push a tag with the same version: `git tag -a v0.8.1 -m "Kokum 0.8.1"` and
+   `git push origin main v0.8.1`.
 3. GitHub builds the packages and makes a **draft** release. Write its notes and publish it.
 
 ### Adding a provider
