@@ -58,7 +58,7 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 | P3 | ReplayGain by track, by album or off, from the stream or else from the library. The library's value only makes tracks quieter, as their peak isn't known. Settings shows how many tracks have one. | done; levels measured |
 | P4 | Queue, shuffle, repeat off/all/one, seek, ±10 s, volume. A click on the volume icon mutes and unmutes; moving the slider unmutes. The icon is red while muted, and a message with "Unmute" says so after a start until ten seconds have played. | done |
 | P5 | A track that fails is skipped; a queue where everything fails stops. | done |
-| P6 | Media keys and system media controls. | partial: Linux and macOS; Windows needs the window handle |
+| P6 | Media keys and system media controls. | done on Linux; on Windows only tried by automated tests; not tried on macOS |
 | P7 | The output device can be chosen. While it isn't there, the music goes to the system's default, and returns when it is back. | done; tried with PipeWire and PulseAudio, not on Windows and macOS |
 | P8 | Internet radio: stations are added by address (a stream, HLS, or an M3U/PLS file). They play live, without seeking, show the song they announce, and never count as plays. | done; tried with a local test station |
 | P9 | The queue, the track and the place in it, volume, muting, shuffle and repeat are the same after a restart. Kokum starts paused, and opens nothing until play is pressed. | done |
@@ -75,7 +75,7 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 | U3 | Tracks, albums, artists, genres, favorites, playlists and search, in virtualised lists. | done |
 | U4 | Settings page with tabs: general, appearance, artists, library sources (add, edit, sync, remove, status), and about (version, license, links). Not in the design file; follows its style. | done |
 | U5 | Backdrop from the current cover, blurred once per track rather than live. | done |
-| U6 | Visualizer behind the player: waves, bars or off, in the cover's colors and in time with the sound. Remembered. Costs nothing while paused or off. | done, tried on Linux; not on Windows yet (mpv can't be given the pipe there) |
+| U6 | Visualizer behind the player: waves, bars or off, in the cover's colors and in time with the sound. Remembered. Costs nothing while paused or off. | done, tried on Linux; on Windows only by automated tests |
 | U7 | Lists show as a list, a compact list or a grid; remembered separately for tracks and for albums, artists and genres. | done |
 | U8 | Every Home section, the queue included, expands to fill the page. | done |
 | U9 | Collapsible sidebar lists: playlists, radio stations and recent albums. Remembered. | done |
@@ -108,5 +108,5 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 ## 4. Quality
 
 - Light: no web view, no async runtime, no background polling while idle.
-- Linux, Windows and macOS. Only Linux has been built so far.
+- Linux, Windows and macOS. Linux is in use; Windows is built and tested automatically, without a package; macOS was never built.
 - Network and disk work never runs on the UI thread.

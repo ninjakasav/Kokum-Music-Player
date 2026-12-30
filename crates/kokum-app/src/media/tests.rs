@@ -58,6 +58,8 @@ fn windows_shows_the_track_and_its_buttons_work() {
     let (sender, events) = channel();
     let mut media = Media::with(move |event| drop(sender.send(event))).unwrap();
     let track = LibraryTrack {
+        // Without a source it would be a radio station.
+        source_id: 1,
         title: "Kokum's test".into(),
         artist: "Somebody".into(),
         duration_ms: 200_000,
