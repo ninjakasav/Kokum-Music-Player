@@ -1,18 +1,25 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- A kokum, cut open: its seeds are the bars of a sound. -->
   <defs>
-    <linearGradient id="fruit" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#f472b6"/>
-      <stop offset="0.45" stop-color="#b83a9b"/>
-      <stop offset="1" stop-color="#5b3fd6"/>
+    <linearGradient id="rind" x1="0.2" y1="0" x2="0.7" y2="1">
+      <stop offset="0" stop-color="#ee3450"/>
+      <stop offset="0.5" stop-color="#c01436"/>
+      <stop offset="1" stop-color="#7d0a2c"/>
     </linearGradient>
-    <radialGradient id="shine" cx="0.3" cy="0.22" r="0.5">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.45"/>
-      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    <radialGradient id="flesh" cx="0.45" cy="0.4" r="0.65">
+      <stop offset="0" stop-color="#fff6ee"/>
+      <stop offset="0.7" stop-color="#ffe0dc"/>
+      <stop offset="1" stop-color="#ffb3b8"/>
     </radialGradient>
+    <linearGradient id="sepal" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#a4d65e"/>
+      <stop offset="1" stop-color="#5a9a35"/>
+    </linearGradient>
   </defs>
-  <path d="M128 52C188 40 240 82 240 144C240 204 190 244 128 244C66 244 16 204 16 144C16 82 68 40 128 52Z" fill="url(#fruit)"/>
-  <path d="M128 52C188 40 240 82 240 144C240 204 190 244 128 244C66 244 16 204 16 144C16 82 68 40 128 52Z" fill="url(#shine)"/>
-  <path d="M128 62C128 40 134 24 148 12" fill="none" stroke="#2f9e6b" stroke-width="11" stroke-linecap="round"/>
-  <path d="M126 66C104 72 80 62 70 40C94 32 118 42 126 66ZM130 66C150 74 176 66 188 46C166 34 140 42 130 66Z" fill="#34d399"/>
-  <path d="M72 168V136M100 188V116M128 204V100M156 180V124M184 164V140" fill="none" stroke="#ffffff" stroke-width="15" stroke-linecap="round"/>
+  <path d="M128 42C128 32 130 25 135 18" fill="none" stroke="#5b8a2f" stroke-width="16" stroke-linecap="round"/>
+  <ellipse cx="97" cy="44" rx="33" ry="17" transform="rotate(-14 97 44)" fill="url(#sepal)"/>
+  <ellipse cx="159" cy="44" rx="33" ry="17" transform="rotate(14 159 44)" fill="url(#sepal)"/>
+  <circle cx="128" cy="142" r="106" fill="url(#rind)"/>
+  <circle cx="128" cy="142" r="82" fill="url(#flesh)"/>
+  <path d="M74 121C83 121 83.5 132.6 83.5 142C83.5 151.4 83 163 74 163C65 163 64.5 151.4 64.5 142C64.5 132.6 65 121 74 121ZM101 102C110 102 110.5 124 110.5 142C110.5 160 110 182 101 182C92 182 91.5 160 91.5 142C91.5 124 92 102 101 102ZM128 85C137 85 137.5 116.3 137.5 142C137.5 167.7 137 199 128 199C119 199 118.5 167.7 118.5 142C118.5 116.3 119 85 128 85ZM155 108C164 108 164.5 126.7 164.5 142C164.5 157.3 164 176 155 176C146 176 145.5 157.3 145.5 142C145.5 126.7 146 108 155 108ZM182 124C191 124 191.5 133.9 191.5 142C191.5 150.1 191 160 182 160C173 160 172.5 150.1 172.5 142C172.5 133.9 173 124 182 124Z" fill="#a00d31"/>
 </svg>
