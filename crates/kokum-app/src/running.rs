@@ -3,6 +3,9 @@
 #[cfg(windows)]
 mod event;
 
+#[cfg(windows)]
+use crate::controller::{Controller, post};
+
 /// Asks a Kokum that is already running to show its window. Returns whether there is one.
 #[cfg(target_os = "linux")]
 pub fn show() -> bool {
@@ -54,7 +57,7 @@ pub fn listen() {
         std::thread::spawn(|| {
             while event.wait() {
                 log::info!("started again: showing the window");
-                crate::controller::post(|c| c.show_window());
+                post(Controller::show_window);
             }
         });
     }
