@@ -108,5 +108,5 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 ## 4. Quality
 
 - Light: no web view, no async runtime, no background polling while idle.
-- Linux, Windows and macOS. Linux is in use; Windows is built and tested automatically, without a package; macOS was never built.
+- Linux, Windows and macOS. Linux is in use; Windows is built, packaged and tested automatically, but not yet tried by a person; macOS was never built.
 - Network and disk work never runs on the UI thread.

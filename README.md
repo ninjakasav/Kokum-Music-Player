@@ -102,7 +102,8 @@ They are for 64-bit Intel and AMD computers. Pick the one for your system:
 | Arch Linux | `.pkg.tar.zst` | Arch Linux |
 | Older systems, or without installing | `.AppImage` | Debian 12, Ubuntu 24.04, the current Fedora |
 | Any system with Flatpak | `.flatpak` | Arch Linux |
-| Anything else | `.tar.gz` | |
+| Any other Linux | `.tar.gz` | |
+| Windows 10 (1809) or newer | `-setup.exe`, or `.zip` | Only by automated tests |
 
 > [!NOTE]
 > The `.deb`, `.rpm` and `.tar.gz` need glibc 2.39 and **mpv 0.38**, or newer. Debian 12 and Ubuntu
@@ -183,6 +184,23 @@ cd kokum-0.8.0-linux-x86_64
 This installs Kokum for you only, in `~/.local`. For everyone, use
 `sudo PREFIX=/usr/local ./install.sh`. To remove it, run the same command with `--uninstall` at the end.
 
+### Windows
+
+> [!NOTE]
+> Kokum for Windows is new, and has only been tried by automated tests. Please say in the
+> [issues](https://github.com/ninjakasav/Kokum-Music-Player/issues) how it works for you.
+
+- **Installer:** open `kokum-0.8.0-windows-x86_64-setup.exe`. It installs Kokum for you only and needs no
+  administrator. To update Kokum, open the newer one. To remove it, use Windows' settings, under Apps.
+- **Without installing:** unpack `kokum-0.8.0-windows-x86_64.zip` and open `kokum.exe` in its folder. It uses
+  the same library and settings.
+
+The files aren't signed, so Windows warns that it doesn't know the publisher: choose **More info**, then
+**Run anyway**. `SHA256SUMS` on the release's page tells if a download is intact.
+
+Kokum draws its window with OpenGL. If it doesn't open, such as in a virtual machine, set the environment
+variable `SLINT_BACKEND` to `winit-software`.
+
 ### Optional
 
 - A keychain such as GNOME Keyring or KWallet, to remember the passwords of your servers
@@ -210,7 +228,8 @@ The results are in `dist/`: the archive with its installer, and the packages tha
 tools for (`makepkg`, `dpkg-dev` or `rpmbuild`). Install them as above.
 
 Two more scripts download all they need and build in a container or sandbox: `scripts/appimage.sh` (needs
-podman) and `scripts/flatpak.sh` (needs flatpak and flatpak-builder).
+podman) and `scripts/flatpak.sh` (needs flatpak and flatpak-builder). The files for Windows are built there, by
+`packaging/windows/build.sh`, which says what it needs.
 
 ## First steps
 
@@ -320,10 +339,10 @@ sync. If you delete a playlist on a server, only that server's tracks leave the 
 - Kokum remembers when you played each track. This history stays on your computer, and you can delete it
   in Settings, under General. Radio isn't in it.
 
-| What | Where, on Linux |
-|---|---|
-| Library, playlists, stations and settings | `~/.local/share/kokum` |
-| Saved covers, up to 300 MB | `~/.cache/kokum` |
+| What | On Linux | On Windows |
+|---|---|---|
+| Library, playlists, stations and settings | `~/.local/share/kokum` | `%APPDATA%\Kokum\data` |
+| Saved covers, up to 300 MB | `~/.cache/kokum` | `%LOCALAPPDATA%\Kokum\cache` |
 
 Uninstalling keeps both folders; delete them if you don't need them. An older version of Kokum may not
 open a library that a newer one has used. Before a new version changes the library, Kokum keeps a copy beside it,
@@ -376,7 +395,7 @@ The export is a JSON file for programs that correct the lyrics themselves:
 |---|---|
 | Linux | Works. Developed and used on Arch Linux with KDE Plasma on Wayland. |
 | GNOME | Not tested. The tray icon needs an extension there. |
-| Windows | Not ready. It is built and tested automatically, but nobody has used it yet, and there are no packages. |
+| Windows | New. Built, installed and tested automatically, but nobody has reported using it yet. |
 | macOS | Never built or tested. The code is meant to support it, but there are no packages. |
 
 Kokum has been used with a real Navidrome library of over 14,000 tracks. On real servers, Subsonic was
