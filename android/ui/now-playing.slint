@@ -1,0 +1,117 @@
+import { Item, Theme } from "../../crates/kokum-app/ui/state.slint";
+import { Art, IconButton, Label, Slider } from "../../crates/kokum-app/ui/widgets.slint";
+import { PlayButton } from "parts.slint";
+
+export component NowPlaying inherits Rectangle {
+    in property <Item> track;
+    in property <bool> playing;
+    in property <float> position;
+    in property <string> elapsed;
+    in property <bool> wide;
+    in property <Edges> safe;
+    callback close();
+    callback toggle();
+    callback next();
+    callback previous();
+    callback seek(float);
+
+    property <length> cover: root.wide
+        ? min(root.height - root.safe.top - root.safe.bottom - 48px, root.width * 0.4)
+        : min(root.width - 48px, root.height * 0.45);
+
+    background: #171320;
+    // Nothing behind it is touched.
+    TouchArea { }
+    Rectangle {
+        background: @linear-gradient(180deg, root.track.top.with-alpha(0.6) 0%, root.track.bottom.with-alpha(0.4) 45%, root.track.bottom.with-alpha(0.04) 100%);
+    }
+    SwipeGestureHandler {
+        handle-swipe-down: true;
+        swiped => { root.close(); }
+
+        Art {
+            x: root.wide ? root.safe.left + 68px : (root.width - self.width) / 2;
+            y: root.wide ? (root.height - self.height) / 2 : root.safe.top + 64px;
+            width: root.cover;
+            height: root.cover;
+            radius: 20px;
+            item: root.track;
+        }
+        VerticalLayout {
+            x: root.wide ? root.safe.left + root.cover + 92px : 24px;
+            y: root.wide ? 0px : root.safe.top + 64px + root.cover;
+            width: root.width - self.x - 24px - (root.wide ? root.safe.right : 0px);
+            height: root.height - self.y - root.safe.bottom;
+            alignment: center;
+            spacing: 20px;
+            VerticalLayout {
+                spacing: 4px;
+                Label {
+                    text: root.track.title;
+                    font-size: 22px;
+                    font-weight: 600;
+                }
+                Label {
+                    text: root.track.subtitle;
+                    font-size: 15px;
+                    color: Theme.text-dim;
+                }
+            }
+            VerticalLayout {
+                spacing: 6px;
+                Slider {
+                    label: "Position";
+                    value: root.position;
+                    moved(to) => { root.seek(to); }
+                }
+                HorizontalLayout {
+                    Label { text: root.elapsed; color: Theme.text-dim; }
+                    Label {
+                        text: root.track.detail;
+                        color: Theme.text-dim;
+                        horizontal-alignment: right;
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 24px;
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        width: 52px;
+                        icon-size: 20px;
+                        icon: @image-url("../../crates/kokum-app/ui/icons/previous.svg");
+                        label: "Previous";
+                        clicked => { root.previous(); }
+                    }
+                }
+                PlayButton {
+                    width: 72px;
+                    playing: root.playing;
+                    clicked => { root.toggle(); }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        width: 52px;
+                        icon-size: 20px;
+                        icon: @image-url("../../crates/kokum-app/ui/icons/next.svg");
+                        label: "Next";
+                        clicked => { root.next(); }
+                    }
+                }
+            }
+        }
+    }
+    IconButton {
+        x: root.safe.left + (root.wide ? 10px : 12px);
+        y: root.safe.top + 8px;
+        width: 48px;
+        icon-size: 20px;
+        fill: transparent;
+        icon: @image-url("../../crates/kokum-app/ui/icons/chevron-down.svg");
+        label: "Close Now Playing";
+        clicked => { root.close(); }
+    }
+}

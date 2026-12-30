@@ -1,0 +1,76 @@
+import { Theme } from "../../crates/kokum-app/ui/state.slint";
+import { Label, TextField } from "../../crates/kokum-app/ui/widgets.slint";
+import { Choice } from "parts.slint";
+
+export component SignIn inherits Rectangle {
+    in property <Edges> safe;
+    in property <bool> busy;
+    in property <string> message;
+    callback sign-in(kind: string, url: string, user: string, password: string);
+
+    property <int> kind;
+    property <[{name: string, kind: string}]> kinds: [
+        { name: "Navidrome", kind: "navidrome" },
+        { name: "Subsonic", kind: "subsonic" },
+        { name: "Jellyfin", kind: "jellyfin" },
+    ];
+    function go() {
+        if !root.busy {
+            root.sign-in(root.kinds[root.kind].kind, url.text, user.text, password.text);
+        }
+    }
+
+    background: #171320;
+    TouchArea { }
+    Flickable {
+        y: root.safe.top;
+        height: root.height - self.y - root.safe.bottom;
+        VerticalLayout {
+            alignment: start;
+            padding: 24px;
+            spacing: 12px;
+            Label {
+                text: "Connect to your server";
+                font-size: 24px;
+                font-weight: 700;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                for entry[i] in root.kinds: Choice {
+                    text: entry.name;
+                    chosen: i == root.kind;
+                    clicked => { root.kind = i; }
+                }
+            }
+            url := TextField {
+                height: 48px;
+                placeholder: "https://music.example.com";
+                exact: true;
+                accepted => { user.focus(); }
+            }
+            user := TextField {
+                height: 48px;
+                placeholder: "User name";
+                exact: true;
+                accepted => { password.focus(); }
+            }
+            password := TextField {
+                height: 48px;
+                placeholder: "Password";
+                secret: true;
+                accepted => { root.go(); }
+            }
+            Choice {
+                height: 48px;
+                chosen: true;
+                text: root.busy ? "Connecting\u{2026}" : "Connect";
+                clicked => { root.go(); }
+            }
+            Label {
+                text: root.message;
+                color: Theme.danger;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

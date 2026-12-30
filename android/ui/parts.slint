@@ -1,0 +1,116 @@
+// What only the phone's screen has.
+
+import { Item, Theme } from "../../crates/kokum-app/ui/state.slint";
+import { Art, Label } from "../../crates/kokum-app/ui/widgets.slint";
+
+export component TabButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> current;
+    callback clicked <=> area.clicked;
+    min-width: 64px;
+    min-height: 56px;
+    accessible-role: tab;
+    accessible-label: root.label;
+    accessible-item-selected: root.current;
+    accessible-action-default => { area.clicked(); }
+    VerticalLayout {
+        alignment: center;
+        spacing: 4px;
+        HorizontalLayout {
+            alignment: center;
+            Image {
+                source: root.icon;
+                width: 22px;
+                height: 22px;
+                image-fit: contain;
+                colorize: root.current ? Theme.accent : Theme.text-dim;
+            }
+        }
+        Label {
+            text: root.label;
+            font-size: 11px;
+            horizontal-alignment: center;
+            color: root.current ? Theme.accent : Theme.text-dim;
+        }
+    }
+    area := TouchArea { }
+}
+
+export component AlbumTile inherits Rectangle {
+    in property <Item> item;
+    callback clicked <=> area.clicked;
+    accessible-role: button;
+    accessible-label: root.item.title;
+    area := TouchArea { }
+    VerticalLayout {
+        padding: 6px;
+        spacing: 2px;
+        alignment: start;
+        Art {
+            item: root.item;
+            height: root.width - 12px;
+            radius: 12px;
+        }
+        Label { text: root.item.title; }
+        Label {
+            text: root.item.subtitle;
+            font-size: 11px;
+            color: Theme.text-faint;
+        }
+    }
+}
+
+export component PlayButton inherits Rectangle {
+    in property <bool> playing;
+    callback clicked <=> area.clicked;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: Theme.accent-fill;
+    opacity: area.pressed ? 0.8 : 1;
+    accessible-role: button;
+    accessible-label: root.playing ? "Pause" : "Play";
+    accessible-action-default => { area.clicked(); }
+    property <length> mark: root.width * 0.36;
+    if !root.playing: Image {
+        // The triangle's middle is left of its box's.
+        x: (root.width - self.width) / 2 + root.width * 0.03;
+        width: root.mark;
+        height: root.mark;
+        image-fit: contain;
+        source: @image-url("../../crates/kokum-app/ui/icons/play.svg");
+        colorize: Theme.on-accent;
+    }
+    for side in root.playing ? [-1, 1] : []: Rectangle {
+        x: (root.width - self.width) / 2 + side * root.mark * 0.28;
+        width: root.mark * 0.28;
+        height: root.mark;
+        border-radius: self.width * 0.3;
+        background: Theme.on-accent;
+    }
+    area := TouchArea { }
+}
+
+// A row of these offers a choice.
+export component Choice inherits Rectangle {
+    in property <string> text;
+    in property <bool> chosen;
+    callback clicked <=> area.clicked;
+    height: 44px;
+    border-radius: 22px;
+    background: root.chosen ? Theme.accent-soft : Theme.surface-2;
+    border-width: root.chosen ? 1px : 0px;
+    border-color: Theme.accent;
+    accessible-role: radio-button;
+    accessible-label: root.text;
+    accessible-checked: root.chosen;
+    accessible-action-default => { area.clicked(); }
+    Label {
+        width: 100%;
+        height: 100%;
+        horizontal-alignment: center;
+        text: root.text;
+        color: root.chosen ? Theme.accent : Theme.text;
+    }
+    area := TouchArea { }
+}

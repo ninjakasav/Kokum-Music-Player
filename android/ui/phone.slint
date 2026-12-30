@@ -1,0 +1,258 @@
+// The Android experiment's screen. Colors, icons and most parts are the desktop's own.
+
+import { ListView } from "std-widgets.slint";
+import { Item, Theme } from "../../crates/kokum-app/ui/state.slint";
+import { Art, Label, MediaRow, TextField } from "../../crates/kokum-app/ui/widgets.slint";
+import { NowPlaying } from "now-playing.slint";
+import { AlbumTile, PlayButton, TabButton } from "parts.slint";
+import { SignIn } from "sign-in.slint";
+export { Item, Theme }
+
+enum Tab { tracks, albums }
+
+export component Phone inherits Window {
+    in property <[Item]> tracks;
+    // Rows of albums, as many as fit side by side.
+    in property <[[Item]]> albums;
+    in property <int> found;
+    in property <Item> current;
+    in property <bool> playing;
+    in property <float> position;
+    in property <string> elapsed;
+    in property <float> length-ms;
+    out property <int> columns: max(2, Math.floor(root.page-width / 170px));
+    callback columns-changed();
+    callback search(string);
+    // In the album that is open, or in the list of all tracks.
+    callback play(row: int, in-album: bool);
+    in property <bool> signed-in;
+    in property <bool> connecting;
+    in property <string> connect-message;
+    // Such as how far the sync is, or why a track can't be played.
+    in property <string> status;
+    callback sign-in(kind: string, url: string, user: string, password: string);
+    callback sign-out();
+    // The album that is open; without a title there is none.
+    in-out property <Item> album;
+    in property <[Item]> album-tracks;
+    callback open-album(int);
+    property <bool> in-album: root.tab == Tab.albums && root.album.title != "";
+    callback toggle();
+    callback next();
+    callback previous();
+    callback seek(float);
+    // Leaves the app running, as Android's own apps do.
+    callback leave();
+
+    property <Tab> tab: Tab.tracks;
+    property <bool> player-open;
+    property <float> openness: root.player-open ? 1 : 0;
+    animate openness { duration: 280ms; easing: cubic-bezier(0.3, 0, 0.1, 1); }
+
+    property <Edges> safe: root.safe-area-insets;
+    property <bool> wide: root.width > root.height;
+    property <length> rail: root.wide ? root.safe.left + 80px : 0px;
+    property <length> page-width: root.width - root.rail - (root.wide ? root.safe.right : 0px);
+    property <length> tabs-height: root.wide ? 0px : 56px + root.safe.bottom;
+    property <length> mini-height: 64px;
+
+    title: "Kokum";
+    background: #171320;
+    default-font-size: 13px;
+    changed columns => { root.columns-changed(); }
+
+    keys := FocusScope {
+        // Around everything: the back gesture closes what is open first.
+        key-pressed(event) => {
+            if event.text == Key.Back {
+                if root.player-open {
+                    root.player-open = false;
+                } else if root.in-album {
+                    root.album = { };
+                } else if root.tab != Tab.tracks {
+                    root.tab = Tab.tracks;
+                } else {
+                    root.leave();
+                }
+                return accept;
+            }
+            return reject;
+        }
+
+        Rectangle {
+            x: root.rail;
+            y: root.safe.top;
+            width: root.page-width;
+            height: root.height - self.y - root.tabs-height - root.mini-height - 8px - (root.wide ? root.safe.bottom : 0px);
+            VerticalLayout {
+                HorizontalLayout {
+                    height: root.wide ? 48px : 60px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    Label {
+                        text: root.in-album ? root.album.title : root.tab == Tab.tracks ? "Tracks" : "Albums";
+                        font-size: 24px;
+                        font-weight: 700;
+                    }
+                    if root.tab == Tab.albums && !root.in-album: TouchArea {
+                        width: 72px;
+                        accessible-role: button;
+                        accessible-label: "Sign out";
+                        clicked => { root.sign-out(); }
+                        Label {
+                            height: 100%;
+                            width: 100%;
+                            text: "Sign out";
+                            color: Theme.text-dim;
+                            horizontal-alignment: right;
+                        }
+                    }
+                    if root.tab == Tab.tracks: Label {
+                        text: root.found;
+                        color: Theme.text-dim;
+                        horizontal-alignment: right;
+                    }
+                }
+                if root.status != "": Label {
+                    height: 24px;
+                    horizontal-alignment: center;
+                    text: root.status;
+                    color: Theme.text-dim;
+                }
+                if root.tab == Tab.tracks: VerticalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    padding-bottom: 8px;
+                    TextField {
+                        height: 44px;
+                        border-radius: 22px;
+                        placeholder: "Search tracks";
+                        has-icon: true;
+                        icon: @image-url("../../crates/kokum-app/ui/icons/search.svg");
+                        edited(text) => { root.search(text); }
+                        accepted => { keys.focus(); }
+                    }
+                }
+                if root.tab == Tab.tracks || root.in-album: ListView {
+                    for track[i] in (root.in-album ? root.album-tracks : root.tracks): HorizontalLayout {
+                        height: 64px;
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        MediaRow {
+                            art-size: 48px;
+                            fill: transparent;
+                            item: track;
+                            current: track.id == root.current.id;
+                            clicked => {
+                                keys.focus();
+                                root.play(i, root.in-album);
+                            }
+                        }
+                    }
+                }
+                if root.tab == Tab.albums && !root.in-album: ListView {
+                    for line in root.albums: HorizontalLayout {
+                        height: (root.page-width - 20px) / root.columns + 42px;
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        for album in line: AlbumTile {
+                            clicked => { root.open-album(album.id); }
+                            width: (root.page-width - 20px) / root.columns;
+                            item: album;
+                        }
+                    }
+                }
+            }
+        }
+
+        // The mini player, once there is something in it.
+        if root.current.title != "": Rectangle {
+            x: root.rail + 8px;
+            y: root.height - root.tabs-height - (root.wide ? root.safe.bottom : 0px) - self.height - 4px;
+            width: root.page-width - 16px;
+            height: root.mini-height;
+            border-radius: 14px;
+            background: Theme.raised;
+            clip: true;
+            TouchArea { clicked => { root.player-open = true; } }
+            HorizontalLayout {
+                padding: 8px;
+                spacing: 12px;
+                Art {
+                    width: 48px;
+                    radius: 8px;
+                    item: root.current;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    Label { text: root.current.title; }
+                    Label {
+                        text: root.current.subtitle;
+                        font-size: 11px;
+                        color: Theme.text-dim;
+                    }
+                }
+                PlayButton {
+                    width: 48px;
+                    playing: root.playing;
+                    clicked => { root.toggle(); }
+                }
+            }
+            Rectangle {
+                x: 14px;
+                y: parent.height - self.height;
+                height: 2px;
+                width: (parent.width - 28px) * root.position;
+                background: Theme.accent;
+            }
+        }
+
+        // Below on a phone held upright, else at the side.
+        Rectangle {
+            x: 0;
+            y: root.wide ? 0px : root.height - self.height;
+            width: root.wide ? root.rail : root.width;
+            height: root.wide ? root.height : root.tabs-height;
+            background: #120f1a;
+            property <[{icon: image, label: string, tab: Tab}]> tabs: [
+                { icon: @image-url("../../crates/kokum-app/ui/icons/note.svg"), label: "Tracks", tab: Tab.tracks },
+                { icon: @image-url("../../crates/kokum-app/ui/icons/disc.svg"), label: "Albums", tab: Tab.albums },
+            ];
+            for entry[i] in self.tabs: TabButton {
+                x: root.wide ? root.safe.left + 8px : i * root.width / 2;
+                y: root.wide ? root.height / 2 + (i - 1) * 64px : 0px;
+                width: root.wide ? 64px : root.width / 2;
+                height: 56px;
+                icon: entry.icon;
+                label: entry.label;
+                current: root.tab == entry.tab;
+                clicked => { root.tab = entry.tab; }
+            }
+        }
+
+        if root.openness > 0: NowPlaying {
+            y: root.height * (1 - root.openness);
+            width: root.width;
+            height: root.height;
+            track: root.current;
+            playing: root.playing;
+            position: root.position;
+            elapsed: root.elapsed;
+            wide: root.wide;
+            safe: root.safe;
+            close => { root.player-open = false; }
+            toggle => { root.toggle(); }
+            next => { root.next(); }
+            previous => { root.previous(); }
+            seek(to) => { root.seek(to); }
+        }
+        if !root.signed-in: SignIn {
+            safe: root.safe;
+            busy: root.connecting;
+            message: root.connect-message;
+            sign-in(kind, url, user, password) => { root.sign-in(kind, url, user, password); }
+        }
+    }
+    init => { keys.focus(); }
+}
