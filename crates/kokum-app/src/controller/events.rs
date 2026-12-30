@@ -122,7 +122,8 @@ impl Controller {
             app.set_now(now);
         });
         if let Some(media) = &mut *self.media.borrow_mut() {
-            media.track(&LibraryTrack { artist: song.into(), ..station });
+            let cover = self.artwork.disk().cover(&station);
+            media.track(&LibraryTrack { artist: song.into(), ..station }, cover);
         }
     }
 
@@ -162,7 +163,7 @@ impl Controller {
             app.set_playing(playing);
         });
         if let Some(media) = &mut *self.media.borrow_mut() {
-            media.track(track);
+            media.track(track, self.artwork.disk().cover(track));
         }
     }
 
@@ -184,10 +185,19 @@ impl Controller {
         );
     }
 
+    /// For the system's controls, now that it is on disk.
+    fn tell_cover(&self) {
+        let file = self.listening.borrow().track().and_then(|t| self.artwork.disk().cover(t));
+        if let Some(media) = &mut *self.media.borrow_mut() {
+            media.cover(file);
+        }
+    }
+
     fn show_cover(&self, id: i64, cover: Option<art::Cover>) {
         if self.listening.borrow().id() != Some(id) {
             return;
         }
+        self.tell_cover();
         self.cover_color(cover.as_ref().and_then(|c| c.accent));
         self.with_app(|app| {
             app.set_has_backdrop(cover.is_some());

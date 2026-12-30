@@ -36,7 +36,7 @@ impl Controller {
             app.set_now(Item { subtitle, ..self.item_now(&new) });
         });
         if let Some(media) = &mut *self.media.borrow_mut() {
-            media.track(&new);
+            media.track(&new, self.artwork.disk().cover(&new));
         }
         self.update_media(Some(self.ui.upgrade().is_some_and(|ui| ui.global::<App>().get_playing())));
         self.load_cover(new);

@@ -6,13 +6,14 @@ mod owner;
 #[cfg(all(test, windows))]
 mod tests;
 
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
-use kokum_core::LibraryTrack;
+use kokum_core::{LibraryTrack, encode};
 use souvlaki::{
-    MediaControlEvent as Event, MediaControls, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig,
-    SeekDirection,
+    Error, MediaControlEvent as Event, MediaControls, MediaMetadata, MediaPlayback, MediaPosition,
+    PlatformConfig, SeekDirection,
 };
 
 use crate::controller::{Controller, post};
@@ -26,10 +27,12 @@ pub struct Media {
     playing: Option<bool>,
     /// The position that the system was told last.
     told_ms: u64,
-    live: bool,
+    /// What it was told last about the track.
+    track: LibraryTrack,
+    cover: Option<PathBuf>,
     /// After the controls, which end before it.
     #[cfg(windows)]
-    _owner: owner::Owner,
+    owner: owner::Owner,
 }
 
 impl Media {
@@ -55,24 +58,52 @@ impl Media {
             controls,
             playing: None,
             told_ms: 0,
-            live: false,
+            track: LibraryTrack::default(),
+            cover: None,
             #[cfg(windows)]
-            _owner: owner,
+            owner,
         })
     }
 
-    pub fn track(&mut self, track: &LibraryTrack) {
-        self.live = track.is_radio();
-        let metadata = MediaMetadata {
-            title: Some(&track.title),
-            artist: Some(&track.artist),
-            album: Some(&track.album),
-            duration: Some(Duration::from_millis(track.duration_ms)),
-            cover_url: None,
-        };
-        if let Err(e) = self.controls.set_metadata(metadata) {
+    /// `cover` is a file with its cover, if there is one already.
+    pub fn track(&mut self, track: &LibraryTrack, cover: Option<PathBuf>) {
+        (self.track, self.cover) = (track.clone(), cover);
+        let url = self.cover.as_deref().and_then(url);
+        let mut result = self.tell(url.as_deref());
+        // The rest is worth showing without it.
+        if url.is_some()
+            && let Err(e) = &result
+        {
+            log::warn!("the media controls' cover: {e:?}");
+            result = self.tell(None);
+        }
+        if let Err(e) = result {
             log::warn!("media controls: {e:?}");
         }
+    }
+
+    /// The same track's cover, which took a while.
+    pub fn cover(&mut self, cover: Option<PathBuf>) {
+        if self.cover != cover {
+            self.track(&self.track.clone(), cover);
+        }
+    }
+
+    fn tell(&mut self, cover_url: Option<&str>) -> Result<(), Error> {
+        // It would keep the last track's.
+        #[cfg(windows)]
+        if cover_url.is_none()
+            && let Err(e) = self.owner.clear_cover()
+        {
+            log::warn!("the media controls' cover: {e}");
+        }
+        self.controls.set_metadata(MediaMetadata {
+            title: Some(&self.track.title),
+            artist: Some(&self.track.artist),
+            album: Some(&self.track.album),
+            duration: Some(Duration::from_millis(self.track.duration_ms)),
+            cover_url,
+        })
     }
 
     /// `playing` is `None` when stopped.
@@ -91,10 +122,19 @@ impl Media {
 
     /// Windows doesn't work out the position by itself, nor learns of jumps.
     pub fn moved(&mut self, position_ms: u64) {
-        if cfg!(windows) && !self.live && position_ms.abs_diff(self.told_ms) >= MOVED {
+        if cfg!(windows) && !self.track.is_radio() && position_ms.abs_diff(self.told_ms) >= MOVED {
             self.state(self.playing, position_ms);
         }
     }
+}
+
+/// The file's address, as the system's media controls want it. `None` for names that aren't Unicode.
+fn url(file: &Path) -> Option<String> {
+    let path = file.to_str()?;
+    // There it isn't a real one, but the path as it is.
+    let path =
+        if cfg!(windows) { path.into() } else { path.split('/').map(encode).collect::<Vec<_>>().join("/") };
+    Some(format!("file://{path}"))
 }
 
 fn handle(controller: &Rc<Controller>, event: &Event) {
@@ -113,5 +153,16 @@ fn handle(controller: &Rc<Controller>, event: &Event) {
         Event::Raise => controller.show_window(),
         Event::Quit => drop(slint::quit_event_loop()),
         _ => {}
+    }
+}
+
+#[cfg(all(test, not(windows)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn covers_have_an_address() {
+        let file = Path::new("/home/me/My Müsic/covers/1/ab-480");
+        assert_eq!(url(file).unwrap(), "file:///home/me/My%20M%C3%BCsic/covers/1/ab-480");
     }
 }

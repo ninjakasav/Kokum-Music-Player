@@ -75,6 +75,12 @@ impl Disk {
         store.path(track.source_id, &name).exists()
     }
 
+    /// The file with the large cover, if it is there.
+    pub fn cover(&self, track: &LibraryTrack) -> Option<PathBuf> {
+        let path = self.0.as_ref()?.path(track.source_id, &name(track, COVER)?);
+        path.exists().then_some(path)
+    }
+
     /// The image, and whether it is still fresh.
     fn read(&self, track: &LibraryTrack, size: u32) -> Option<(RgbaImage, bool)> {
         let path = self.0.as_ref()?.path(track.source_id, &name(track, size)?);
@@ -576,6 +582,9 @@ mod tests {
         let see_through = RgbaImage::from_pixel(8, 8, image::Rgba([1, 2, 3, 100]));
         disk.write(&track(1, "a"), 8, &image);
         disk.write(&track(2, "a"), 8, &see_through);
+        assert_eq!(disk.cover(&track(1, "a")), None);
+        disk.write(&track(1, "a"), COVER, &image);
+        assert!(disk.cover(&track(1, "a")).is_some());
         std::fs::create_dir(dir.path().join("notes")).unwrap();
         assert_eq!(disk.read(&track(2, "a"), 8).unwrap(), (see_through, true));
         disk.clean(&[2], u64::MAX);

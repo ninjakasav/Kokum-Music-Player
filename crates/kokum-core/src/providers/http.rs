@@ -74,7 +74,7 @@ pub fn bytes(mut response: ureq::http::Response<ureq::Body>) -> Result<Vec<u8>> 
     response.body_mut().with_config().limit(MAX_BODY).read_to_vec().map_err(error)
 }
 
-/// Percent-encodes a query value or path segment.
+/// Percent-encodes a query value or a segment of a path.
 pub fn encode(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for b in value.bytes() {

@@ -33,6 +33,7 @@ pub use model::*;
 pub use moves::Move;
 pub use offline::Want;
 pub use provider::*;
+pub use providers::http::encode;
 pub use watch::{FolderNews, FolderWatch, Timing};
 
 /// In Unix seconds.

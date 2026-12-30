@@ -3,11 +3,14 @@
 
 use std::ffi::c_void;
 
+use windows::Media::SystemMediaTransportControls;
+use windows::Storage::Streams::RandomAccessStreamReference;
 use windows::Win32::Foundation::HWND;
+use windows::Win32::System::WinRT::ISystemMediaTransportControlsInterop;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WINDOW_STYLE,
 };
-use windows::core::{Result, w};
+use windows::core::{Result, factory, w};
 
 /// Belongs to the thread that made it, which has to handle its messages.
 pub(super) struct Owner(HWND);
@@ -36,6 +39,14 @@ impl Owner {
 
     pub(super) fn handle(&self) -> *mut c_void {
         self.0.0
+    }
+
+    /// Takes the cover away with the next change of the track; souvlaki can only replace it.
+    pub(super) fn clear_cover(&self) -> Result<()> {
+        let controls = factory::<SystemMediaTransportControls, ISystemMediaTransportControlsInterop>()?;
+        // SAFETY: the window exists as long as `self`.
+        let controls: SystemMediaTransportControls = unsafe { controls.GetForWindow(self.0) }?;
+        controls.DisplayUpdater()?.SetThumbnail(None::<&RandomAccessStreamReference>)
     }
 }
 

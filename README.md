@@ -47,7 +47,7 @@ on Windows as a preview; see [Platforms](#platforms).
 
 - FLAC, ALAC, MP3, AAC, Opus, Vorbis, WAV and more, without gaps between tracks
 - **Autoplay**: play any track, and similar ones from all your sources follow
-- Queue, shuffle, repeat, 10-second jumps, media keys and your desktop's media controls
+- Queue, shuffle, repeat, 10-second jumps, media keys and your desktop's media controls, with the album art
 - Picks up where you left off: the queue, the track and the volume survive a restart
 - Choose the output device; while it is unplugged, your system's default takes its place
 - **Equalizer** with ten bands, presets and your own setting; it doesn't distort when you turn something up

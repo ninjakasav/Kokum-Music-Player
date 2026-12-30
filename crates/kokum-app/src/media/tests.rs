@@ -41,6 +41,13 @@ fn title(session: &Session) -> Result<String> {
     Ok(session.TryGetMediaPropertiesAsync()?.join()?.Title()?.to_string())
 }
 
+fn has_cover(session: &Session) -> Result<bool> {
+    let properties = session.TryGetMediaPropertiesAsync()?.join()?;
+    // Without one there is an error that means success.
+    let Ok(cover) = properties.Thumbnail() else { return Ok(false) };
+    Ok(cover.OpenReadAsync()?.join()?.Size()? > 0)
+}
+
 fn status(session: &Session) -> Option<Status> {
     session.GetPlaybackInfo().and_then(|info| info.PlaybackStatus()).ok()
 }
@@ -65,7 +72,7 @@ fn windows_shows_the_track_and_its_buttons_work() {
         duration_ms: 200_000,
         ..LibraryTrack::default()
     };
-    media.track(&track);
+    media.track(&track, None);
     media.state(Some(true), 0);
 
     let manager = Manager::RequestAsync().unwrap().join().unwrap();
@@ -74,6 +81,20 @@ fn windows_shows_the_track_and_its_buttons_work() {
         sessions.into_iter().find(|s| title(s).is_ok_and(|title| title == track.title))
     });
     wait_for("the state", || (status(&session) == Some(Status::Playing)).then_some(()));
+
+    assert!(!has_cover(&session).unwrap());
+    let dir = tempfile::tempdir().unwrap();
+    // Like those that Kokum keeps: the name doesn't say what it is.
+    let file = dir.path().join("cover-480");
+    image::RgbImage::new(480, 480).save_with_format(&file, image::ImageFormat::Jpeg).unwrap();
+    media.cover(Some(file));
+    wait_for("the cover", || has_cover(&session).is_ok_and(|has| has).then_some(()));
+    media.track(&track, None);
+    wait_for("no cover", || has_cover(&session).is_ok_and(|has| !has).then_some(()));
+    // One that isn't there doesn't keep the rest away.
+    let other = LibraryTrack { title: "Kokum's other test".into(), ..track };
+    media.track(&other, Some(dir.path().join("gone")));
+    wait_for("the other track", || title(&session).is_ok_and(|title| title == other.title).then_some(()));
 
     session.TryPauseAsync().unwrap().join().unwrap();
     assert_eq!(event(&events), Event::Pause);

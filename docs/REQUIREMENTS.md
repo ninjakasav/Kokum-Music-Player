@@ -35,9 +35,9 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 
 | ID | Later | Status |
 |---|---|---|
-| L9 | Watch local folders for changes (today: sync at start-up and on demand). | todo |
+| L9 | Watch local folders for changes. | done |
 | L10 | Connect to SMB shares directly, without an OS mount. | todo |
-| L11 | Edit a source's settings in place (today: remove and add again). | todo |
+| L11 | Edit a source's settings in place. | done |
 | L12 | Keep artwork on disk (up to 300 MB), so that covers show at once, also while a server is offline. | done |
 | L13 | Favorites and play counts follow the server both ways. Favorites are fetched every minute, play counts with each sync. | done; tried with a real Navidrome server |
 | L14 | Artists are single: a track or album by several appears under each of them. Lists from the server or the tags are used where there are any. Commas, slashes and "&" only separate names when the rest of the library supports it, so AC/DC stays whole. Can be turned off. | done |
@@ -58,7 +58,7 @@ sync) and Jellyfin (sign-in only: that server had no music). Everything else abo
 | P3 | ReplayGain by track, by album or off, from the stream or else from the library. The library's value only makes tracks quieter, as their peak isn't known. Settings shows how many tracks have one. | done; levels measured |
 | P4 | Queue, shuffle, repeat off/all/one, seek, ±10 s, volume. A click on the volume icon mutes and unmutes; moving the slider unmutes. The icon is red while muted, and a message with "Unmute" says so after a start until ten seconds have played. | done |
 | P5 | A track that fails is skipped; a queue where everything fails stops. | done |
-| P6 | Media keys and system media controls. | done on Linux; on Windows only tried by automated tests; not tried on macOS |
+| P6 | Media keys and system media controls, with the cover. | done on Linux; on Windows only tried by automated tests; not tried on macOS |
 | P7 | The output device can be chosen. While it isn't there, the music goes to the system's default, and returns when it is back. | done; tried with PipeWire and PulseAudio, not on Windows and macOS |
 | P8 | Internet radio: stations are added by address (a stream, HLS, or an M3U/PLS file). They play live, without seeking, show the song they announce, and never count as plays. | done; tried with a local test station |
 | P9 | The queue, the track and the place in it, volume, muting, shuffle and repeat are the same after a restart. Kokum starts paused, and opens nothing until play is pressed. | done |
