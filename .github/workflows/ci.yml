@@ -97,13 +97,19 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           SLINT_BACKEND: winit-software
-        # It has to be running still after a while, with nothing to complain about.
+          RUST_LOG: warn,kokum=info
+        # It has to be running still after a while, with nothing to complain about. Starting it again ends at
+        # once and shows the first one's window.
         run: |
           export PATH=$(cygpath "$UCRT")/bin:$PATH
           code=0
-          timeout 20 target/debug/kokum.exe > kokum.log 2>&1 || code=$?
+          timeout 25 target/debug/kokum.exe > kokum.log 2>&1 &
+          sleep 12
+          timeout 10 target/debug/kokum.exe
+          wait $! || code=$?
           cat kokum.log
           test "$code" = 124
+          test "$(grep -c 'started again' kokum.log)" = 1
           ! grep -i 'media controls' kokum.log
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

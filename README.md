@@ -376,7 +376,7 @@ The export is a JSON file for programs that correct the lyrics themselves:
 |---|---|
 | Linux | Works. Developed and used on Arch Linux with KDE Plasma on Wayland. |
 | GNOME | Not tested. The tray icon needs an extension there. |
-| Windows | Not ready. It is built and tested automatically, but nobody has used it yet, and there are no packages. Starting Kokum twice opens it twice. |
+| Windows | Not ready. It is built and tested automatically, but nobody has used it yet, and there are no packages. |
 | macOS | Never built or tested. The code is meant to support it, but there are no packages. |
 
 Kokum has been used with a real Navidrome library of over 14,000 tracks. On real servers, Subsonic was

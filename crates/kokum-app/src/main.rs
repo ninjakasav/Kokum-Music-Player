@@ -18,6 +18,7 @@ mod outputs;
 mod place;
 mod pointer;
 mod rules;
+mod running;
 mod saved;
 mod secrets;
 mod selection;
@@ -95,7 +96,7 @@ fn parse_args() -> anyhow::Result<Args> {
 fn main() -> anyhow::Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     let args = parse_args()?;
-    if !args.demo && tray::show_running() {
+    if !args.demo && running::show() {
         return Ok(());
     }
 
@@ -138,6 +139,8 @@ fn main() -> anyhow::Result<()> {
         ui.window().set_size(size);
     }
     controller::open_window()?;
+    #[cfg(windows)]
+    running::listen();
     if let Err(e) = session::quit_on_signals() {
         log::warn!("signals end Kokum at once: {e}");
     }
