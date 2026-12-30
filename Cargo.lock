@@ -2957,6 +2957,7 @@ dependencies = [
  "slint-build",
  "souvlaki",
  "tempfile",
+ "windows",
 ]
 
 [[package]]

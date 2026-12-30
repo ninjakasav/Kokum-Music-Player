@@ -210,6 +210,9 @@ impl Controller {
             app.set_position_text(time(ms).into());
             app.set_duration_text(if app.get_live() { "Live".into() } else { time(duration_ms).into() });
         });
+        if let Some(media) = &mut *self.media.borrow_mut() {
+            media.moved(ms);
+        }
         self.follow_lyrics(ms);
         let played = self.listening.borrow_mut().moved(ms, duration_ms);
         if let Some(track) = played {

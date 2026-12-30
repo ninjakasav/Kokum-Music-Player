@@ -1,4 +1,10 @@
-//! Media keys and the system's media controls: MPRIS on Linux, Now Playing on macOS.
+//! Media keys and the system's media controls: MPRIS on Linux, Now Playing on macOS, and the panel beside
+//! the volume on Windows.
+
+#[cfg(windows)]
+mod owner;
+#[cfg(all(test, windows))]
+mod tests;
 
 use std::rc::Rc;
 use std::time::Duration;
@@ -11,21 +17,52 @@ use souvlaki::{
 
 use crate::controller::{Controller, post};
 
-pub struct Media(MediaControls);
+/// How far the system's position may be off, in milliseconds. Windows asks for a new one this often.
+const MOVED: u64 = 5000;
+
+pub struct Media {
+    controls: MediaControls,
+    /// `None` when stopped.
+    playing: Option<bool>,
+    /// The position that the system was told last.
+    told_ms: u64,
+    live: bool,
+    /// After the controls, which end before it.
+    #[cfg(windows)]
+    _owner: owner::Owner,
+}
 
 impl Media {
     /// `None` when the system has no media controls, such as without a D-Bus session.
     pub fn new() -> Option<Self> {
-        let config =
-            PlatformConfig { dbus_name: crate::identity::app_id(), display_name: "Kokum", hwnd: None };
+        Self::with(|event| post(move |c| handle(c, &event)))
+    }
+
+    fn with(handler: impl Fn(Event) + Send + 'static) -> Option<Self> {
+        #[cfg(windows)]
+        let owner = owner::Owner::new().inspect_err(|e| log::warn!("no media controls: {e}")).ok()?;
+        #[cfg(windows)]
+        let hwnd = Some(owner.handle());
+        #[cfg(not(windows))]
+        let hwnd = None;
+        let config = PlatformConfig { dbus_name: crate::identity::app_id(), display_name: "Kokum", hwnd };
         let result = MediaControls::new(config).and_then(|mut controls| {
-            controls.attach(|event: Event| post(move |c| handle(c, &event)))?;
+            controls.attach(handler)?;
             Ok(controls)
         });
-        result.inspect_err(|e| log::warn!("no media controls: {e:?}")).ok().map(Self)
+        let controls = result.inspect_err(|e| log::warn!("no media controls: {e:?}")).ok()?;
+        Some(Self {
+            controls,
+            playing: None,
+            told_ms: 0,
+            live: false,
+            #[cfg(windows)]
+            _owner: owner,
+        })
     }
 
     pub fn track(&mut self, track: &LibraryTrack) {
+        self.live = track.is_radio();
         let metadata = MediaMetadata {
             title: Some(&track.title),
             artist: Some(&track.artist),
@@ -33,21 +70,29 @@ impl Media {
             duration: Some(Duration::from_millis(track.duration_ms)),
             cover_url: None,
         };
-        if let Err(e) = self.0.set_metadata(metadata) {
+        if let Err(e) = self.controls.set_metadata(metadata) {
             log::warn!("media controls: {e:?}");
         }
     }
 
     /// `playing` is `None` when stopped.
     pub fn state(&mut self, playing: Option<bool>, position_ms: u64) {
+        (self.playing, self.told_ms) = (playing, position_ms);
         let progress = Some(MediaPosition(Duration::from_millis(position_ms)));
         let state = match playing {
             None => MediaPlayback::Stopped,
             Some(true) => MediaPlayback::Playing { progress },
             Some(false) => MediaPlayback::Paused { progress },
         };
-        if let Err(e) = self.0.set_playback(state) {
+        if let Err(e) = self.controls.set_playback(state) {
             log::warn!("media controls: {e:?}");
+        }
+    }
+
+    /// Windows doesn't work out the position by itself, nor learns of jumps.
+    pub fn moved(&mut self, position_ms: u64) {
+        if cfg!(windows) && !self.live && position_ms.abs_diff(self.told_ms) >= MOVED {
+            self.state(self.playing, position_ms);
         }
     }
 }

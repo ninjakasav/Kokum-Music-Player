@@ -34,6 +34,8 @@ tempfile = "3"
 thiserror = "2"
 ureq = { version = "3", features = ["json"] }
 walkdir = "2"
+# The same version as in souvlaki.
+windows = "0.62"
 directories = "6"
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 rand = "0.9"

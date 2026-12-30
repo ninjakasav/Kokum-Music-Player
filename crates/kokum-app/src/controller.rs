@@ -287,7 +287,6 @@ pub fn stop() {
         controller.save_now();
         controller.window.remove_tray();
         // Ending them properly takes up to a second, in which a new Kokum would find this one.
-        #[cfg_attr(windows, expect(clippy::forget_non_drop, reason = "there is nothing in it yet"))]
         std::mem::forget(controller.media.take());
     }
 }

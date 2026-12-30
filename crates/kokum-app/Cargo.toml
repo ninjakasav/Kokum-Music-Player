@@ -26,9 +26,10 @@ rfd.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 slint.workspace = true
-
-[target.'cfg(not(windows))'.dependencies]
 souvlaki.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
@@ -38,6 +39,9 @@ dbus = "0.9"
 
 [dev-dependencies]
 tempfile.workspace = true
+
+[target.'cfg(windows)'.dev-dependencies]
+windows = { workspace = true, features = ["Foundation_Collections", "Media_Control"] }
 
 [build-dependencies]
 slint-build.workspace = true
