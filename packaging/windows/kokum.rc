@@ -1,0 +1,29 @@
+// What Windows shows of the program: its icon, name and version. The build gives the version's numbers.
+#pragma code_page(65001)
+
+1 ICON "kokum.ico"
+
+1 VERSIONINFO
+FILEVERSION VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH, 0
+PRODUCTVERSION VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH, 0
+FILEOS 0x40004L
+FILETYPE 0x1L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "ninjakasav"
+            VALUE "FileDescription", "Kokum"
+            VALUE "FileVersion", VERSION_TEXT
+            VALUE "LegalCopyright", "GNU General Public License, version 3"
+            VALUE "OriginalFilename", "kokum.exe"
+            VALUE "ProductName", "Kokum"
+            VALUE "ProductVersion", VERSION_TEXT
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

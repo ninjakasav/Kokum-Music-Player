@@ -21,6 +21,7 @@ lofty = "0.26"
 libc = "0.2"
 log = "0.4"
 env_logger = "0.11"
+embed-resource = "3"
 md5 = "0.8"
 notify = "8.2"
 rusqlite = { version = "0.44", features = ["bundled"] }

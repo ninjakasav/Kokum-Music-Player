@@ -17,8 +17,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / "THIRD-PARTY-LICENSES.txt"
 NOTICES = ROOT / "packaging/notices"
-# Both kinds of computer the packages are for.
-TARGETS = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
+# Everything the packages are for.
+TARGETS = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
 LICENSE_FILE = re.compile(r"^(un)?licen[sc]e|^copying|^notice|^copyright", re.I)
 # Not compiled in, or not a license Kokum uses.
 SKIP = re.compile(r"(^|/)(tests?|examples|benches|vendor/dbus|LICENSES)/|\.(rs|py|go|html)$")
@@ -63,8 +63,10 @@ MISSING = {
     "accesskit_atspi_common": ACCESSKIT,
     "accesskit_consumer": ACCESSKIT,
     "accesskit_unix": ACCESSKIT,
+    "accesskit_windows": ACCESSKIT,
     # Under the Apache License 2.0 only, which is in the file already.
     "accesskit_winit": ACCESSKIT[1:],
+    "clipboard-win": [stored("BSL-1.0.txt")],
     "const-field-offset": [mit(SLINT)],
     "vtable": [mit(SLINT)],
     "lofty": LOFTY,
@@ -152,7 +154,8 @@ def build():
     out = [
         "Kokum contains the software below. Kokum itself is under the GNU General Public",
         "License, version 3; see LICENSE. Libraries of your system, such as libmpv, aren't",
-        "part of Kokum. The source code of each library is at https://crates.io/crates/NAME.",
+        "part of Kokum. Some of these are only in Kokum for Linux, or only for Windows.",
+        "The source code of each library is at https://crates.io/crates/NAME.",
         "This file is made by scripts/notices.py.",
         "",
         *(f"  {part}: {license}" for part, license, _ in parts),

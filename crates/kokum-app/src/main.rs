@@ -100,6 +100,9 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     }
 
+    #[cfg(windows)]
+    identity::register();
+
     let mut registry = ProviderRegistry::with_builtin();
     let mut covers = None;
     let library = if args.demo {

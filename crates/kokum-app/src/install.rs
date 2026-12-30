@@ -20,6 +20,10 @@ pub enum Install {
     },
     /// By the archive's install.sh, below this folder.
     Archive(PathBuf),
+    /// By the installer for Windows.
+    Setup,
+    /// From the zip for Windows.
+    Zip,
     /// Built from source, for example.
     Unknown,
 }
@@ -65,6 +69,13 @@ impl Install {
         {
             return package;
         }
+        let beside = |name| exe.parent().is_some_and(|folder| folder.join(name).exists());
+        if beside("unins000.exe") {
+            return Self::Setup;
+        }
+        if beside("libmpv-2.dll") {
+            return Self::Zip;
+        }
         match exe.parent().filter(|bin| bin.ends_with("bin")).and_then(Path::parent) {
             Some(prefix) if prefix.join("share/licenses/kokum/LICENSE").exists() => {
                 Self::Archive(prefix.to_owned())
@@ -91,6 +102,8 @@ impl Install {
             Self::Deb => ("deb package", format!("kokum_{version}-1_{deb_arch}.deb")),
             Self::Rpm { .. } => ("rpm package", format!("kokum-{version}-1.{arch}.rpm")),
             Self::Archive(_) => ("archive", format!("kokum-{version}-linux-{arch}.tar.gz")),
+            Self::Setup => ("installer", format!("kokum-{version}-windows-{arch}-setup.exe")),
+            Self::Zip => ("zip file", format!("kokum-{version}-windows-{arch}.zip")),
             Self::Unknown => return None,
         };
         let command = match self {
@@ -112,12 +125,15 @@ impl Install {
                 };
                 format!("tar -xzf {file} && {before}./kokum-{version}-linux-{arch}/install.sh")
             }
+            Self::Setup | Self::Zip => file.clone(),
             Self::Unknown => return None,
         };
         let how = match self {
             Self::AppImage => {
                 "Then run this in the folder of the download, quit Kokum, and start the new file from now on:"
             }
+            Self::Setup => "Then quit Kokum and open the downloaded file:",
+            Self::Zip => "Then quit Kokum, and replace its folder with the one in the downloaded file:",
             _ => IN_FOLDER,
         };
         Some(Update { label, file, how, command })
@@ -172,6 +188,18 @@ mod tests {
     }
 
     #[test]
+    fn finds_what_windows_has() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("kokum.exe");
+        let found = || detect(exe.to_str().unwrap(), None, None);
+        assert_eq!(found(), Install::Unknown);
+        std::fs::write(dir.path().join("libmpv-2.dll"), "").unwrap();
+        assert_eq!(found(), Install::Zip);
+        std::fs::write(dir.path().join("unins000.exe"), "").unwrap();
+        assert_eq!(found(), Install::Setup);
+    }
+
+    #[test]
     fn files_are_named_as_in_the_releases() {
         let version = "0.3.7".parse().unwrap();
         let rpm = |zypper| Install::Rpm { zypper };
@@ -184,6 +212,9 @@ mod tests {
             (Install::AppImage, "kokum-0.3.7-x86_64.AppImage"),
             (Install::Flatpak, "kokum-0.3.7-x86_64.flatpak"),
             (Install::Deb, "kokum_0.3.7-1_amd64.deb"),
+            // As packaging/windows calls them.
+            (Install::Setup, "kokum-0.3.7-windows-x86_64-setup.exe"),
+            (Install::Zip, "kokum-0.3.7-windows-x86_64.zip"),
         ];
         for (install, file) in files {
             let update = install.update_for(version, "x86_64").unwrap();

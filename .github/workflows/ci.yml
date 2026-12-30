@@ -44,7 +44,7 @@ jobs:
         run: |
           desktop-file-validate packaging/kokum.desktop
           appstreamcli validate --no-net packaging/flatpak/*.metainfo.xml
-          shellcheck scripts/*.sh packaging/install.sh packaging/appimage/build.sh
+          shellcheck scripts/*.sh packaging/install.sh packaging/appimage/build.sh packaging/windows/build.sh
 
   windows:
     name: Linter and tests on Windows

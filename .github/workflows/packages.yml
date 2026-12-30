@@ -138,6 +138,90 @@ jobs:
           path: dist/kokum-*.flatpak
           if-no-files-found: error
 
+  windows:
+    name: Installer and zip for Windows
+    runs-on: windows-2025
+    timeout-minutes: 90
+    env:
+      # aws-lc's own, instead of installing an assembler.
+      AWS_LC_SYS_PREBUILT_NASM: 1
+      MSYSTEM: UCRT64
+      CHERE_INVOKING: 1
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install tools and libraries
+        shell: C:\msys64\usr\bin\bash.exe -leo pipefail {0}
+        run: packaging/windows/build.sh tools
+      - name: Build mpv
+        shell: C:\msys64\usr\bin\bash.exe -leo pipefail {0}
+        run: packaging/windows/build.sh mpv
+      - name: Build
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          packaging/windows/build.sh package
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: dist/kokum-*-windows-*
+          if-no-files-found: error
+
+  try-windows:
+    name: Try on ${{ matrix.system }}
+    needs: windows
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [windows-2022, windows-2025]
+    defaults:
+      run:
+        shell: bash
+    env:
+      # The systems have no OpenGL.
+      SLINT_BACKEND: winit-software
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows
+      - name: Unpack the zip and show the demo
+        run: |
+          7z x -bso0 kokum-*.zip
+          # Only what Windows itself has, besides Kokum's folder.
+          PATH=/c/Windows/System32:/c/Windows /usr/bin/timeout 60 Kokum/kokum.exe --screenshot zip.png
+          test -s zip.png
+      - name: Install it, and again while it runs
+        env:
+          MSYS_NO_PATHCONV: 1
+        run: |
+          setup=$(ls ./kokum-*-setup.exe) folder=$(cygpath "$LOCALAPPDATA")/Programs/Kokum
+          $setup /VERYSILENT /SUPPRESSMSGBOXES /LOG=first.log || { cat first.log; exit 1; }
+          powershell -Command 'Get-StartApps Kokum' | tee entry.txt
+          grep -q 'ninjakasav\.Kokum' entry.txt
+          "$folder/kokum.exe" --screenshot setup.png
+          test -s setup.png
+          "$folder/kokum.exe" > kokum.log 2>&1 &
+          sleep 12
+          tasklist | grep -i kokum.exe
+          $setup /VERYSILENT /SUPPRESSMSGBOXES /LOG=second.log || { cat second.log kokum.log; exit 1; }
+          if tasklist | grep -i kokum.exe; then exit 1; fi
+          "$folder/kokum.exe" > again.log 2>&1 &
+          sleep 12
+          tasklist | grep -i kokum.exe
+          cat kokum.log again.log
+          "$folder/unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES
+          # It goes on in a copy of itself.
+          for _ in {1..30}; do [[ -e $folder ]] || break; sleep 1; done
+          if [[ -e $folder ]]; then ls "$folder"; exit 1; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: screen-${{ matrix.system }}
+          path: '*.png'
+
   try-appimage:
     name: Try the AppImage on ${{ matrix.system }}
     needs: appimage
