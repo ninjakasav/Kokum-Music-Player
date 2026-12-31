@@ -5,16 +5,19 @@
 //! what happens as [`Notice`]s, which come from several threads.
 
 mod resume;
+mod sleep;
 #[cfg(test)]
 mod tests;
 
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, Weak};
+use std::time::Instant;
 
 use kokum_core::{Library, LibraryTrack, Move, PlaybackReport, locked, now};
 use kokum_player::{Event, Options, Player, Repeat, Snapshot};
 
 use self::resume::Saved;
+use self::sleep::Sleep;
 use crate::autoplay::Autoplay;
 use crate::listening::Listening;
 
@@ -28,6 +31,8 @@ pub enum Notice {
     Counted(i64),
     /// The queue from before the restart is back, and is shuffled or not.
     Shuffled(bool),
+    /// How long until the sleep timer ends the music; empty if it is off.
+    Sleep(String),
     /// Something for the user to read.
     Trouble(String),
 }
@@ -43,7 +48,16 @@ struct Shared {
     /// What the library has of it. Locked while it is written there, so that the newest comes last.
     saved: Mutex<Saved>,
     save: Sender<()>,
+    inputs: Sender<Input>,
     tell: Box<dyn Fn(Notice) + Send + Sync>,
+}
+
+/// For the thread that follows the player.
+#[expect(clippy::large_enum_variant, reason = "almost all of them are the large one")]
+enum Input {
+    Player(Event),
+    /// The sleep timer was set.
+    Sleep,
 }
 
 #[derive(Default)]
@@ -57,6 +71,7 @@ struct State {
     snapshot: Option<Snapshot>,
     /// The user has played something since the start.
     chosen: bool,
+    sleep: Sleep,
     /// As they are now: the player keeps them as they were when they were queued.
     stations: Vec<LibraryTrack>,
 }
@@ -69,11 +84,12 @@ impl Playback {
         tell: impl Fn(Notice) + Send + Sync + 'static,
     ) -> Result<Self, kokum_player::Error> {
         let resolver = library.clone();
-        let (sender, events) = channel();
+        let (inputs, received) = channel();
+        let events = inputs.clone();
         let player = Player::new(
             options,
             move |track| resolver.stream(track).map_err(|e| e.to_string()),
-            move |event| drop(sender.send(event)),
+            move |event| drop(events.send(Input::Player(event))),
         )?;
         let (save, wake) = channel();
         let shared = Arc::new(Shared {
@@ -82,10 +98,11 @@ impl Playback {
             state: Mutex::default(),
             saved: Mutex::default(),
             save,
+            inputs,
             tell: Box::new(tell),
         });
         let (follower, saver) = (Arc::downgrade(&shared), Arc::downgrade(&shared));
-        spawn("playback", move || follow(&follower, &events));
+        spawn("playback", move || follow(&follower, &received));
         // Apart, because the library may be busy for a while.
         spawn("saving", move || resume::keep_saving(&saver, &wake));
         Ok(Self(shared))
@@ -172,6 +189,7 @@ impl Playback {
         self.state(|s| {
             s.repeat = repeat;
             self.0.player.set_repeat(repeat);
+            self.0.follow_sleep(s);
         });
         self.0.save_soon();
         self.0.extend();
@@ -202,11 +220,21 @@ impl Playback {
     }
 }
 
-/// Follows the player until the end.
-fn follow(shared: &Weak<Shared>, events: &Receiver<Event>) {
-    for event in events {
+/// Follows the player and the clock until the end.
+fn follow(shared: &Weak<Shared>, inputs: &Receiver<Input>) {
+    // When the sleep timer has something to do.
+    let mut due: Option<Instant> = None;
+    loop {
+        let input = match due {
+            Some(due) => inputs.recv_timeout(due.saturating_duration_since(Instant::now())),
+            None => inputs.recv().map_err(|_| RecvTimeoutError::Disconnected),
+        };
         let Some(shared) = shared.upgrade() else { return };
-        shared.player_event(event);
+        match input {
+            Ok(Input::Player(event)) => shared.player_event(event),
+            Ok(Input::Sleep) | Err(RecvTimeoutError::Timeout) => due = shared.sleep_tick(),
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
     }
 }
 
@@ -227,6 +255,7 @@ impl Shared {
                     }
                     state.autoplay.queue_changed(upcoming);
                     state.queue.clone_from(upcoming);
+                    self.follow_sleep(&mut state);
                 }
                 Event::Changed(snapshot) => state.snapshot = Some(snapshot.clone()),
                 Event::Restored { track, ms } => {
@@ -252,9 +281,13 @@ impl Shared {
         }
         let extend = matches!(event, Event::Queue { .. });
         let save = matches!(event, Event::Changed(_) | Event::Paused(true) | Event::Stopped);
+        let stopped = event == Event::Stopped;
         (self.tell)(Notice::Player(event));
         if save {
             self.save_soon();
+        }
+        if stopped {
+            self.sleep_stopped();
         }
         if extend {
             self.extend();

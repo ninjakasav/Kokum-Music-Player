@@ -11,6 +11,7 @@ use kokum_core::{Library, LibraryTrack, ProviderRegistry, Settings, TrackQuery};
 use kokum_player::{Event, Options, Repeat};
 
 use super::{Notice, Playback};
+use crate::sleep::{SleepTimer, clock};
 
 /// More than anything here takes, even on a busy computer.
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -79,6 +80,10 @@ fn wait<T>(notices: &Receiver<Notice>, mut pick: impl FnMut(&Notice) -> Option<T
 
 fn wait_for_start(notices: &Receiver<Notice>) -> i64 {
     wait(notices, |n| if let Notice::Player(Event::Started(track)) = n { Some(track.id) } else { None })
+}
+
+fn wait_for_sleep(notices: &Receiver<Notice>, text: &str) {
+    wait(notices, |n| matches!(n, Notice::Sleep(t) if t == text).then_some(()));
 }
 
 #[test]
@@ -172,4 +177,41 @@ fn the_old_queue_does_not_replace_what_the_user_plays() {
     // Long enough for the old one to be found.
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(ids(&playback.queue()), [list[1].id]);
+}
+
+#[test]
+fn the_sleep_timer_ends_the_music_after_the_track() {
+    let folder = tempfile::tempdir().unwrap();
+    let library = library(folder.path(), 3, 1000);
+    let list = tracks(&library);
+    let (playback, notices) = start(&library);
+    playback.set_sleep(SleepTimer::AfterTrack);
+    wait_for_sleep(&notices, "Track");
+    playback.play(list.clone(), 0, true);
+    assert_eq!(wait_for_start(&notices), list[0].id);
+    wait(&notices, |n| match n {
+        Notice::Player(Event::Started(track)) => panic!("{} began", track.title),
+        Notice::Player(Event::Stopped) => Some(()),
+        _ => None,
+    });
+    // It was for this one time.
+    wait_for_sleep(&notices, "");
+    playback.player().toggle();
+    assert_eq!(wait_for_start(&notices), list[1].id);
+    assert_eq!(wait_for_start(&notices), list[2].id);
+}
+
+#[test]
+fn the_sleep_timer_pauses_the_music_on_time() {
+    let folder = tempfile::tempdir().unwrap();
+    let library = library(folder.path(), 1, 60_000);
+    let (playback, notices) = start(&library);
+    playback.play(tracks(&library), 0, true);
+    wait_for_start(&notices);
+    let begin = Instant::now();
+    playback.set_sleep(SleepTimer::At(clock() + 1500));
+    wait_for_sleep(&notices, "2 s");
+    wait(&notices, |n| matches!(n, Notice::Player(Event::Paused(true))).then_some(()));
+    let took = begin.elapsed();
+    assert!((1400..4000).contains(&took.as_millis()), "{took:?}");
 }

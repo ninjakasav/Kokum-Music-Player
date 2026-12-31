@@ -69,7 +69,6 @@ use self::lyrics::LyricsView;
 use self::moves::Moves;
 use self::offline::OfflineState;
 use self::selection::Selecting;
-use self::sleep::SleepState;
 use self::smart::SmartState;
 use self::sound::SoundState;
 use self::stats::StatsState;
@@ -158,7 +157,6 @@ pub struct Controller {
     stats: StatsState,
     sound: SoundState,
     equalizer: EqualizerState,
-    sleep: SleepState,
     window: WindowState,
     favorites_timer: slint::Timer,
     visualizer: Visualizer,
@@ -213,7 +211,6 @@ pub fn start(
         stats: StatsState::default(),
         sound: SoundState::default(),
         equalizer: EqualizerState::default(),
-        sleep: SleepState::default(),
         expanded: RefCell::new(ItemModel::new(Rows::Tracks(Vec::new()), &artwork)),
         recent_albums: RefCell::new(ItemModel::new(Rows::Groups(Vec::new()), &artwork)),
         stations: RefCell::default(),

@@ -18,6 +18,7 @@ impl Controller {
             Notice::Player(event) => self.player_event(event),
             Notice::Counted(id) => self.counted(id),
             Notice::Shuffled(on) => self.with_app(|app| app.set_shuffle(on)),
+            Notice::Sleep(text) => self.show_sleep(&text),
             Notice::Trouble(text) => self.message(&text),
         }
     }
@@ -42,7 +43,6 @@ impl Controller {
                 }
                 self.show_queue(&upcoming);
                 self.with_app(|app| app.set_autoplay_count(self.playback.autoplayed() as i32));
-                self.follow_sleep();
             }
             Event::Changed(_) => {}
             Event::Restored { track, ms } => self.restored(track, ms),
@@ -75,7 +75,6 @@ impl Controller {
     fn stopped(&self) {
         self.with_app(|app| app.set_playing(false));
         self.update_media(None);
-        self.sleep_stopped();
     }
 
     /// With as many tracks as before, the list keeps its scroll position.

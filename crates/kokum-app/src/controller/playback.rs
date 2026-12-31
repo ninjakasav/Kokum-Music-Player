@@ -91,7 +91,6 @@ impl Controller {
             app.set_repeat(repeat_mode(repeat));
             self.playback.set_repeat(repeat);
         });
-        self.follow_sleep();
     }
 
     pub(super) fn set_volume(&self, volume: f32) {
