@@ -2,6 +2,7 @@
 
 import { ListView } from "std-widgets.slint";
 import { App, ArtistTab, Item, Page, Selection, TrackList } from "../state.slint";
+import { Handles } from "handles.slint";
 import { AlbumTile, Choice, Choices, Row } from "parts.slint";
 import { Phone } from "state.slint";
 
@@ -12,6 +13,8 @@ component Placing {
     property <string> title: App.list-title;
     init => { self.content-y = Phone.scroll-to; }
     changed title => { self.content-y = 0; }
+    property <int> reordered: Phone.reordered;
+    changed reordered => { self.content-y = 0; }
     changed items => {
         if Phone.scroll-to < 0 { self.content-y = Phone.scroll-to; }
     }
@@ -40,6 +43,8 @@ component Covers inherits Rectangle {
 }
 
 component Rows inherits Rectangle {
+    // Only a playlist has an order of its own.
+    property <bool> movable: App.page == Page.playlist && !App.list-is-groups && App.search-text == "";
     Placing { content-y <=> list.content-y; }
     list := ListView {
         for item[i] in App.list: HorizontalLayout {
@@ -48,6 +53,8 @@ component Rows inherits Rectangle {
             padding-right: 10px;
             Row {
                 item: item;
+                handle: root.movable;
+                opacity: handles.dragged == i ? 0.3 : 1;
                 show-plays: !App.list-is-groups;
                 current: !App.list-is-groups && App.has-track && item.id == App.now.id;
                 clicked => {
@@ -66,6 +73,12 @@ component Rows inherits Rectangle {
                 }
             }
         }
+    }
+    handles := Handles {
+        visible: root.movable;
+        items: App.list;
+        content-y <=> list.content-y;
+        moved(track, from, gap) => { App.move-track(TrackList.page, track, from, gap); }
     }
 }
 

@@ -172,6 +172,10 @@ impl Playback {
     pub fn add(&self, tracks: Vec<LibraryTrack>, next: bool) {
         self.state(|s| {
             s.chosen = true;
+            if s.queue.is_empty() {
+                // They begin a new queue, and it goes on after them.
+                s.autoplay.restart(true);
+            }
             if !next && s.repeat == Repeat::Off {
                 // They come before those of Autoplay that nobody has heard yet, and others follow.
                 let waiting = s.autoplay.waiting(&s.queue);

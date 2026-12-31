@@ -249,21 +249,33 @@ export component Sheet inherits Rectangle {
 
 export component SheetRow inherits Rectangle {
     in property <string> text;
+    in property <string> label: root.text;
     in property <bool> enabled: true;
+    // Shown at the end of the one that is chosen.
+    in property <image> mark;
+    in property <bool> chosen;
     callback clicked <=> area.clicked;
     height: 52px;
     background: area.pressed ? Theme.surface-3 : transparent;
     opacity: root.enabled ? 1 : 0.4;
     accessible-role: button;
-    accessible-label: root.text;
+    accessible-label: root.label;
     accessible-enabled: root.enabled;
     accessible-action-default => { area.clicked(); }
     HorizontalLayout {
         padding-left: 24px;
         padding-right: 24px;
         Label {
+            horizontal-stretch: 1;
             text: root.text;
             font-size: 15px;
+            color: root.chosen ? Theme.accent : Theme.text;
+        }
+        if root.chosen: Image {
+            width: 16px;
+            image-fit: contain;
+            source: root.mark;
+            colorize: Theme.accent;
         }
     }
     area := TouchArea { enabled: root.enabled; }
@@ -275,15 +287,26 @@ export component Row inherits Rectangle {
     in property <bool> current <=> row.current;
     in property <bool> show-plays <=> row.show-plays;
     in property <bool> show-detail <=> row.show-detail;
+    // It can be moved; `Handles` does it.
+    in property <bool> handle;
     callback clicked();
     callback held <=> area.held;
     height: 64px;
     row := MediaRow {
+        x: 0;
+        width: root.width - (root.handle ? 40px : 0px);
         height: 100%;
         art-size: 48px;
         fill: transparent;
         // From a screen reader.
         clicked => { root.clicked(); }
+    }
+    if root.handle: Image {
+        x: root.width - 31px;
+        width: 16px;
+        height: 16px;
+        source: @image-url("../icons/handle.svg");
+        colorize: Theme.text-faint;
     }
     area := HoldArea { tapped => { root.clicked(); } }
 }

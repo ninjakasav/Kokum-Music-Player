@@ -2,6 +2,7 @@ import { ListView } from "std-widgets.slint";
 import { App, Item, RepeatMode, Sleep, Theme, TrackList } from "../state.slint";
 import { LyricsText } from "../lyrics.slint";
 import { Art, IconButton, Label, Slider, TrackLinks } from "../widgets.slint";
+import { Handles } from "handles.slint";
 import { HoldArea, PlayButton, Row, SwitchButton } from "parts.slint";
 import { Phone, PlayerView, SheetKind } from "state.slint";
 
@@ -27,18 +28,28 @@ component Queue inherits VerticalLayout {
         font-size: 12px;
         color: Theme.text-dim;
     }
-    ListView {
-        for item[i] in App.queue: HorizontalLayout {
-            height: 64px;
-            padding-left: 10px;
-            padding-right: 10px;
-            Row {
-                item: item;
-                // The queue begins with what is playing.
-                current: App.has-track && i == 0;
-                clicked => { App.play(TrackList.queue, i); }
-                held => { Phone.track-menu(item, -1); }
+    Rectangle {
+        list := ListView {
+            for item[i] in App.queue: HorizontalLayout {
+                height: 64px;
+                padding-left: 10px;
+                padding-right: 10px;
+                Row {
+                    item: item;
+                    // The queue begins with what is playing, and that stays where it is.
+                    current: App.has-track && i == 0;
+                    handle: i > 0;
+                    opacity: handles.dragged == i ? 0.3 : 1;
+                    clicked => { App.play(TrackList.queue, i); }
+                    held => { Phone.track-menu(item, -1); }
+                }
             }
+        }
+        handles := Handles {
+            items: App.queue;
+            first-row: 1;
+            content-y <=> list.content-y;
+            moved(track, from, gap) => { App.move-track(TrackList.queue, track, from, gap); }
         }
     }
 }
@@ -155,7 +166,8 @@ export component NowPlaying inherits Rectangle {
         background: @linear-gradient(180deg, root.track.top.with-alpha(0.6) 0%, root.track.bottom.with-alpha(0.4) 45%, root.track.bottom.with-alpha(0.04) 100%);
     }
     SwipeGestureHandler {
-        handle-swipe-down: true;
+        // The queue and the lyrics are scrolled with the same movement.
+        handle-swipe-down: Phone.player-view == PlayerView.cover;
         swiped => { root.close(); }
 
         Rectangle {

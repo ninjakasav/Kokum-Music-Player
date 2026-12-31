@@ -8,7 +8,7 @@ export enum Tab { home, library, search, playlists }
 export enum PlayerView { cover, queue, lyrics }
 
 // What has risen from the bottom.
-export enum SheetKind { none, sleep, track, album, entry, playlists, add }
+export enum SheetKind { none, sleep, track, album, entry, playlists, add, sort }
 
 export global Phone {
     in property <Tab> tab;
@@ -22,6 +22,9 @@ export global Phone {
     in-out property <length> scrolled;
     // Where the next list begins: not at its top after going back.
     in property <length> scroll-to;
+
+    // Changes when the list has another order, which is looked at from its top.
+    in-out property <int> reordered;
 
     in-out property <PlayerView> player-view;
 

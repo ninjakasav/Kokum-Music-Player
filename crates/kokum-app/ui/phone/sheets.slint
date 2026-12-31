@@ -197,6 +197,22 @@ component AddSheet inherits Sheet {
     }
 }
 
+// What the page's list is sorted by. Choosing the same again turns it around.
+component SortSheet inherits Sheet {
+    title: "Sort by";
+    for option[i] in App.sort-options: SheetRow {
+        text: option.name;
+        label: option.name + (option.descending ? ", descending" : ", ascending");
+        chosen: option.chosen && !App.shuffled;
+        mark: option.descending ? @image-url("../icons/arrow-down.svg") : @image-url("../icons/arrow-up.svg");
+        clicked => {
+            App.sort-list(i);
+            Phone.reordered += 1;
+            root.close();
+        }
+    }
+}
+
 // The one that is open.
 export component Sheets inherits Rectangle {
     in property <Edges> safe;
@@ -207,4 +223,5 @@ export component Sheets inherits Rectangle {
     if Phone.sheet == SheetKind.album: AlbumSheet { safe: root.safe; close => { root.close(); } }
     if Phone.sheet == SheetKind.entry: EntrySheet { safe: root.safe; close => { root.close(); } }
     if Phone.sheet == SheetKind.add: AddSheet { safe: root.safe; close => { root.close(); } }
+    if Phone.sheet == SheetKind.sort: SortSheet { safe: root.safe; close => { root.close(); } }
 }

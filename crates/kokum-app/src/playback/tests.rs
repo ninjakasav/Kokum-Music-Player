@@ -133,6 +133,26 @@ fn autoplay_goes_on_from_one_track() {
 }
 
 #[test]
+fn autoplay_goes_on_from_what_was_added_to_an_empty_queue() {
+    let folder = tempfile::tempdir().unwrap();
+    let library = library(folder.path(), 8, 60_000);
+    let list = tracks(&library);
+    let (playback, notices) = start(&library);
+    playback.add(vec![list[2].clone()], true);
+    wait(&notices, |n| {
+        matches!(n, Notice::Player(Event::Queue { upcoming }) if upcoming.len() == 1).then_some(())
+    });
+    // It waits for the user to begin.
+    assert_eq!(playback.autoplayed(), 0);
+    playback.player().toggle();
+    assert_eq!(wait_for_start(&notices), list[2].id);
+    wait(&notices, |n| {
+        matches!(n, Notice::Player(Event::Queue { upcoming }) if upcoming.len() > 1).then_some(())
+    });
+    assert_eq!(playback.queue()[0].id, list[2].id);
+}
+
+#[test]
 fn the_queue_comes_back_after_a_restart() {
     let folder = tempfile::tempdir().unwrap();
     let library = library(folder.path(), 3, 60_000);

@@ -7,7 +7,7 @@ import { FindPage } from "phone/find.slint";
 import { HomePage } from "phone/home.slint";
 import { LibraryChoices, PageList } from "phone/lists.slint";
 import { NowPlaying } from "phone/now-playing.slint";
-import { LinkButton, PlayButton, TabButton } from "phone/parts.slint";
+import { LinkButton, PlayButton, SwitchButton, TabButton } from "phone/parts.slint";
 import { PlaylistsPage } from "phone/playlists.slint";
 import { Sheets } from "phone/sheets.slint";
 import { SignIn } from "phone/sign-in.slint";
@@ -223,6 +223,26 @@ export component MainWindow inherits Window {
                             icon: @image-url("icons/plus.svg");
                             label: "Add a playlist or station";
                             clicked => { Phone.sheet = SheetKind.add; }
+                        }
+                    }
+                    if (Phone.deep || Phone.tab == Tab.library) && App.sort-options.length > 0: VerticalLayout {
+                        alignment: center;
+                        HorizontalLayout {
+                            SwitchButton {
+                                icon: App.sorted-by.descending ? @image-url("icons/arrow-down.svg") : @image-url("icons/arrow-up.svg");
+                                on: !App.shuffled;
+                                label: "Sort by: " + App.sorted-by.name;
+                                clicked => { Phone.sheet = SheetKind.sort; }
+                            }
+                            SwitchButton {
+                                icon: @image-url("icons/shuffle.svg");
+                                on: App.shuffled;
+                                label: "Shuffle the list";
+                                clicked => {
+                                    App.shuffle-list();
+                                    Phone.reordered += 1;
+                                }
+                            }
                         }
                     }
                     // Until there are settings.

@@ -1,0 +1,94 @@
+import { Item, Theme } from "../state.slint";
+import { MediaRow } from "../widgets.slint";
+
+// Goes over a list of rows and moves them by the handles at their ends. Inside the list, scrolling would
+// take the finger away, and the row itself may be scrolled out of being.
+export component Handles inherits Rectangle {
+    in property <[Item]> items;
+    // The rows before this one stay where they are.
+    in property <int> first-row;
+    // The list's.
+    in-out property <length> content-y;
+    callback moved(track: int, from: int, gap: int);
+
+    // The row that is dragged, and the line between rows where it would go.
+    out property <int> dragged: -1;
+    property <Item> item;
+    property <int> gap;
+    property <length> row-height: 64px;
+    property <length> pointer;
+    // Where the finger came down. A touch alone moves nothing.
+    property <length> start;
+    property <bool> away;
+
+    function aim() {
+        root.gap = clamp(round((root.pointer - root.content-y) / root.row-height), root.first-row, root.items.length);
+    }
+    function scroll(by: length) {
+        root.content-y = clamp(root.content-y + by, min(0px, root.height - root.items.length * root.row-height), 0px);
+        root.aim();
+    }
+
+    area := TouchArea {
+        x: root.width - self.width;
+        y: clamp(root.first-row * root.row-height + root.content-y, 0px, root.height);
+        width: 56px;
+        height: max(0px, min(root.height, root.items.length * root.row-height + root.content-y) - self.y);
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.pointer = self.y + self.mouse-y;
+                root.start = root.pointer;
+                root.away = false;
+                root.dragged = clamp(floor((root.pointer - root.content-y) / root.row-height), root.first-row, root.items.length - 1);
+                root.item = root.items[root.dragged];
+                root.aim();
+            } else if event.kind == PointerEventKind.up {
+                if root.dragged >= 0 && root.away {
+                    root.moved(root.item.id, root.dragged, root.gap);
+                }
+                root.dragged = -1;
+            } else if event.kind == PointerEventKind.cancel {
+                root.dragged = -1;
+            }
+        }
+        moved => {
+            root.pointer = self.y + self.mouse-y;
+            if abs(root.pointer - root.start) > 8px { root.away = true; }
+            root.aim();
+        }
+    }
+    if root.dragged >= 0: Rectangle {
+        x: 10px;
+        y: clamp(root.pointer - self.height / 2, 0px, max(0px, root.height - self.height));
+        width: root.width - 20px;
+        height: root.row-height;
+        border-radius: 12px;
+        background: Theme.raised.with-alpha(0.9);
+        MediaRow {
+            art-size: 48px;
+            fill: transparent;
+            item: root.item;
+        }
+    }
+    if root.dragged >= 0 && root.away: Rectangle {
+        x: 10px;
+        y: clamp(root.gap * root.row-height + root.content-y - 1px, 0px, root.height - self.height);
+        width: root.width - 20px;
+        height: 2px;
+        border-radius: 1px;
+        background: Theme.accent;
+    }
+    // Near an edge the list scrolls, also while the finger rests; faster the closer it is.
+    Timer {
+        property <length> edge: 48px;
+        interval: 16ms;
+        running: root.dragged >= 0 && root.away;
+        triggered => {
+            if root.pointer < self.edge {
+                root.scroll((self.edge - max(root.pointer, 0px)) / 4);
+            } else if root.pointer > root.height - self.edge {
+                root.scroll((root.height - self.edge - min(root.pointer, root.height)) / 4);
+            }
+        }
+    }
+}
