@@ -336,6 +336,55 @@ fn less_is_loaded_where_data_is_dear() {
 }
 
 #[test]
+fn copying_stops_until_the_user_wants_more() {
+    let test = test();
+    test.keep(&["a", "b"], true);
+    // While the first is on its way.
+    let end = test.library.copy_offline(&mut |n| {
+        if matches!(n, CopyNews::Copying(..)) {
+            test.library.stop_copying(true).unwrap();
+        }
+    });
+    assert_eq!((end.unwrap(), test.files()), (CopyEnd::Stopped(2), 0));
+    assert_eq!(test.copy(), CopyEnd::Stopped(2));
+    // Also after a restart.
+    let db = Db::open(&test.copies.with_file_name("library.db")).unwrap();
+    let again = Library::new(db, ProviderRegistry::with_builtin(), Arc::new(MemorySecrets::default()));
+    let again = again.with_copies(test.copies.clone());
+    assert_eq!(again.copy_offline(&mut |_| {}).unwrap(), CopyEnd::Stopped(2));
+
+    test.library.stop_copying(false).unwrap();
+    assert_eq!((test.copy(), test.copied().as_str()), (CopyEnd::Done, "a b"));
+    // Deleting goes on, and so does everything once something new is wanted.
+    test.library.stop_copying(true).unwrap();
+    test.keep(&["a"], false);
+    assert_eq!((test.copy(), test.copied().as_str()), (CopyEnd::Done, "b"));
+    test.keep(&["c"], true);
+    assert_eq!((test.copy(), test.copied().as_str()), (CopyEnd::Done, "b c"));
+}
+
+#[test]
+fn a_copy_is_given_up_where_data_gets_dear() {
+    let test = test();
+    test.keep(&["a"], true);
+    let end = test.library.copy_offline(&mut |_| test.library.set_metered(true));
+    assert!(matches!(end.unwrap(), CopyEnd::Later(1, _)));
+    assert_eq!(test.files(), 0);
+}
+
+#[test]
+fn a_server_that_is_back_is_noticed_while_copying() {
+    let test = test();
+    test.keep(&["a"], true);
+    test.server(|s| s.online = false);
+    assert!(matches!(test.copy(), CopyEnd::Later(1, _)));
+    assert!(test.library.is_away(test.source));
+    test.server(|s| s.online = true);
+    assert_eq!(test.copy(), CopyEnd::Done);
+    assert!(!test.library.is_away(test.source));
+}
+
+#[test]
 fn smaller_music_can_start_in_the_middle_where_the_server_can() {
     let test = test();
     let source = || test.library.stream(&test.track("a")).unwrap();

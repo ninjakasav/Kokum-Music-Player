@@ -3,20 +3,18 @@
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::rc::Rc;
-use std::sync::Arc;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
 use kokum_core::db::{DEFAULT_LIMIT, METERED_QUALITY, OFFLINE_LIMIT, OFFLINE_QUALITY};
 use kokum_core::offline::Quality;
-use kokum_core::{CopyEnd, CopyNews, Error, Library, LibraryTrack, TrackQuery, Want};
+use kokum_core::{CopyEnd, Error, LibraryTrack, TrackQuery, Want};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::texts::{
     away_note, copies_note, copy_status, copying_status, keep_note, keep_whole_note, remove_copies_note, size,
 };
 use super::{Controller, post};
-use crate::art::{self, Disk};
+use crate::copying::{Copier, News};
 use crate::model::{self, Reach};
 use crate::platform::DEVICE;
 use crate::{Dialog, Item, MainWindow, Offline};
@@ -36,76 +34,11 @@ const QUALITIES: [Quality; 4] =
     [Quality::Original, Quality::Limited(320), Quality::Limited(192), Quality::Limited(128)];
 /// How often a source that is out of reach is looked for.
 const LOOK_EVERY: Duration = Duration::from_secs(30);
-/// After copies failed, they are tried again after so many minutes, then after the next number.
-const TRY_AGAIN: [u64; 5] = [1, 2, 5, 15, 30];
 
 #[derive(Default)]
 pub(super) struct OfflineState {
-    /// Wakes the thread that copies; there is none in the demo.
-    copier: RefCell<Option<Sender<()>>>,
     reach: RefCell<Reach>,
     look_timer: slint::Timer,
-}
-
-#[derive(Debug, PartialEq)]
-enum Wait {
-    Woken,
-    Over,
-    /// Its window has ended, and nobody will wake it any more.
-    Gone,
-}
-
-/// Waits until it is woken, but no longer than `limit`.
-fn wait(wake: &Receiver<()>, limit: Option<Duration>) -> Wait {
-    let woken = match limit {
-        Some(limit) => wake.recv_timeout(limit),
-        None => wake.recv().map_err(|_| RecvTimeoutError::Disconnected),
-    };
-    match woken {
-        Ok(()) => Wait::Woken,
-        Err(RecvTimeoutError::Timeout) => Wait::Over,
-        Err(RecvTimeoutError::Disconnected) => Wait::Gone,
-    }
-}
-
-/// Copies whatever is missing, whenever it is woken, and again after a failure.
-fn copy_on(library: &Library, covers: &Disk, wake: &Receiver<()>) {
-    if let Err(e) = library.check_copies() {
-        log::warn!("the copies weren't checked: {e}");
-    }
-    let mut failures = 0;
-    loop {
-        let end = library.copy_offline(&mut |news| match news {
-            CopyNews::Copying(track, left) => {
-                // The cover should be there without the server, too.
-                art::prepare(library, covers, &track);
-                post(move |c| c.show_copy_status(&copying_status(&track.title, left)));
-            }
-            CopyNews::Changed(ids) => post(move |c| {
-                c.tracks_changed(ids);
-                c.refresh_copies();
-            }),
-        });
-        let again = match end {
-            Ok(end) => {
-                let again = matches!(end, CopyEnd::Later(..));
-                post(move |c| c.copies_ended(&end));
-                again
-            }
-            Err(e) => {
-                log::warn!("copying stopped: {e}");
-                true
-            }
-        };
-        let minutes = again.then(|| TRY_AGAIN[failures.min(TRY_AGAIN.len() - 1)]);
-        failures = match wait(wake, minutes.map(|m| Duration::from_secs(m * 60))) {
-            Wait::Woken => 0,
-            Wait::Over => failures + 1,
-            Wait::Gone => return,
-        };
-        // One round is enough for all that was asked meanwhile.
-        while wake.try_recv().is_ok() {}
-    }
 }
 
 impl Controller {
@@ -118,6 +51,8 @@ impl Controller {
         connect!(self, offline.on_set_mobile_quality, |c, row| c.set_mobile_quality(row as usize));
         connect!(self, offline.on_show, |c| c.show_page("Kept offline", TrackQuery::Offline));
         connect!(self, offline.on_remove_all, |c| c.ask_to_remove_copies());
+        connect!(self, offline.on_stop, |c| c.with_copier(Copier::stop));
+        connect!(self, offline.on_go_on, |c| c.with_copier(Copier::go_on));
     }
 
     fn with_offline(&self, f: impl FnOnce(Offline)) {
@@ -126,7 +61,7 @@ impl Controller {
         }
     }
 
-    pub(super) fn start_offline(&self, silent: bool) {
+    pub(super) fn start_offline(&self) {
         let limits = LIMITS.map(|l| l.map_or("No limit".into(), |bytes| SharedString::from(size(bytes))));
         let qualities = QUALITIES.map(|q| match q {
             Quality::Original => "Original".into(),
@@ -147,19 +82,24 @@ impl Controller {
             o.set_mobile_quality(row(mobile));
         });
         self.refresh_copies();
-        if !silent {
-            let (sender, wake) = channel();
-            let (library, covers) = (Arc::clone(&self.library), self.artwork.disk().clone());
-            std::thread::spawn(move || copy_on(&library, &covers, &wake));
-            self.offline.copier.replace(Some(sender));
+        self.with_copier(|copier| {
+            if let Some(news) = copier.news() {
+                self.copy_news(news);
+            }
+            copier.wake_if_idle();
+        });
+    }
+
+    /// There is none in the demo.
+    fn with_copier(&self, f: impl FnOnce(&Copier)) {
+        if let Some(copier) = &self.copier {
+            f(copier);
         }
     }
 
     /// There may be something to copy or to delete.
     pub(super) fn wake_copier(&self) {
-        if let Some(copier) = &*self.offline.copier.borrow() {
-            let _ = copier.send(());
-        }
+        self.with_copier(Copier::wake);
     }
 
     /// Keeps these tracks offline, or none of them if all are marked already.
@@ -275,13 +215,29 @@ impl Controller {
         );
     }
 
-    fn show_copy_status(&self, status: &str) {
-        self.with_offline(|o| o.set_status(status.into()));
-    }
-
-    fn copies_ended(&self, end: &CopyEnd) {
-        self.show_copy_status(&copy_status(end));
-        self.refresh_reach();
+    pub(super) fn copy_news(&self, news: News) {
+        let (status, copying, stopped) = match news {
+            News::Copying { title, number, total } => (copying_status(&title, total - number), true, false),
+            News::Ended(end) => {
+                self.refresh_reach();
+                let status = match &end {
+                    Ok(end) => copy_status(end),
+                    Err(reason) => {
+                        format!("Copying didn\u{2019}t work: {reason}. Kokum tries again by itself.")
+                    }
+                };
+                (status, false, matches!(end, Ok(CopyEnd::Stopped(_))))
+            }
+            News::Changed(ids) => {
+                self.tracks_changed(ids);
+                return self.refresh_copies();
+            }
+        };
+        self.with_offline(|o| {
+            o.set_status(status.into());
+            o.set_copying(copying);
+            o.set_stopped(stopped);
+        });
     }
 
     // Sources that can't be reached.
@@ -335,22 +291,5 @@ impl Controller {
                 },
             );
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_copier_ends_with_its_window() {
-        let (sender, wake) = channel();
-        let soon = Some(Duration::from_millis(1));
-        assert_eq!(wait(&wake, soon), Wait::Over);
-        sender.send(()).unwrap();
-        assert_eq!(wait(&wake, None), Wait::Woken);
-        drop(sender);
-        assert_eq!(wait(&wake, None), Wait::Gone);
-        assert_eq!(wait(&wake, soon), Wait::Gone);
     }
 }

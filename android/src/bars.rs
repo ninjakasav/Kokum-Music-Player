@@ -8,7 +8,7 @@ use jni::{Env, jni_sig, jni_str};
 use slint::android::AndroidApp;
 use slint::android::android_activity::{MainEvent, PollEvent};
 
-use crate::background::in_java;
+use crate::java::in_java;
 
 /// For every event.
 pub fn follow(app: &AndroidApp, event: &PollEvent<'_>) {

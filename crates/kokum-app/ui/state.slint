@@ -586,6 +586,11 @@ export global Offline {
     // Sentences about how much there is, and what is going on.
     in property <string> used;
     in property <string> status;
+    // Copies are being made, or the user has stopped that.
+    in property <bool> copying;
+    in property <bool> stopped;
+    callback stop();
+    callback go-on();
     in property <[string]> limits;
     in property <int> limit;
     in property <[string]> qualities;

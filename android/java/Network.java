@@ -4,7 +4,7 @@ import android.content.Context;
 import android.net.ConnectivityManager;
 import android.net.NetworkCapabilities;
 
-/** Tells Rust whether the network's data is dear. */
+/** Tells Rust whether there is a network, and whether its data is dear. */
 class Network extends ConnectivityManager.NetworkCallback {
     static {
         System.loadLibrary("kokum_android");
@@ -25,5 +25,12 @@ class Network extends ConnectivityManager.NetworkCallback {
         changed(!can.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED));
     }
 
+    @Override
+    public void onLost(android.net.Network network) {
+        lost();
+    }
+
     private static native void changed(boolean metered);
+
+    private static native void lost();
 }

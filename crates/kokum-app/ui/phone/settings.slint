@@ -138,6 +138,14 @@ export component SettingsPage inherits Flickable {
             enabled: Offline.copies > 0;
             clicked => { Offline.show(); }
         }
+        if Offline.copying: SettingRow {
+            title: "Stop copying";
+            clicked => { Offline.stop(); }
+        }
+        if Offline.stopped: SettingRow {
+            title: "Go on copying";
+            clicked => { Offline.go-on(); }
+        }
         SettingRow {
             title: "Space for copies";
             value: Offline.limits[Offline.limit];

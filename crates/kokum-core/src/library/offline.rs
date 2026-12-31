@@ -2,10 +2,11 @@
 //! is copied.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use super::Library;
-use crate::db::{DEFAULT_LIMIT, OFFLINE_LIMIT, OFFLINE_QUALITY};
+use crate::db::{DEFAULT_LIMIT, OFFLINE_LIMIT, OFFLINE_QUALITY, OFFLINE_STOPPED};
 use crate::download::{Stopped, download};
 use crate::facts::Song;
 use crate::offline::{Kept, Key, Plan, Quality, Want, Wanted, plan};
@@ -16,6 +17,8 @@ use crate::{Error, LibraryTrack, Result, locked};
 const YIELDING: Duration = Duration::from_secs(10);
 /// A download then rests after every 64 kB, and goes on with little more than 1 MB per second.
 const PAUSE: Duration = Duration::from_millis(50);
+/// Saved as [`OFFLINE_STOPPED`].
+pub(super) const STOPPED: &str = "yes";
 
 /// What a round of copying does.
 #[derive(Debug)]
@@ -33,15 +36,29 @@ pub enum CopyEnd {
     /// The limit is reached.
     NoRoom,
     DiskFull,
+    /// The user has stopped it, and so many are still missing.
+    Stopped(usize),
     /// So many are still missing, and this is why. It may work later.
     Later(usize, String),
 }
 
 impl Library {
     /// Marks these for being kept offline, or takes the marks away. [`copy_offline`](Self::copy_offline)
-    /// does the rest.
+    /// does the rest. Whoever wants more copies wants copying to go on.
     pub fn keep_offline(&self, wants: &[Want], keep: bool) -> Result<()> {
-        self.db().keep_offline(wants, keep)
+        self.db().keep_offline(wants, keep)?;
+        if keep && self.is_copying_stopped() { self.stop_copying(false) } else { Ok(()) }
+    }
+
+    /// Makes no new copies until the user wants some again, also after a restart. One that is being made
+    /// is given up. With `false`, the next round makes them again.
+    pub fn stop_copying(&self, stop: bool) -> Result<()> {
+        self.copying_stopped.store(stop, Ordering::Relaxed);
+        self.db().set_preference(OFFLINE_STOPPED, if stop { STOPPED } else { "" })
+    }
+
+    fn is_copying_stopped(&self) -> bool {
+        self.copying_stopped.load(Ordering::Relaxed)
     }
 
     /// Whether copies of a source's music help: it isn't on this computer.
@@ -92,8 +109,7 @@ impl Library {
     }
 
     /// Makes the copies as the user wants them, one after the other, and deletes those that nobody wants.
-    /// What the user changes meanwhile counts at once. A second call waits for the first: on a phone, a new
-    /// window may come before the old one's copy is done.
+    /// What the user changes meanwhile counts at once. A second call waits for the first.
     pub fn copy_offline(&self, news: &mut dyn FnMut(CopyNews)) -> Result<CopyEnd> {
         let Some(store) = &self.copies else { return Ok(CopyEnd::Done) };
         let _alone = locked(&self.copying);
@@ -102,6 +118,7 @@ impl Library {
         let mut failed: HashMap<Key, String> = HashMap::new();
         // They would refuse every track.
         let mut refused = HashSet::new();
+        let mut looked_for = HashSet::new();
         loop {
             let wanted = self.db().wanted_offline(&sources)?;
             let there = self.db().copies()?;
@@ -110,8 +127,17 @@ impl Library {
             let open = |key: &&Key| {
                 !failed.contains_key(key) && !refused.contains(&key.source) && !self.is_away(key.source)
             };
+            if self.is_copying_stopped() && !plan.fetch.is_empty() {
+                return Ok(CopyEnd::Stopped(plan.fetch.len()));
+            }
             if self.is_metered() && !plan.fetch.is_empty() {
                 return Ok(CopyEnd::Later(plan.fetch.len(), "they wait for Wi-Fi".into()));
+            }
+            // Those that were out of reach may be back, and perhaps nobody else looks for them.
+            for source in plan.fetch.iter().map(|key| key.source) {
+                if looked_for.insert(source) && self.is_away(source) {
+                    self.look_for(source);
+                }
             }
             let mut left = plan.fetch.iter().filter(open);
             let Some(key) = left.next() else { return Ok(end(&plan, &failed)) };
@@ -123,6 +149,8 @@ impl Library {
                 Ok(()) => news(CopyNews::Changed(vec![id])),
                 Err(Stopped::NoRoom) => return Ok(CopyEnd::NoRoom),
                 Err(Stopped::DiskFull) => return Ok(CopyEnd::DiskFull),
+                // The next turn says why.
+                Err(Stopped::Halted) => {}
                 Err(Stopped::Failed(e)) => {
                     log::warn!("a track of source {} wasn't copied: {e}", key.source);
                     match e {
@@ -166,14 +194,15 @@ impl Library {
         let quality = self.db().preference(OFFLINE_QUALITY)?;
         let quality = quality.map_or(Quality::Original, |q| Quality::named(&q));
         let from = self.provider(*source)?.download(remote_id, quality)?;
-        let rest = || {
+        let go_on = || {
             let streamed = *locked(&self.streamed);
             if streamed.is_some_and(|at| at.elapsed() < YIELDING) {
                 std::thread::sleep(PAUSE);
             }
+            !self.is_copying_stopped() && !self.is_metered()
         };
         let file = name(remote_id);
-        let size = store.write(*source, &file, |out| download(&from, out, room, rest))?;
+        let size = store.write(*source, &file, |out| download(&from, out, room, go_on))?;
         let copy = Kept { key: track.key.clone(), size, version: track.version.clone() };
         let noted = self.db().add_copy(&copy);
         if let Err(e) = noted {

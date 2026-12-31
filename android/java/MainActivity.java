@@ -1,6 +1,7 @@
 package io.github.ninjakasav.kokum.trial;
 
 import android.app.NativeActivity;
+import android.content.pm.PackageManager;
 import android.graphics.Insets;
 import android.os.Build;
 import android.os.Bundle;
@@ -9,6 +10,36 @@ import android.view.WindowManager.LayoutParams;
 
 /** Kokum's screen. What it shows comes from Rust. */
 public class MainActivity extends NativeActivity {
+    /** The one that the user sees, if any. */
+    private static MainActivity shown;
+    /** Once is enough until the next start. */
+    private static boolean asked;
+
+    /** Asks whether Kokum may show how far copying is, if the user can see the question. On the main thread. */
+    static void askForNotifications() {
+        String permission = "android.permission.POST_NOTIFICATIONS";
+        if (Build.VERSION.SDK_INT < 33 || shown == null || asked
+                || shown.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+                // The user has refused already.
+                || shown.shouldShowRequestPermissionRationale(permission)) {
+            return;
+        }
+        asked = true;
+        shown.requestPermissions(new String[] {permission}, 2);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        shown = this;
+    }
+
+    @Override
+    protected void onPause() {
+        shown = null;
+        super.onPause();
+    }
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);

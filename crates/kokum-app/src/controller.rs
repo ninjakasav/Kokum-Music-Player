@@ -76,6 +76,7 @@ use self::updates::Updates;
 use self::visualizer::Visualizer;
 use self::window::WindowState;
 use crate::art::{self, Artwork};
+use crate::copying::{Copier, News};
 use crate::latest::Latest;
 use crate::model::{ItemModel, Rows};
 use crate::platform::{self, Media};
@@ -124,6 +125,8 @@ pub struct Controller {
     ui: slint::Weak<MainWindow>,
     library: Arc<Library>,
     playback: Playback,
+    /// There is none in the demo.
+    copier: Option<Copier>,
     artwork: Rc<Artwork>,
     media: RefCell<Option<Media>>,
     jobs: Sender<Job>,
@@ -167,9 +170,20 @@ pub fn show(notice: Notice) {
     post(move |c| c.notice(notice));
 }
 
-/// `covers` is the folder that keeps artwork. What `playback` tells has to come to [`show`].
+pub fn show_copying(news: News) {
+    post(move |c| c.copy_news(news));
+}
+
+/// `covers` is the folder that keeps artwork. What `playback` tells has to come to [`show`], and what
+/// `copier` tells to [`show_copying`].
 #[expect(clippy::too_many_lines, reason = "one field after the other")]
-pub fn start(ui: &MainWindow, playback: Playback, covers: Option<PathBuf>, demo: bool) -> anyhow::Result<()> {
+pub fn start(
+    ui: &MainWindow,
+    playback: Playback,
+    copier: Option<Copier>,
+    covers: Option<PathBuf>,
+    demo: bool,
+) -> anyhow::Result<()> {
     let library = playback.library().clone();
     let artwork = Rc::new(Artwork::new(&library, art::Disk::new(covers), |key, outcome| {
         post(move |c| {
@@ -192,6 +206,7 @@ pub fn start(ui: &MainWindow, playback: Playback, covers: Option<PathBuf>, demo:
     let controller = Rc::new(Controller {
         ui: ui.as_weak(),
         playback,
+        copier,
         browser: Browser::new(&artwork),
         artist: ArtistPage::new(&artwork),
         editor: Editor::default(),
@@ -242,7 +257,7 @@ pub fn start(ui: &MainWindow, playback: Playback, covers: Option<PathBuf>, demo:
     controller.refresh_stations();
     controller.navigate(platform::FIRST_PAGE);
     controller.library_changed();
-    controller.start_offline(demo);
+    controller.start_offline();
     // First, so that nothing is missed in between.
     controller.watch_folders();
     let sources = controller.library.db().sources()?;

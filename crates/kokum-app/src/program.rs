@@ -9,6 +9,7 @@ use kokum_core::Library;
 use kokum_player::Options;
 use slint::{ComponentHandle, LogicalSize};
 
+use crate::copying::Copier;
 use crate::playback::Playback;
 use crate::{MainWindow, Theme, controller, demo, platform};
 
@@ -76,7 +77,9 @@ pub fn run() -> anyhow::Result<()> {
     platform::name_window()?;
     let options = Options { silent: args.demo, ..Options::default() };
     let playback = Playback::new(Arc::new(library), &options, controller::show)?;
-    controller::start(&ui, playback, covers, args.demo)?;
+    let copier = (!args.demo)
+        .then(|| Copier::new(playback.library().clone(), covers.clone(), controller::show_copying));
+    controller::start(&ui, playback, copier, covers, args.demo)?;
     if args.demo {
         present(&ui, args);
     }

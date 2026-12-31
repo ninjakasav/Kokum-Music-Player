@@ -122,8 +122,9 @@ pub(super) fn copies_note(copies: u32, bytes: u64) -> String {
 }
 
 /// While a track is copied; `left` counts it, too.
-pub(super) fn copying_status(title: &str, left: usize) -> String {
-    let more = if left > 1 { format!(", then {}", count(left - 1)) } else { String::new() };
+/// `more` tracks come after this one.
+pub(super) fn copying_status(title: &str, more: usize) -> String {
+    let more = if more > 0 { format!(", then {}", count(more)) } else { String::new() };
     format!("Copying \u{201c}{title}\u{201d}{more}.")
 }
 
@@ -132,6 +133,7 @@ pub(super) fn copy_status(end: &CopyEnd) -> String {
         CopyEnd::Done => String::new(),
         CopyEnd::NoRoom => "The space for copies is full. Some tracks have to wait.".into(),
         CopyEnd::DiskFull => "The disk is full. Some tracks have to wait.".into(),
+        CopyEnd::Stopped(left) => format!("Copying is stopped, {} still missing.", count(*left)),
         CopyEnd::Later(left, reason) => {
             let verb = if *left == 1 { "is" } else { "are" };
             format!("{} {verb} still missing: {reason}. Kokum tries again by itself.", count(*left))
@@ -204,12 +206,13 @@ mod tests {
             ["0.9 kB", "1.5 MB", "48 MB", "1 GB", "1.2 GB", "20 GB"]
         );
         assert_eq!(copies_note(1, 5_000_000), format!("1 track with 5 MB on this {DEVICE}."));
-        let copying = [1, 3].map(|left| copying_status("Tide", left).replace(['\u{201c}', '\u{201d}'], "'"));
+        let copying = [0, 2].map(|more| copying_status("Tide", more).replace(['\u{201c}', '\u{201d}'], "'"));
         assert_eq!(copying, ["Copying 'Tide'.", "Copying 'Tide', then 2 tracks."]);
         assert!(
             copy_status(&CopyEnd::Later(1, "no answer".into())).starts_with("1 track is still missing: no")
         );
         assert_eq!(copy_status(&CopyEnd::Done), "");
+        assert_eq!(copy_status(&CopyEnd::Stopped(2)), "Copying is stopped, 2 tracks still missing.");
         let track = LibraryTrack::default();
         assert_eq!(keep_note(&[track.clone(), track], false), "2 tracks aren\u{2019}t kept offline any more");
         assert!(keep_whole_note("Low", true).contains("Low"));

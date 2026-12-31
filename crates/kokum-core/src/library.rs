@@ -11,12 +11,13 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
 use crate::autoplay::Catalog;
-use crate::db::{Db, PlaylistChange, Source};
+use crate::db::{Db, OFFLINE_STOPPED, PlaylistChange, Source};
 use crate::provider::*;
 use crate::secrets::SecretStore;
 use crate::store::Store;
 use crate::{Error, LibraryTrack, PlaylistSync, Result, locked, now, radio};
 
+use offline::STOPPED;
 pub use offline::{CopyEnd, CopyNews};
 
 /// Tracks written per transaction.
@@ -74,6 +75,8 @@ pub struct Library {
     metered: AtomicBool,
     /// Held while copies are made or checked.
     copying: Mutex<()>,
+    /// The user wants no new copies for now.
+    copying_stopped: AtomicBool,
 }
 
 impl Library {
@@ -92,12 +95,15 @@ impl Library {
             streamed: Mutex::default(),
             metered: AtomicBool::default(),
             copying: Mutex::default(),
+            copying_stopped: AtomicBool::default(),
         }
     }
 
     /// Keeps copies of music in this folder.
     pub fn with_copies(self, folder: PathBuf) -> Self {
-        Self { copies: Some(Store::new(folder)), ..self }
+        let stopped =
+            self.db().preference(OFFLINE_STOPPED).is_ok_and(|saved| saved.as_deref() == Some(STOPPED));
+        Self { copies: Some(Store::new(folder)), copying_stopped: stopped.into(), ..self }
     }
 
     /// For queries. Don't hold it across provider calls.

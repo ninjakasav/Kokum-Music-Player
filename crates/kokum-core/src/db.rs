@@ -31,6 +31,7 @@ use schema::STEPS;
 
 pub use artists::{MERGE_ARTISTS, SPLIT_ARTISTS};
 pub use history::Play;
+pub(crate) use offline::OFFLINE_STOPPED;
 pub use offline::{DEFAULT_LIMIT, METERED_QUALITY, OFFLINE_LIMIT, OFFLINE_QUALITY, OfflineNumbers};
 pub use playlists::PlaylistChange;
 pub use sources::Source;

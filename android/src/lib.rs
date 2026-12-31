@@ -5,7 +5,9 @@
 mod background;
 mod bars;
 mod certificates;
+mod copies;
 mod frames;
+mod java;
 mod motion;
 mod network;
 mod permission;
@@ -20,14 +22,19 @@ use slint::android::AndroidApp;
 #[unsafe(no_mangle)]
 fn android_main(app: AndroidApp) {
     let started = Instant::now();
-    android_logger::init_once(
-        android_logger::Config::default().with_tag("kokum").with_max_level(log::LevelFilter::Info),
-    );
-    std::panic::set_hook(Box::new(|info| log::error!("{info}")));
+    begin_logging();
     if let Err(e) = run(app, started) {
         log::error!("{e}");
     }
     log::info!("the screen is gone");
+}
+
+/// For every way in which Android starts Kokum.
+fn begin_logging() {
+    android_logger::init_once(
+        android_logger::Config::default().with_tag("kokum").with_max_level(log::LevelFilter::Info),
+    );
+    std::panic::set_hook(Box::new(|info| log::error!("{info}")));
 }
 
 fn run(app: AndroidApp, started: Instant) -> anyhow::Result<()> {
@@ -37,10 +44,11 @@ fn run(app: AndroidApp, started: Instant) -> anyhow::Result<()> {
         motion::follow(event);
         bars::follow(&screen, event);
     })?;
-    background::begin(&app);
+    java::begin(&app);
     let session = session::open(&folder)?;
     kokum_app::phone::on_connecting(move || permission::wait_for_local_network(&app));
-    kokum_app::phone::run_screen(session.playback.clone(), session.covers.clone(), |window| {
+    let (playback, copier) = (session.playback.clone(), session.copier.clone());
+    kokum_app::phone::run_screen(playback, copier, session.covers.clone(), |window| {
         frames::measure(window, started);
     })
 }

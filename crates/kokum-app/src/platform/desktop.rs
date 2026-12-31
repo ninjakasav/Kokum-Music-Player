@@ -26,6 +26,8 @@ pub const DEVICE: &str = "computer";
 pub const FIRST_PAGE: Page = Page::Home;
 /// The visualizer needs to know how loud the music is.
 pub const DRAWS_LEVELS: bool = true;
+/// Whether Kokum tries by itself to make copies that failed.
+pub const RETRIES_COPIES: bool = true;
 
 /// Whether to sync a source at the start that was last synced then.
 pub fn is_due(_: Option<i64>) -> bool {

@@ -13,7 +13,7 @@ use jni::{Env, jni_sig, jni_str};
 use kokum_core::secrets::SecretStore;
 use kokum_core::{Error, Result, Settings};
 
-use crate::background::{in_java, own_class};
+use crate::java::{in_java, own_class};
 
 const CLASS: &str = "io.github.ninjakasav.kokum.trial.Secrets";
 const FILE: &str = "passwords.json";
