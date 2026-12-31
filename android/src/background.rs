@@ -216,7 +216,7 @@ fn update(env: &mut Env, service: &Object, state: &State) -> jni::errors::Result
 }
 
 /// `None` if it failed, which the log then says.
-fn in_java<T>(act: impl FnOnce(&mut Env) -> jni::errors::Result<T>) -> Option<T> {
+pub fn in_java<T>(act: impl FnOnce(&mut Env) -> jni::errors::Result<T>) -> Option<T> {
     let result = JavaVM::singleton().and_then(|vm| {
         vm.attach_current_thread(|env: &mut Env| {
             let result = act(env);

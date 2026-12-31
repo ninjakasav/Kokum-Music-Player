@@ -3,6 +3,7 @@
 #![cfg(target_os = "android")]
 
 mod background;
+mod bars;
 mod certificates;
 mod frames;
 mod motion;
@@ -30,7 +31,11 @@ fn android_main(app: AndroidApp) {
 
 fn run(app: AndroidApp, started: Instant) -> anyhow::Result<()> {
     let folder = app.internal_data_path().ok_or_else(|| anyhow::anyhow!("Android gives no folder"))?;
-    slint::android::init_with_event_listener(app.clone(), motion::follow)?;
+    let screen = app.clone();
+    slint::android::init_with_event_listener(app.clone(), move |event| {
+        motion::follow(event);
+        bars::follow(&screen, event);
+    })?;
     background::begin(&app);
     let session = session::open(&folder)?;
     kokum_app::phone::on_connecting(move || permission::wait_for_local_network(&app));

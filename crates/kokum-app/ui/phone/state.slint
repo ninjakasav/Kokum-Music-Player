@@ -21,6 +21,12 @@ export global Phone {
     // To the page before, to Home, or out of the app.
     callback back();
 
+    // What the system's bars cover, also while they are hidden.
+    in property <length> bar-top;
+    in property <length> bar-left;
+    in property <length> bar-bottom;
+    in property <length> bar-right;
+
     // How far the page's list is scrolled.
     in-out property <length> scrolled;
     // Where the next list begins: not at its top after going back.

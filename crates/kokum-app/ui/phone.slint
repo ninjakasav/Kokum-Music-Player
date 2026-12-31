@@ -102,7 +102,13 @@ export component MainWindow inherits Window {
     property <float> openness: App.player-open ? 1 : 0;
     animate openness { enabled: !Theme.calm; duration: 280ms; easing: cubic-bezier(0.3, 0, 0.1, 1); }
 
-    property <Edges> safe: root.safe-area-insets;
+    // Slint's own sizes miss a bar that was hidden when it looked, such as behind the lock screen.
+    property <Edges> safe: {
+        top: max(root.safe-area-insets.top, Phone.bar-top),
+        left: max(root.safe-area-insets.left, Phone.bar-left),
+        bottom: max(root.safe-area-insets.bottom, Phone.bar-bottom),
+        right: max(root.safe-area-insets.right, Phone.bar-right),
+    };
     property <bool> wide: root.width > root.height;
     property <length> rail: root.wide ? root.safe.left + 80px : 0px;
     property <length> page-width: root.width - root.rail - (root.wide ? root.safe.right : 0px);

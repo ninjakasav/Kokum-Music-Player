@@ -69,6 +69,18 @@ impl Controller {
         }
     }
 
+    /// Keeps the tabs and everything else clear of the system's bars.
+    pub fn set_bars(&self, sizes: [i32; 4]) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let scale = ui.window().scale_factor();
+        let [top, left, bottom, right] = sizes.map(|size| size as f32 / scale);
+        let phone = ui.global::<Phone>();
+        phone.set_bar_top(top);
+        phone.set_bar_left(left);
+        phone.set_bar_bottom(bottom);
+        phone.set_bar_right(right);
+    }
+
     pub(super) fn connect_window(self: &Rc<Self>, ui: &MainWindow) {
         let phone = ui.global::<Phone>();
         connect!(self, phone.on_open, |c, tab| c.open_tab(tab));
