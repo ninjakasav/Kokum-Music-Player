@@ -14,6 +14,8 @@ use crate::Page;
 /// What Kokum runs on, in sentences.
 pub const DEVICE: &str = "phone";
 pub const FIRST_PAGE: Page = Page::Home;
+/// The phone has its own volume, and no page has another.
+pub const FIRST_VOLUME: f32 = 1.0;
 /// No page has the visualizer, and it would cost power.
 pub const DRAWS_LEVELS: bool = false;
 /// Whether Kokum tries by itself to make copies that failed. Android does it better, as it knows when there

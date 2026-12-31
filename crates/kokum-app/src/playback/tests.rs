@@ -180,6 +180,37 @@ fn the_queue_comes_back_after_a_restart() {
 }
 
 #[test]
+fn music_goes_on_without_a_window() {
+    let folder = tempfile::tempdir().unwrap();
+    let library = library(folder.path(), 2, 60_000);
+    let list = tracks(&library);
+    let (playback, notices) = start(&library);
+    assert!(!playback.resume(), "there is nothing yet");
+    playback.play(list.clone(), 1, true);
+    wait_for_start(&notices);
+    playback.player().seek(30_000);
+    wait(&notices, |n| matches!(n, Notice::Player(Event::Position { ms: 30_000.., .. })).then_some(()));
+    playback.save_now();
+    drop(playback);
+
+    let (playback, notices) = start(&library);
+    // A window may come at the same time.
+    playback.restore();
+    assert!(playback.resume());
+    let ms = wait(&notices, |n| match n {
+        Notice::Player(Event::Position { ms, .. }) => Some(*ms),
+        _ => None,
+    });
+    assert!((30_000..35_000).contains(&ms), "{ms}");
+    assert_eq!(playback.track().map(|t| t.id), Some(list[1].id));
+
+    playback.player().set_paused(true);
+    wait(&notices, |n| matches!(n, Notice::Player(Event::Paused(true))).then_some(()));
+    assert!(playback.resume());
+    wait(&notices, |n| matches!(n, Notice::Player(Event::Paused(false))).then_some(()));
+}
+
+#[test]
 fn the_old_queue_does_not_replace_what_the_user_plays() {
     let folder = tempfile::tempdir().unwrap();
     let library = library(folder.path(), 2, 60_000);

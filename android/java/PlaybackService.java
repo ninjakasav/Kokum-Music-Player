@@ -6,6 +6,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.BroadcastReceiver;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -30,6 +31,8 @@ import android.util.Log;
  * apps that make sound. What plays is decided in Rust; see background.rs.
  */
 public final class PlaybackService extends Service {
+    /** Play on where the music ended. */
+    static final String RESUME = "resume";
     private static final String CHANNEL = "playback";
     private static final int NOTIFICATION = 1;
     /** After so long a pause, Android may end the app. */
@@ -64,6 +67,9 @@ public final class PlaybackService extends Service {
 
     private static native void destroyed();
 
+    /** There may be no screen, and the process may be new. */
+    private static native void resume(Context app, String folder);
+
     private static native void pause();
 
     private static native void play();
@@ -93,6 +99,14 @@ public final class PlaybackService extends Service {
                 new NotificationChannel(CHANNEL, "Playback", NotificationManager.IMPORTANCE_LOW));
         session = new MediaSession(this, "Kokum");
         session.setCallback(new Buttons(), main);
+        // Android keeps it for the time without this service.
+        ComponentName button = new ComponentName(this, MediaButton.class);
+        if (Build.VERSION.SDK_INT >= 31) {
+            session.setMediaButtonBroadcastReceiver(button);
+        } else {
+            Intent pressed = new Intent(Intent.ACTION_MEDIA_BUTTON).setComponent(button);
+            session.setMediaButtonReceiver(PendingIntent.getBroadcast(this, 0, pressed, 0));
+        }
         session.setActive(true);
         IntentFilter noisy = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
         if (Build.VERSION.SDK_INT >= 33) {
@@ -106,6 +120,10 @@ public final class PlaybackService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         show();
+        if (intent != null && RESUME.equals(intent.getAction())) {
+            Network.watch(getApplicationContext());
+            resume(getApplicationContext(), getFilesDir().getPath());
+        }
         // Without the app there is nothing to play.
         return START_NOT_STICKY;
     }

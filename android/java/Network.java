@@ -16,7 +16,12 @@ class Network extends ConnectivityManager.NetworkCallback {
     static void watch(Context app) {
         if (watching == null) {
             watching = new Network();
-            app.getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(watching);
+            ConnectivityManager networks = app.getSystemService(ConnectivityManager.class);
+            if (networks.getActiveNetwork() != null) {
+                // The first news may come too late for the first track.
+                changed(networks.isActiveNetworkMetered());
+            }
+            networks.registerDefaultNetworkCallback(watching);
         }
     }
 

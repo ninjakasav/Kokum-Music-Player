@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use jni::objects::{JObject, JString, JValue};
+use jni::objects::{JClass, JObject, JString, JValue};
 use jni::sys::jlong;
 use jni::{Env, EnvUnowned, jni_sig, jni_str};
 use kokum_app::phone::{self, Notice};
@@ -75,6 +75,10 @@ enum Step {
 
 /// What to do about a new state.
 fn step(background: &Background, state: &State, at: Instant) -> Step {
+    if state.track.is_none() {
+        // The service may be there first, and then waits for one.
+        return Step::Nothing;
+    }
     if background.service.is_some() {
         let known = background.told.as_ref().is_some_and(|told| told.covers(state, at));
         return if known { Step::Nothing } else { Step::Update };
@@ -227,6 +231,30 @@ extern "system" fn Java_io_github_ninjakasav_kokum_trial_PlaybackService_destroy
     });
     // Not without the service: Android would stop it at some point.
     player(|s| s.playback.player().set_paused(true));
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_ninjakasav_kokum_trial_PlaybackService_resume<'a>(
+    env: EnvUnowned<'a>,
+    _: JClass<'a>,
+    context: JObject<'a>,
+    folder: JString<'a>,
+) {
+    session::with_opened(env, &context, &folder, |session| {
+        if !session.is_some_and(|session| session.playback.resume()) {
+            log::info!("there is nothing to play");
+            end();
+        }
+    });
+}
+
+/// The service isn't needed, as there is nothing to play.
+fn end() {
+    let service = with(|b| b.service.as_ref().and_then(|s| in_java(|env| env.new_global_ref(s))));
+    if let Some(service) = service {
+        // Without a title, it ends.
+        in_java(|env| update(env, &service, &State::default()));
+    }
 }
 
 #[unsafe(no_mangle)]

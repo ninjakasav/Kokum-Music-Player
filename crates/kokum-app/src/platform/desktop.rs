@@ -23,6 +23,8 @@ use crate::Page;
 
 /// What Kokum runs on, in sentences.
 pub const DEVICE: &str = "computer";
+/// Until the user changes it.
+pub const FIRST_VOLUME: f32 = 0.65;
 pub const FIRST_PAGE: Page = Page::Home;
 /// The visualizer needs to know how loud the music is.
 pub const DRAWS_LEVELS: bool = true;

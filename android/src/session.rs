@@ -4,13 +4,15 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use jni::EnvUnowned;
+use jni::objects::{JObject, JString};
 use kokum_app::phone::{self, Copier, Notice, Playback};
 use kokum_core::db::Db;
 use kokum_core::{Library, ProviderRegistry, locked};
 use kokum_player::Options;
 
 use crate::secrets::Secrets;
-use crate::{background, certificates, copies, network};
+use crate::{background, certificates, copies, java, network};
 
 pub struct Session {
     pub playback: Playback,
@@ -50,6 +52,27 @@ pub fn open(folder: &Path) -> anyhow::Result<&'static Session> {
 /// `None` before anything has opened it.
 pub fn current() -> Option<&'static Session> {
     SESSION.get()
+}
+
+/// Opens it for one of Java's services, which may come before any screen, and runs `act` on a thread of its
+/// own: the library may take a moment, and services call from the main thread. `None` if that failed.
+pub fn with_opened<'a>(
+    mut env: EnvUnowned<'a>,
+    context: &JObject<'a>,
+    folder: &JString<'a>,
+    act: impl FnOnce(Option<&'static Session>) + Send + 'static,
+) {
+    crate::begin_logging();
+    let folder = env
+        .with_env(|env| {
+            java::begin_without_screen(env, context)?;
+            folder.try_to_string(env)
+        })
+        .resolve::<jni::errors::LogErrorAndDefault>();
+    std::thread::spawn(move || {
+        let session = open(Path::new(&folder));
+        act(session.inspect_err(|e| log::error!("the library wasn't opened: {e}")).ok());
+    });
 }
 
 fn tell(notice: Notice) {

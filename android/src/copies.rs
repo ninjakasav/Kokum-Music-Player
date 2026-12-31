@@ -1,7 +1,5 @@
 //! What keeps copying without a screen: CopyService.java, which also shows how far it is.
 
-use std::path::PathBuf;
-
 use jni::objects::{JClass, JObject, JString, JValue};
 use jni::{EnvUnowned, jni_sig, jni_str};
 use kokum_app::phone::News;
@@ -51,25 +49,14 @@ fn ended(again: bool) {
 
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_github_ninjakasav_kokum_trial_CopyService_begin<'a>(
-    mut env: EnvUnowned<'a>,
+    env: EnvUnowned<'a>,
     _: JClass<'a>,
     context: JObject<'a>,
     folder: JString<'a>,
 ) {
-    crate::begin_logging();
-    let folder = env
-        .with_env(|env| {
-            java::begin_without_screen(env, &context)?;
-            folder.try_to_string(env)
-        })
-        .resolve::<jni::errors::LogErrorAndDefault>();
-    // The library may take a moment, and this is the main thread.
-    std::thread::spawn(move || match session::open(&PathBuf::from(folder)) {
-        Ok(session) => session.copier.wake_if_idle(),
-        Err(e) => {
-            log::error!("no copies without a library: {e}");
-            ended(true);
-        }
+    session::with_opened(env, &context, &folder, |session| match session {
+        Some(session) => session.copier.wake_if_idle(),
+        None => ended(true),
     });
 }
 

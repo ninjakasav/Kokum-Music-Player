@@ -33,27 +33,49 @@ impl Playback {
     /// Goes on as before the restart: at once with what repeats, and with the queue when it is there. Later
     /// calls are for new screens, which are told how things are.
     pub fn restore(&self) {
-        if self.state(|s| std::mem::replace(&mut s.begun, true)) {
+        if !self.begin() {
             let _ = self.0.inputs.send(Input::Repeat);
             return;
         }
-        let repeat = self.0.library.db().preference(REPEAT).unwrap_or_else(|e| {
-            log::warn!("{e}");
-            None
+        let shared = Arc::downgrade(&self.0);
+        spawn("restore", move || {
+            if let Some(shared) = shared.upgrade() {
+                shared.restore_queue();
+            }
         });
-        let repeat = Repeat::named(repeat.as_deref());
+    }
+
+    /// Plays on where the music ended, also when that was before a restart. There may be no window yet.
+    /// Returns whether there is anything to play. Waits for the library.
+    #[cfg_attr(not(any(phone, test)), expect(dead_code, reason = "only a phone plays without a window"))]
+    pub fn resume(&self) -> bool {
+        self.begin();
+        self.0.restore_queue();
+        let any = self.state(|s| s.found || s.listening.track().is_some());
+        if any {
+            self.0.player.set_paused(false);
+        }
+        any
+    }
+
+    /// What repeats, and how it sounds. Returns whether this was the first time.
+    fn begin(&self) -> bool {
+        if self.state(|s| std::mem::replace(&mut s.begun, true)) {
+            return false;
+        }
+        let repeat = Repeat::named(self.saved(REPEAT).as_deref());
         locked(&self.0.saved).repeat = repeat;
         self.state(|s| s.repeat = repeat);
         self.0.player.set_repeat(repeat);
-        let shared = Arc::downgrade(&self.0);
-        spawn("restore", move || {
-            let Some(shared) = shared.upgrade() else { return };
-            match shared.find_saved() {
-                Ok(Some(found)) => shared.go_on(found),
-                Ok(None) => {}
-                Err(e) => (shared.tell)(Notice::Trouble(e.to_string())),
-            }
-        });
+        self.restore_sound();
+        true
+    }
+
+    pub(super) fn saved(&self, key: &str) -> Option<String> {
+        self.0.library.db().preference(key).unwrap_or_else(|e| {
+            log::warn!("{e}");
+            None
+        })
     }
 
     /// Before the program ends, when nothing else would get to it.
@@ -106,6 +128,15 @@ impl Shared {
         Ok(())
     }
 
+    /// Only the first call does it; others wait for that.
+    fn restore_queue(&self) {
+        self.restored.call_once(|| match self.find_saved() {
+            Ok(Some(found)) => self.go_on(found),
+            Ok(None) => {}
+            Err(e) => (self.tell)(Notice::Trouble(e.to_string())),
+        });
+    }
+
     fn find_saved(&self) -> Result<Option<Found>> {
         let db = self.library.db();
         let Some(text) = db.preference(QUEUE)? else { return Ok(None) };
@@ -130,6 +161,7 @@ impl Shared {
                 // The user was faster.
                 return;
             }
+            state.found = tracks.iter().any(Option::is_some);
             self.player.restore(queue.snapshot(place), tracks, place.ms);
             state.autoplay.restore(queue.autoplay);
         }

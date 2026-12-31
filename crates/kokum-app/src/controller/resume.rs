@@ -4,16 +4,14 @@ use kokum_core::LibraryTrack;
 
 use super::playback::repeat_mode;
 use super::{Controller, MUTED, VOLUME};
-use crate::Page;
+use crate::{Page, platform};
 
 impl Controller {
     pub(super) fn restore_playback(&self) {
         self.playback.restore();
         self.with_app(|app| {
             let volume = self.saved(VOLUME).and_then(|v| v.parse().ok()).filter(|v| (0.0..=1.0).contains(v));
-            if let Some(volume) = volume {
-                app.set_volume(volume);
-            }
+            app.set_volume(volume.unwrap_or(platform::FIRST_VOLUME));
             let muted = self.saved_switch(MUTED, false);
             app.set_muted(muted);
             app.set_mute_notice(muted);

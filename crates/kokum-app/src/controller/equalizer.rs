@@ -9,9 +9,8 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use super::{Controller, post};
 use crate::equalizer::{Equalizer, band_name};
+use crate::playback::sound::EQUALIZER;
 use crate::{EqBand, Equalizer as Interface, MainWindow};
-
-const EQUALIZER: &str = "equalizer";
 
 #[derive(Default)]
 pub(super) struct EqualizerState {
