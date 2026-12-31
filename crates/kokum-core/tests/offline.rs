@@ -8,7 +8,7 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use kokum_core::db::{Db, OFFLINE_LIMIT, OFFLINE_QUALITY};
+use kokum_core::db::{Db, METERED_QUALITY, OFFLINE_LIMIT, OFFLINE_QUALITY};
 use kokum_core::secrets::MemorySecrets;
 use kokum_core::*;
 
@@ -302,6 +302,25 @@ fn a_removed_source_takes_its_copies_along() {
     test.library.remove_source(test.source).unwrap();
     assert_eq!((test.files(), test.library.db().copies().unwrap().len()), (0, 0));
     assert_eq!(test.copy(), CopyEnd::Done);
+}
+
+#[test]
+fn less_is_loaded_where_data_is_dear() {
+    let test = test();
+    assert!(test.stream("a").unwrap().contains("format=raw"));
+    test.library.set_metered(true);
+    assert!(test.stream("a").unwrap().contains("maxBitRate=192"));
+    test.library.db().set_preference(METERED_QUALITY, "original").unwrap();
+    assert!(test.stream("a").unwrap().contains("format=raw"));
+
+    test.keep(&["a", "b"], true);
+    assert!(matches!(test.copy(), CopyEnd::Later(2, reason) if reason.contains("Wi-Fi")));
+    assert_eq!(test.files(), 0);
+    test.library.set_metered(false);
+    assert_eq!(test.copy(), CopyEnd::Done);
+    // Copies cost nothing any more.
+    test.library.set_metered(true);
+    assert!(!test.stream("a").unwrap().starts_with("http"));
 }
 
 #[test]

@@ -247,6 +247,10 @@ pub fn start(ui: &MainWindow, playback: Playback, covers: Option<PathBuf>, demo:
     controller.watch_folders();
     let sources = controller.library.db().sources()?;
     for source in sources.iter().filter(|s| platform::is_due(s.synced_at)) {
+        // A list of all the music is large. The user can still ask for it.
+        if source.synced_at.is_some() && controller.library.is_metered() {
+            continue;
+        }
         controller.sync(source.id);
     }
     controller.favorites_timer.start(slint::TimerMode::Repeated, FAVORITES_EVERY, || {

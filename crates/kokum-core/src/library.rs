@@ -6,6 +6,7 @@ mod sources;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
@@ -69,6 +70,8 @@ pub struct Library {
     away: Mutex<HashSet<i64>>,
     /// When something was last played from a source.
     streamed: Mutex<Option<Instant>>,
+    /// The network's data is dear.
+    metered: AtomicBool,
 }
 
 impl Library {
@@ -85,6 +88,7 @@ impl Library {
             copies: None,
             away: Mutex::default(),
             streamed: Mutex::default(),
+            metered: AtomicBool::default(),
         }
     }
 
@@ -96,6 +100,16 @@ impl Library {
     /// For queries. Don't hold it across provider calls.
     pub fn db(&self) -> MutexGuard<'_, Db> {
         locked(&self.db)
+    }
+
+    /// Whether the network's data is dear, as in most mobile ones. Servers are then asked for smaller
+    /// files, and copies wait.
+    pub fn set_metered(&self, metered: bool) {
+        self.metered.store(metered, Ordering::Relaxed);
+    }
+
+    pub fn is_metered(&self) -> bool {
+        self.metered.load(Ordering::Relaxed)
     }
 
     pub fn registry(&self) -> &ProviderRegistry {

@@ -24,6 +24,13 @@ pub fn run_screen(playback: Playback, covers: PathBuf, begin: impl FnOnce(&Windo
     Ok(result?)
 }
 
+/// Whether the network's data is dear. The user may come home or leave at any time.
+pub fn set_metered(playback: &Playback, metered: bool) {
+    // First, because the player asks for the next track again.
+    playback.library().set_metered(metered);
+    playback.player().set_sparing(metered);
+}
+
 /// The file with a track's cover, fetched if it isn't there yet. May take long.
 pub fn cover_file(library: &Library, covers: &Path, track: &LibraryTrack) -> Option<PathBuf> {
     let disk = art::Disk::new(Some(covers.to_owned()));

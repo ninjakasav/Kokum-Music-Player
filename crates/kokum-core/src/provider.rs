@@ -71,6 +71,11 @@ pub trait LibraryProvider: Send + Sync {
 
     fn stream(&self, remote_id: &str) -> Result<StreamSource>;
 
+    /// To play it with no more than this many kbit/s, if the source can do that.
+    fn stream_limited(&self, remote_id: &str, kbps: u32) -> Result<StreamSource> {
+        self.download(remote_id, Quality::Limited(kbps))
+    }
+
     /// What a copy of the track is made from. A source that can't make files smaller gives the original.
     fn download(&self, remote_id: &str, _quality: Quality) -> Result<StreamSource> {
         self.stream(remote_id)

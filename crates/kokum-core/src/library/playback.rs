@@ -3,9 +3,13 @@
 use std::time::Instant;
 
 use super::Library;
-use crate::db::Play;
+use crate::db::{METERED_QUALITY, Play};
+use crate::offline::Quality;
 use crate::provider::*;
 use crate::{Error, LibraryTrack, Lyrics, Result, locked, radio};
+
+/// Hardly anybody hears a difference on the way, and lossless files are about five times as large.
+const DEFAULT_METERED: Quality = Quality::Limited(192);
 
 impl Library {
     /// What to play: the copy on this computer, if there is one.
@@ -21,8 +25,20 @@ impl Library {
             return Err(Error::Offline("its source can\u{2019}t be reached".into()));
         }
         *locked(&self.streamed) = Some(Instant::now());
-        let source = self.provider(track.source_id)?.stream(&track.remote_id)?;
+        let provider = self.provider(track.source_id)?;
+        let source = match self.stream_quality()? {
+            Quality::Original => provider.stream(&track.remote_id)?,
+            Quality::Limited(kbps) => provider.stream_limited(&track.remote_id, kbps)?,
+        };
         Ok(StreamSource { gain, ..source })
+    }
+
+    fn stream_quality(&self) -> Result<Quality> {
+        if !self.is_metered() {
+            return Ok(Quality::Original);
+        }
+        let saved = self.db().preference(METERED_QUALITY)?;
+        Ok(saved.map_or(DEFAULT_METERED, |q| Quality::named(&q)))
     }
 
     pub fn artwork(&self, track: &LibraryTrack, size: u32) -> Result<Option<Vec<u8>>> {

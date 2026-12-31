@@ -5,6 +5,7 @@
 mod background;
 mod certificates;
 mod frames;
+mod network;
 mod permission;
 mod session;
 

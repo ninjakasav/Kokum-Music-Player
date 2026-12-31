@@ -107,6 +107,9 @@ impl Library {
             let open = |key: &&Key| {
                 !failed.contains_key(key) && !refused.contains(&key.source) && !self.is_away(key.source)
             };
+            if self.is_metered() && !plan.fetch.is_empty() {
+                return Ok(CopyEnd::Later(plan.fetch.len(), "they wait for Wi-Fi".into()));
+            }
             let mut left = plan.fetch.iter().filter(open);
             let Some(key) = left.next() else { return Ok(end(&plan, &failed)) };
             let Some(track) = wanted.iter().find(|w| w.key == *key) else { continue };

@@ -11,6 +11,8 @@ use crate::offline::{Kept, Key, Want, Wanted};
 /// The most that copies may take together, in bytes, or "none".
 pub const OFFLINE_LIMIT: &str = "offline-limit";
 pub const OFFLINE_QUALITY: &str = "offline-quality";
+/// How good music is that comes over a network whose data is dear.
+pub const METERED_QUALITY: &str = "metered-quality";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OfflineNumbers {

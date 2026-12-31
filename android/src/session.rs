@@ -13,8 +13,7 @@ use kokum_core::secrets::SecretStore;
 use kokum_core::{Library, ProviderRegistry, Settings};
 use kokum_player::Options;
 
-use crate::background;
-use crate::certificates;
+use crate::{background, certificates, network};
 
 pub struct Session {
     pub playback: Playback,
@@ -34,7 +33,10 @@ pub fn open(folder: &Path) -> anyhow::Result<&'static Session> {
     let library = Library::new(db, ProviderRegistry::with_builtin(), secrets);
     let options = Options { certificates: certificates::bundle(folder), ..Options::default() };
     let playback = Playback::new(Arc::new(library), &options, tell)?;
-    Ok(SESSION.get_or_init(|| Session { playback, covers: folder.join("covers") }))
+    let session = SESSION.get_or_init(|| Session { playback, covers: folder.join("covers") });
+    // Now, so that no news is lost in between.
+    network::tell(&session.playback);
+    Ok(session)
 }
 
 /// `None` before the first screen.

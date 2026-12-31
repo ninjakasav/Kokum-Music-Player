@@ -71,7 +71,7 @@ class Handler(BaseHTTPRequestHandler):
         ask = {k: v[0] for k, v in parse_qs(url.query).items()}
         method = url.path.removeprefix("/rest/").removesuffix(".view")
         if method != "getCoverArt":
-            print(method, ask.get("id", ""), self.headers.get("Range", ""), flush=True)
+            print(method, ask.get("id", ""), ask.get("maxBitRate", ""), self.headers.get("Range", ""), flush=True)
         token = hashlib.md5(("trial" + ask.get("s", "")).encode()).hexdigest()
         if (ask.get("u"), ask.get("t")) != ("trial", token):
             self.answer({"error": {"code": 40, "message": "Wrong username or password"}}, "failed")

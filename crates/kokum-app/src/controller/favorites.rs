@@ -70,6 +70,10 @@ impl Controller {
 
     /// Picks up favorites that were changed elsewhere, such as in the server's own interface.
     pub(super) fn refresh_favorites(&self) {
+        // Servers send all of them every time.
+        if self.library.is_metered() {
+            return;
+        }
         self.spawn(
             |library| {
                 let sources = library.db().sources().unwrap_or_default();

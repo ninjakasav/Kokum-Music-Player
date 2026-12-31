@@ -516,6 +516,11 @@ impl LibraryProvider for SubsonicProvider {
         Ok(self.file(remote_id, self.max_bitrate))
     }
 
+    fn stream_limited(&self, remote_id: &str, kbps: u32) -> Result<StreamSource> {
+        let most = self.max_bitrate.map_or(kbps, |own| own.min(kbps));
+        Ok(self.file(remote_id, Some(most)))
+    }
+
     fn download(&self, remote_id: &str, quality: Quality) -> Result<StreamSource> {
         Ok(self.file(
             remote_id,
