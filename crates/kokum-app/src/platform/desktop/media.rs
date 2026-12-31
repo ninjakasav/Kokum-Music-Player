@@ -120,6 +120,11 @@ impl Media {
         }
     }
 
+    /// Before Kokum ends. Ending them properly takes up to a second, in which a new Kokum would find this one.
+    pub fn leave(self) {
+        std::mem::forget(self);
+    }
+
     /// Windows doesn't work out the position by itself, nor learns of jumps.
     pub fn moved(&mut self, position_ms: u64) {
         if cfg!(windows) && !self.track.is_radio() && position_ms.abs_diff(self.told_ms) >= MOVED {

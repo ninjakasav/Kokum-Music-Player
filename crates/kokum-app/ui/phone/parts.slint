@@ -1,7 +1,7 @@
 // What only the phone's screen has.
 
-import { Item, Theme } from "../../crates/kokum-app/ui/state.slint";
-import { Art, Label } from "../../crates/kokum-app/ui/widgets.slint";
+import { Item, Theme } from "../state.slint";
+import { Art, Label } from "../widgets.slint";
 
 export component TabButton inherits Rectangle {
     in property <image> icon;
@@ -78,7 +78,7 @@ export component PlayButton inherits Rectangle {
         width: root.mark;
         height: root.mark;
         image-fit: contain;
-        source: @image-url("../../crates/kokum-app/ui/icons/play.svg");
+        source: @image-url("../icons/play.svg");
         colorize: Theme.on-accent;
     }
     for side in root.playing ? [-1, 1] : []: Rectangle {

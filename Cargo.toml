@@ -27,8 +27,8 @@ notify = "8.2"
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# The feature may change in any minor release, hence the "~".
-slint = { version = "~1.19", features = ["raw-window-handle-06", "unstable-winit-030"] }
+# A feature of kokum-app's may change in any minor release, hence the "~".
+slint = { version = "~1.19", default-features = false, features = ["std", "compat-1-2"] }
 slint-build = "1.19"
 souvlaki = "0.9"
 tempfile = "3"

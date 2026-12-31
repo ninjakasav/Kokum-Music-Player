@@ -37,6 +37,8 @@ pub enum Notice {
     Trouble(String),
 }
 
+/// Every clone is the same one.
+#[derive(Clone)]
 pub struct Playback(Arc<Shared>);
 
 struct Shared {
@@ -58,6 +60,8 @@ enum Input {
     Player(Event),
     /// The sleep timer was set.
     Sleep,
+    /// There is a new screen, which knows nothing yet.
+    Repeat,
 }
 
 #[derive(Default)]
@@ -67,8 +71,11 @@ struct State {
     listening: Listening,
     autoplay: Autoplay,
     repeat: Repeat,
+    playing: bool,
     /// The player's queue, once there was one.
     snapshot: Option<Snapshot>,
+    /// What was before the restart is back, or on its way.
+    begun: bool,
     /// The user has played something since the start.
     chosen: bool,
     sleep: Sleep,
@@ -106,6 +113,10 @@ impl Playback {
         // Apart, because the library may be busy for a while.
         spawn("saving", move || resume::keep_saving(&saver, &wake));
         Ok(Self(shared))
+    }
+
+    pub fn library(&self) -> &Arc<Library> {
+        &self.0.library
     }
 
     /// For everything that only the player has to know.
@@ -232,6 +243,7 @@ fn follow(shared: &Weak<Shared>, inputs: &Receiver<Input>) {
         let Some(shared) = shared.upgrade() else { return };
         match input {
             Ok(Input::Player(event)) => shared.player_event(event),
+            Ok(Input::Repeat) => shared.tell_again(),
             Ok(Input::Sleep) | Err(RecvTimeoutError::Timeout) => due = shared.sleep_tick(),
             Err(RecvTimeoutError::Disconnected) => return,
         }
@@ -269,13 +281,18 @@ impl Shared {
                         state.autoplay.started(track.id, skipped);
                     }
                     state.listening = Listening::to(track.clone(), 0);
+                    state.playing = true;
                     report = Some((track.clone(), PlaybackReport::Started));
                 }
                 Event::Position { ms, duration_ms } => {
                     let played = state.listening.moved(*ms, *duration_ms);
                     report = played.map(|track| (track, PlaybackReport::Played { at: now() }));
                 }
-                Event::Stopped => state.listening.end(),
+                Event::Paused(paused) => state.playing = !*paused,
+                Event::Stopped => {
+                    state.playing = false;
+                    state.listening.end();
+                }
                 _ => {}
             }
         }
@@ -295,6 +312,22 @@ impl Shared {
         if let Some((track, report)) = report {
             self.report(track, report);
         }
+    }
+
+    /// What a new screen has to show.
+    fn tell_again(&self) {
+        let state = locked(&self.state);
+        let Some(track) = state.listening.track().cloned() else { return };
+        let (upcoming, ms) = (state.queue.clone(), state.listening.position_ms());
+        let paused = !state.playing;
+        let shuffle = state.snapshot.as_ref().is_some_and(|s| s.shuffle);
+        drop(state);
+        (self.tell)(Notice::Shuffled(shuffle));
+        for event in [Event::Queue { upcoming }, Event::Restored { track, ms }, Event::Paused(paused)] {
+            (self.tell)(Notice::Player(event));
+        }
+        // It may be running.
+        let _ = self.inputs.send(Input::Sleep);
     }
 
     /// Tells the library, and through it the track's server.

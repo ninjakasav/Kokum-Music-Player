@@ -11,21 +11,29 @@ build = "build.rs"
 name = "kokum"
 path = "src/main.rs"
 
+[features]
+# The phone's interface on a computer, to try it with `--demo`. Android always has it.
+phone = []
+
 [dependencies]
 anyhow.workspace = true
-directories.workspace = true
 env_logger.workspace = true
 image.workspace = true
-keyring.workspace = true
 kokum-core.workspace = true
 kokum-player.workspace = true
 log.workspace = true
 md5.workspace = true
 rand.workspace = true
-rfd.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 slint.workspace = true
+
+# Android's own parts are in android/.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+directories.workspace = true
+keyring.workspace = true
+rfd.workspace = true
+slint = { workspace = true, features = ["default", "raw-window-handle-06", "unstable-winit-030"] }
 souvlaki.workspace = true
 
 [target.'cfg(windows)'.dependencies]
@@ -40,7 +48,7 @@ windows = { workspace = true, features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
-[target.'cfg(unix)'.dependencies]
+[target.'cfg(all(unix, not(target_os = "android")))'.dependencies]
 libc.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]

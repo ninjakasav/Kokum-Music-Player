@@ -361,6 +361,8 @@ export global App {
 // Library sources, and the form to add or edit one.
 export global Sources {
     in property <[SourceItem]> items;
+    // Not before it is known.
+    in property <bool> none;
     in property <[ProviderItem]> providers;
     // The source that the form is for; 0 for a new one.
     in property <int> editing;

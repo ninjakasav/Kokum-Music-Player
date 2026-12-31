@@ -9,6 +9,7 @@ use slint::{ComponentHandle, Model, VecModel};
 
 use super::{Controller, post};
 use crate::choice::Choice;
+use crate::platform;
 use crate::visual::{self, Visual};
 use crate::{App, MainWindow, VisualizerMode};
 
@@ -44,7 +45,7 @@ impl Controller {
 
     fn show_visualizer(&self, mode: VisualizerMode) {
         self.with_app(|app| app.set_visualizer(mode));
-        self.player().measure_levels(mode != VisualizerMode::Off);
+        self.player().measure_levels(platform::DRAWS_LEVELS && mode != VisualizerMode::Off);
     }
 
     pub fn cycle_visualizer(&self) {

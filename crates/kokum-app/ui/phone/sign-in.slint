@@ -1,12 +1,9 @@
-import { Theme } from "../../crates/kokum-app/ui/state.slint";
-import { Label, TextField } from "../../crates/kokum-app/ui/widgets.slint";
+import { Sources, Theme } from "../state.slint";
+import { Label, TextField } from "../widgets.slint";
 import { Choice } from "parts.slint";
 
 export component SignIn inherits Rectangle {
     in property <Edges> safe;
-    in property <bool> busy;
-    in property <string> message;
-    callback sign-in(kind: string, url: string, user: string, password: string);
 
     property <int> kind;
     property <[{name: string, kind: string}]> kinds: [
@@ -15,8 +12,11 @@ export component SignIn inherits Rectangle {
         { name: "Jellyfin", kind: "jellyfin" },
     ];
     function go() {
-        if !root.busy {
-            root.sign-in(root.kinds[root.kind].kind, url.text, user.text, password.text);
+        if !Sources.working {
+            Sources.set-field("url", url.text);
+            Sources.set-field("username", user.text);
+            Sources.set-field("password", password.text);
+            Sources.add(root.kinds[root.kind].kind);
         }
     }
 
@@ -63,11 +63,11 @@ export component SignIn inherits Rectangle {
             Choice {
                 height: 48px;
                 chosen: true;
-                text: root.busy ? "Connecting\u{2026}" : "Connect";
+                text: Sources.working ? "Connecting\u{2026}" : "Connect";
                 clicked => { root.go(); }
             }
             Label {
-                text: root.message;
+                text: Sources.error;
                 color: Theme.danger;
                 wrap: word-wrap;
             }

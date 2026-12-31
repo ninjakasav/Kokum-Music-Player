@@ -14,20 +14,30 @@ crate-type = ["cdylib"]
 [dependencies]
 android_logger = "0.15"
 anyhow = "1"
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+kokum-app = { path = "../crates/kokum-app" }
 kokum-core = { path = "../crates/kokum-core" }
 kokum-player = { path = "../crates/kokum-player" }
 jni = "0.22"
 log = "0.4"
-md5 = "0.8"
 serde_json = "1"
 slint = { version = "~1.19", default-features = false, features = ["std", "compat-1-2", "backend-android-activity-06"] }
 
-[dev-dependencies]
-tempfile = "3"
+# The same as the desktop's.
+[lints.rust]
+unused_qualifications = "warn"
 
-[build-dependencies]
-slint-build = "1.19"
+# On top of clippy's own choice.
+[lints.clippy]
+dbg_macro = "warn"
+needless_pass_by_value = "warn"
+redundant_closure_for_method_calls = "warn"
+semicolon_if_nothing_returned = "warn"
+todo = "warn"
+too_many_lines = "warn"
+undocumented_unsafe_blocks = "warn"
+unused_self = "warn"
+# For a `Mutex` there is `kokum_core::locked`; otherwise `expect` says why it can't fail.
+unwrap_used = "warn"
 
 [profile.release]
 lto = "thin"

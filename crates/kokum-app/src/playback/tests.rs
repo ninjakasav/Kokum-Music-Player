@@ -215,3 +215,28 @@ fn the_sleep_timer_pauses_the_music_on_time() {
     let took = begin.elapsed();
     assert!((1400..4000).contains(&took.as_millis()), "{took:?}");
 }
+
+#[test]
+fn a_new_screen_is_told_what_plays() {
+    let folder = tempfile::tempdir().unwrap();
+    let library = library(folder.path(), 2, 60_000);
+    let list = tracks(&library);
+    let (playback, notices) = start(&library);
+    playback.restore();
+    playback.play(list.clone(), 1, true);
+    wait_for_start(&notices);
+    playback.player().seek(30_000);
+    wait(&notices, |n| matches!(n, Notice::Player(Event::Position { ms: 30_000.., .. })).then_some(()));
+
+    playback.restore();
+    let ms = wait(&notices, |n| match n {
+        Notice::Player(Event::Restored { track, ms }) if track.id == list[1].id => Some(*ms),
+        _ => None,
+    });
+    assert!((30_000..35_000).contains(&ms), "{ms}");
+    let paused = wait(&notices, |n| match n {
+        Notice::Player(Event::Paused(paused)) => Some(*paused),
+        _ => None,
+    });
+    assert!(!paused, "it goes on playing");
+}

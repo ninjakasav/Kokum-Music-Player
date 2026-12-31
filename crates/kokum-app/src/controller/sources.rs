@@ -8,6 +8,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use super::texts::{playlist_status, sentence};
 use super::{Controller, post};
 use crate::model::count;
+use crate::platform;
 use crate::{FieldItem, MainWindow, ProviderItem, SourceItem, Sources};
 
 /// The fields of a form, with the values that a source has. The saved secrets aren't among them.
@@ -120,7 +121,10 @@ impl Controller {
                         }
                     })
                     .collect();
-                c.with_sources(|s| show_items(&s, items));
+                c.with_sources(|s| {
+                    s.set_none(items.is_empty());
+                    show_items(&s, items);
+                });
             },
         );
     }
@@ -199,7 +203,10 @@ impl Controller {
             s.set_error("".into());
         });
         self.spawn(
-            move |library| work(library, &name, &settings),
+            move |library| {
+                platform::before_connecting();
+                work(library, &name, &settings)
+            },
             |c, result| {
                 c.with_sources(|s| s.set_working(false));
                 match result {

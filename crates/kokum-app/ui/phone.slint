@@ -1,0 +1,225 @@
+// The window on a phone. Colors, icons, state and most parts are the same as on the desktop.
+
+import { ListView } from "std-widgets.slint";
+import { App, Equalizer, Find, History, Lyrics, Offline, Page, Selection, Sleep, Smart, Sound, Sources, Stats, Theme, TrackList } from "state.slint";
+import { Art, Label, MediaRow, TextField } from "widgets.slint";
+import { NowPlaying } from "phone/now-playing.slint";
+import { AlbumTile, PlayButton, TabButton } from "phone/parts.slint";
+import { SignIn } from "phone/sign-in.slint";
+
+export { App, Equalizer, Find, History, Lyrics, Offline, Selection, Sleep, Smart, Sound, Sources, Stats, Theme }
+
+component Grid inherits ListView {
+    in property <length> page-width;
+    property <length> space: root.page-width - 20px;
+    property <int> columns: max(2, floor(root.page-width / 170px));
+    property <length> tile: self.space / self.columns;
+    for row in ceil(App.list.length / root.columns): Rectangle {
+        height: root.tile + 42px;
+        for column in root.columns: Rectangle {
+            property <int> index: row * root.columns + column;
+            x: 10px + column * root.tile;
+            width: root.tile;
+            if self.index < App.list.length: AlbumTile {
+                item: App.list[parent.index];
+                clicked => { App.open-group(parent.index); }
+            }
+        }
+    }
+}
+
+component Rows inherits ListView {
+    for track[i] in App.list: HorizontalLayout {
+        height: 64px;
+        padding-left: 10px;
+        padding-right: 10px;
+        MediaRow {
+            art-size: 48px;
+            fill: transparent;
+            item: track;
+            current: App.has-track && track.id == App.now.id;
+            clicked => { App.play(TrackList.page, i); }
+        }
+    }
+}
+
+component MiniPlayer inherits Rectangle {
+    border-radius: 14px;
+    background: Theme.raised;
+    clip: true;
+    TouchArea { clicked => { App.player-open = true; } }
+    HorizontalLayout {
+        padding: 8px;
+        spacing: 12px;
+        Art {
+            width: 48px;
+            radius: 8px;
+            item: App.now;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Label { text: App.now.title; }
+            Label {
+                text: App.now.subtitle;
+                font-size: 11px;
+                color: Theme.text-dim;
+            }
+        }
+        PlayButton {
+            width: 48px;
+            playing: App.playing;
+            clicked => { App.toggle(); }
+        }
+    }
+    Rectangle {
+        x: 14px;
+        y: parent.height - self.height;
+        height: 2px;
+        width: (parent.width - 28px) * (App.position-ms / max(App.duration-ms, 1)).clamp(0, 1);
+        background: Theme.accent;
+    }
+}
+
+export component MainWindow inherits Window {
+    property <float> openness: App.player-open ? 1 : 0;
+    animate openness { duration: 280ms; easing: cubic-bezier(0.3, 0, 0.1, 1); }
+
+    property <Edges> safe: root.safe-area-insets;
+    property <bool> wide: root.width > root.height;
+    property <length> rail: root.wide ? root.safe.left + 80px : 0px;
+    property <length> page-width: root.width - root.rail - (root.wide ? root.safe.right : 0px);
+    property <length> tabs-height: root.wide ? 0px : 56px + root.safe.bottom;
+    property <length> mini-height: 64px;
+    property <bool> in-album: App.page == Page.list;
+    // How far the first sync is, or what has just happened.
+    property <string> status: App.message != "" ? App.message : Sources.items[0].syncing ? Sources.items[0].status : "";
+
+    title: "Kokum";
+    preferred-width: 411px;
+    preferred-height: 891px;
+    background: #171320;
+    default-font-family: "Inter";
+    default-font-size: 13px;
+
+    keys := FocusScope {
+        // Around everything: the back gesture closes what is open first.
+        key-pressed(event) => {
+            if event.text == Key.Back {
+                if App.player-open {
+                    App.player-open = false;
+                } else if root.in-album {
+                    App.navigate(Page.albums);
+                } else if App.page != Page.tracks {
+                    App.navigate(Page.tracks);
+                } else {
+                    // Leaves the app running, as Android's own apps do.
+                    App.close();
+                }
+                return accept;
+            }
+            return reject;
+        }
+
+        Rectangle {
+            x: root.rail;
+            y: root.safe.top;
+            width: root.page-width;
+            height: root.height - self.y - root.tabs-height - root.mini-height - 8px - (root.wide ? root.safe.bottom : 0px);
+            VerticalLayout {
+                HorizontalLayout {
+                    height: root.wide ? 48px : 60px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    Label {
+                        text: App.list-title;
+                        font-size: 24px;
+                        font-weight: 700;
+                    }
+                    if App.page == Page.albums && Sources.items.length > 0: TouchArea {
+                        width: 72px;
+                        accessible-role: button;
+                        accessible-label: "Sign out";
+                        clicked => { Sources.remove(Sources.items[0].id); }
+                        Label {
+                            height: 100%;
+                            width: 100%;
+                            text: "Sign out";
+                            color: Theme.text-dim;
+                            horizontal-alignment: right;
+                        }
+                    }
+                    if App.page == Page.tracks: Label {
+                        text: App.list.length;
+                        color: Theme.text-dim;
+                        horizontal-alignment: right;
+                    }
+                }
+                if root.status != "": Label {
+                    height: 24px;
+                    horizontal-alignment: center;
+                    text: root.status;
+                    color: Theme.text-dim;
+                }
+                if App.page == Page.tracks: VerticalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    padding-bottom: 8px;
+                    TextField {
+                        height: 44px;
+                        border-radius: 22px;
+                        placeholder: "Search tracks";
+                        has-icon: true;
+                        icon: @image-url("icons/search.svg");
+                        text <=> App.search-text;
+                        edited(text) => { App.search(text); }
+                        accepted => { keys.focus(); }
+                    }
+                }
+                if !App.list-is-groups: Rows { }
+                if App.list-is-groups: Grid { page-width: root.page-width; }
+            }
+        }
+
+        if App.has-track: MiniPlayer {
+            x: root.rail + 8px;
+            y: root.height - root.tabs-height - (root.wide ? root.safe.bottom : 0px) - self.height - 4px;
+            width: root.page-width - 16px;
+            height: root.mini-height;
+        }
+
+        // Below on a phone held upright, else at the side.
+        Rectangle {
+            x: 0;
+            y: root.wide ? 0px : root.height - self.height;
+            width: root.wide ? root.rail : root.width;
+            height: root.wide ? root.height : root.tabs-height;
+            background: #120f1a;
+            property <[{icon: image, label: string, page: Page}]> tabs: [
+                { icon: @image-url("icons/note.svg"), label: "Tracks", page: Page.tracks },
+                { icon: @image-url("icons/disc.svg"), label: "Albums", page: Page.albums },
+            ];
+            for entry[i] in self.tabs: TabButton {
+                x: root.wide ? root.safe.left + 8px : i * root.width / 2;
+                y: root.wide ? root.height / 2 + (i - 1) * 64px : 0px;
+                width: root.wide ? 64px : root.width / 2;
+                height: 56px;
+                icon: entry.icon;
+                label: entry.label;
+                current: App.page == entry.page || (root.in-album && entry.page == Page.albums);
+                clicked => { App.navigate(entry.page); }
+            }
+        }
+
+        if root.openness > 0: NowPlaying {
+            y: root.height * (1 - root.openness);
+            width: root.width;
+            height: root.height;
+            wide: root.wide;
+            safe: root.safe;
+            close => { App.player-open = false; }
+        }
+        if Sources.none: SignIn { safe: root.safe; }
+    }
+    init => { keys.focus(); }
+}

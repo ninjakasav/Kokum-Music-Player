@@ -6,7 +6,7 @@ use std::sync::{Arc, Weak};
 use kokum_core::{LibraryTrack, Result, locked};
 use kokum_player::Repeat;
 
-use super::{Notice, Playback, Shared, State, spawn};
+use super::{Input, Notice, Playback, Shared, State, spawn};
 use crate::choice::Choice;
 use crate::saved::{Place, Queue};
 
@@ -30,8 +30,13 @@ struct Found {
 }
 
 impl Playback {
-    /// Goes on as before the restart: at once with what repeats, and with the queue when it is there.
+    /// Goes on as before the restart: at once with what repeats, and with the queue when it is there. Later
+    /// calls are for new screens, which are told how things are.
     pub fn restore(&self) {
+        if self.state(|s| std::mem::replace(&mut s.begun, true)) {
+            let _ = self.0.inputs.send(Input::Repeat);
+            return;
+        }
         let repeat = self.0.library.db().preference(REPEAT).unwrap_or_else(|e| {
             log::warn!("{e}");
             None

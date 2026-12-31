@@ -6,8 +6,10 @@ use std::time::Duration;
 
 use anyhow::{Context, bail};
 use kokum_core::Library;
+use kokum_player::Options;
 use slint::{ComponentHandle, LogicalSize};
 
+use crate::playback::Playback;
 use crate::{MainWindow, controller, demo, platform};
 
 const HELP: &str = "Kokum, a music player
@@ -66,7 +68,9 @@ pub fn run() -> anyhow::Result<()> {
     let (library, covers) = open_library(args.demo)?;
     let ui = MainWindow::new()?;
     platform::name_window()?;
-    controller::start(&ui, Arc::new(library), covers, args.demo)?;
+    let options = Options { silent: args.demo, ..Options::default() };
+    let playback = Playback::new(Arc::new(library), &options, controller::show)?;
+    controller::start(&ui, playback, covers, args.demo)?;
     if args.demo {
         present(&ui, args);
     }

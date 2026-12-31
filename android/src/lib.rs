@@ -1,28 +1,17 @@
-//! The Android experiment: Kokum's library and player behind a phone's screen.
+//! Kokum on Android: what the system wants from an app. Everything else is in `kokum-app`.
 
 #![cfg(target_os = "android")]
 
-// The desktop's own.
-#[allow(dead_code, reason = "the desktop needs more of it")]
-#[path = "../../crates/kokum-app/src/accent.rs"]
-mod accent;
-#[allow(dead_code, reason = "the desktop needs more of it")]
-#[path = "../../crates/kokum-app/src/art.rs"]
-mod art;
 mod background;
 mod certificates;
 mod frames;
 mod permission;
-mod rows;
-mod screen;
 mod session;
 
 use std::ffi::{c_int, c_void};
 use std::time::Instant;
 
 use slint::android::AndroidApp;
-
-slint::include_modules!();
 
 #[link(name = "avcodec")]
 unsafe extern "C" {
@@ -50,8 +39,9 @@ fn run(app: AndroidApp, started: Instant) -> anyhow::Result<()> {
     let folder = app.internal_data_path().ok_or_else(|| anyhow::anyhow!("Android gives no folder"))?;
     slint::android::init(app.clone())?;
     background::begin(&app);
-    let phone = Phone::new()?;
-    frames::measure(phone.window(), started);
-    screen::Screen::run(phone, session::open(&folder)?, app)?;
-    Ok(())
+    let session = session::open(&folder)?;
+    kokum_app::phone::on_connecting(move || permission::wait_for_local_network(&app));
+    kokum_app::phone::run_screen(session.playback.clone(), session.covers.clone(), |window| {
+        frames::measure(window, started);
+    })
 }

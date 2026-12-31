@@ -12,7 +12,7 @@ use crate::autoplay;
 use crate::latest::Latest;
 use crate::model::{ItemModel, Rows};
 use crate::order::Order;
-use crate::platform::tray;
+use crate::platform;
 use crate::{App, Page, TrackList};
 
 /// The list of the page that is open.
@@ -71,7 +71,7 @@ impl Controller {
             }
             Page::Settings => {
                 self.title("Settings");
-                self.with_app(|app| app.set_tray_available(tray::available()));
+                self.with_app(|app| app.set_tray_available(platform::has_tray()));
                 self.refresh_sources();
                 self.refresh_artist_rules();
                 self.refresh_history();

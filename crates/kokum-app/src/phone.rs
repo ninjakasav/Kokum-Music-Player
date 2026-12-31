@@ -1,0 +1,30 @@
+//! For Android's part of Kokum, which stays while its screens come and go.
+
+use std::path::{Path, PathBuf};
+
+use kokum_core::{Library, LibraryTrack};
+use slint::{ComponentHandle, Window};
+
+pub use crate::controller::show;
+pub use crate::platform::on_connecting;
+pub use crate::playback::{Notice, Playback};
+use crate::{MainWindow, art, controller};
+
+/// Shows a new screen until it is gone. `covers` is the folder that keeps artwork, and `begin` gets the
+/// window before anything is drawn. What `playback` tells has to come to [`show`].
+pub fn run_screen(playback: Playback, covers: PathBuf, begin: impl FnOnce(&Window)) -> anyhow::Result<()> {
+    let ui = MainWindow::new()?;
+    begin(ui.window());
+    controller::start(&ui, playback, Some(covers), false)?;
+    controller::open_window()?;
+    let result = slint::run_event_loop();
+    controller::stop();
+    Ok(result?)
+}
+
+/// The file with a track's cover, fetched if it isn't there yet. May take long.
+pub fn cover_file(library: &Library, covers: &Path, track: &LibraryTrack) -> Option<PathBuf> {
+    let disk = art::Disk::new(Some(covers.to_owned()));
+    art::prepare(library, &disk, track);
+    disk.cover(track)
+}

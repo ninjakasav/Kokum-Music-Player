@@ -13,6 +13,8 @@ mod listening;
 mod model;
 mod order;
 mod outputs;
+#[cfg(phone)]
+pub mod phone;
 mod platform;
 mod playback;
 mod program;

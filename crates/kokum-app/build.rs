@@ -1,6 +1,16 @@
+use std::env::var_os;
+
 fn main() {
+    // The one place that decides it; everything else asks for `phone`.
+    println!("cargo::rustc-check-cfg=cfg(phone)");
+    let phone = var_os("CARGO_FEATURE_PHONE").is_some()
+        || var_os("CARGO_CFG_TARGET_OS").is_some_and(|system| system == "android");
+    if phone {
+        println!("cargo::rustc-cfg=phone");
+    }
     let config = slint_build::CompilerConfiguration::new().with_style("fluent-dark".into());
-    slint_build::compile_with_config("ui/app.slint", config).expect("the UI compiles");
+    let ui = if phone { "ui/phone.slint" } else { "ui/app.slint" };
+    slint_build::compile_with_config(ui, config).expect("the UI compiles");
     #[cfg(windows)]
     describe();
 }

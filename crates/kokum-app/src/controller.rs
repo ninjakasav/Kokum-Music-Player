@@ -43,6 +43,7 @@ mod surround;
 mod texts;
 mod updates;
 mod visualizer;
+#[cfg_attr(phone, path = "controller/window_phone.rs")]
 mod window;
 
 use std::cell::{Cell, RefCell};
@@ -54,7 +55,7 @@ use std::sync::mpsc::{Sender, channel};
 use std::time::Duration;
 
 use kokum_core::{Library, Result, Settings, Station, TrackQuery};
-use kokum_player::{Options, Player};
+use kokum_player::Player;
 use slint::ComponentHandle;
 
 use self::accent::AccentChoice;
@@ -77,9 +78,9 @@ use self::window::WindowState;
 use crate::art::{self, Artwork};
 use crate::latest::Latest;
 use crate::model::{ItemModel, Rows};
-use crate::platform::Media;
-use crate::playback::Playback;
-use crate::{App, History, MainWindow, Page};
+use crate::platform::{self, Media};
+use crate::playback::{Notice, Playback};
+use crate::{App, History, MainWindow};
 
 /// How often the servers' favorites are fetched.
 const FAVORITES_EVERY: Duration = Duration::from_secs(60);
@@ -161,16 +162,15 @@ pub struct Controller {
     updates: Updates,
 }
 
-/// `covers` is the folder that keeps artwork.
+/// Shows what happens to the music, if there is a window.
+pub fn show(notice: Notice) {
+    post(move |c| c.notice(notice));
+}
+
+/// `covers` is the folder that keeps artwork. What `playback` tells has to come to [`show`].
 #[expect(clippy::too_many_lines, reason = "one field after the other")]
-pub fn start(
-    ui: &MainWindow,
-    library: Arc<Library>,
-    covers: Option<PathBuf>,
-    silent: bool,
-) -> anyhow::Result<()> {
-    let options = Options { silent, ..Options::default() };
-    let playback = Playback::new(library.clone(), &options, |notice| post(move |c| c.notice(notice)))?;
+pub fn start(ui: &MainWindow, playback: Playback, covers: Option<PathBuf>, demo: bool) -> anyhow::Result<()> {
+    let library = playback.library().clone();
     let artwork = Rc::new(Artwork::new(&library, art::Disk::new(covers), |key, outcome| {
         post(move |c| {
             let retry = c.artwork.store(key.clone(), outcome);
@@ -213,7 +213,7 @@ pub fn start(
         stations: RefCell::default(),
         artwork,
         // The demo shouldn't take over the media keys.
-        media: RefCell::new(if silent { None } else { Media::new() }),
+        media: RefCell::new(if demo { None } else { Media::new() }),
         jobs,
         library,
         sections: RefCell::default(),
@@ -240,12 +240,13 @@ pub fn start(
     controller.restore_equalizer();
     controller.restore_playback();
     controller.refresh_stations();
-    controller.navigate(Page::Home);
+    controller.navigate(platform::FIRST_PAGE);
     controller.library_changed();
-    controller.start_offline(silent);
+    controller.start_offline(demo);
     // First, so that nothing is missed in between.
     controller.watch_folders();
-    for source in controller.library.db().sources()? {
+    let sources = controller.library.db().sources()?;
+    for source in sources.iter().filter(|s| platform::is_due(s.synced_at)) {
         controller.sync(source.id);
     }
     controller.favorites_timer.start(slint::TimerMode::Repeated, FAVORITES_EVERY, || {
@@ -264,8 +265,9 @@ pub fn stop() {
     if let Some(controller) = CONTROLLER.take() {
         controller.save_now();
         controller.window.remove_tray();
-        // Ending them properly takes up to a second, in which a new Kokum would find this one.
-        std::mem::forget(controller.media.take());
+        if let Some(media) = controller.media.take() {
+            media.leave();
+        }
     }
 }
 

@@ -1,19 +1,12 @@
-import { Item, Theme } from "../../crates/kokum-app/ui/state.slint";
-import { Art, IconButton, Label, Slider } from "../../crates/kokum-app/ui/widgets.slint";
+import { App, Item, Theme } from "../state.slint";
+import { Art, IconButton, Label, Slider } from "../widgets.slint";
 import { PlayButton } from "parts.slint";
 
 export component NowPlaying inherits Rectangle {
-    in property <Item> track;
-    in property <bool> playing;
-    in property <float> position;
-    in property <string> elapsed;
+    property <Item> track: App.now;
     in property <bool> wide;
     in property <Edges> safe;
     callback close();
-    callback toggle();
-    callback next();
-    callback previous();
-    callback seek(float);
 
     property <length> cover: root.wide
         ? min(root.height - root.safe.top - root.safe.bottom - 48px, root.width * 0.4)
@@ -61,13 +54,14 @@ export component NowPlaying inherits Rectangle {
                 spacing: 6px;
                 Slider {
                     label: "Position";
-                    value: root.position;
-                    moved(to) => { root.seek(to); }
+                    value: App.position-ms / max(App.duration-ms, 1);
+                    enabled: !App.live;
+                    moved(to) => { App.seek(to * App.duration-ms); }
                 }
                 HorizontalLayout {
-                    Label { text: root.elapsed; color: Theme.text-dim; }
+                    Label { text: App.position-text; color: Theme.text-dim; }
                     Label {
-                        text: root.track.detail;
+                        text: App.live ? "" : App.duration-text;
                         color: Theme.text-dim;
                         horizontal-alignment: right;
                     }
@@ -81,24 +75,24 @@ export component NowPlaying inherits Rectangle {
                     IconButton {
                         width: 52px;
                         icon-size: 20px;
-                        icon: @image-url("../../crates/kokum-app/ui/icons/previous.svg");
+                        icon: @image-url("../icons/previous.svg");
                         label: "Previous";
-                        clicked => { root.previous(); }
+                        clicked => { App.previous(); }
                     }
                 }
                 PlayButton {
                     width: 72px;
-                    playing: root.playing;
-                    clicked => { root.toggle(); }
+                    playing: App.playing;
+                    clicked => { App.toggle(); }
                 }
                 VerticalLayout {
                     alignment: center;
                     IconButton {
                         width: 52px;
                         icon-size: 20px;
-                        icon: @image-url("../../crates/kokum-app/ui/icons/next.svg");
+                        icon: @image-url("../icons/next.svg");
                         label: "Next";
-                        clicked => { root.next(); }
+                        clicked => { App.next(); }
                     }
                 }
             }
@@ -110,7 +104,7 @@ export component NowPlaying inherits Rectangle {
         width: 48px;
         icon-size: 20px;
         fill: transparent;
-        icon: @image-url("../../crates/kokum-app/ui/icons/chevron-down.svg");
+        icon: @image-url("../icons/chevron-down.svg");
         label: "Close Now Playing";
         clicked => { root.close(); }
     }

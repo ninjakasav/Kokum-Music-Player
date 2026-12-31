@@ -1,16 +1,19 @@
 //! What keeps the music going without a screen: PlaybackService.java, which also has the controls on the
 //! lock screen. This tells it what plays, and passes its buttons on to the player.
 
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use jni::objects::{Global, JObject, JString, JValue};
 use jni::sys::jlong;
 use jni::{Env, EnvUnowned, JavaVM, jni_sig, jni_str};
-use kokum_core::locked;
+use kokum_app::phone::{self, Notice};
+use kokum_core::{LibraryTrack, locked};
+use kokum_player::Event;
 use slint::android::AndroidApp;
 
-use crate::session::{self, Session, State};
+use crate::session::{self, Session};
 
 const SERVICE: &str = "io.github.ninjakasav.kokum.trial.PlaybackService";
 /// Android moves the position on by itself; it is only told when that has gone wrong.
@@ -19,6 +22,19 @@ const TOLERANCE_MS: u64 = 1500;
 const PATIENCE: Duration = Duration::from_secs(5);
 
 type Object = Global<JObject<'static>>;
+
+/// What plays, as far as the service has to know.
+#[derive(Debug, Clone, Default)]
+pub struct State {
+    track: Option<LibraryTrack>,
+    playing: bool,
+    ms: u64,
+    duration_ms: u64,
+    /// The file with the track's cover, once it is there.
+    cover: Option<PathBuf>,
+}
+
+static STATE: Mutex<Option<State>> = Mutex::new(None);
 
 #[derive(Default)]
 struct Background {
@@ -88,8 +104,51 @@ pub fn begin(app: &AndroidApp) {
     }
 }
 
+/// Passes on what matters in the notification and on the lock screen.
+pub fn follow(notice: &Notice) {
+    let Notice::Player(event) = notice else { return };
+    match event {
+        Event::Started(track) => begins(track, true, 0),
+        Event::Restored { track, ms } => begins(track, false, *ms),
+        Event::Position { ms, duration_ms } => {
+            change(|state| (state.ms, state.duration_ms) = (*ms, *duration_ms));
+        }
+        Event::Paused(paused) => change(|state| state.playing = !paused),
+        Event::Stopped => change(|state| (state.playing, state.ms) = (false, 0)),
+        _ => {}
+    }
+}
+
+fn begins(track: &LibraryTrack, playing: bool, ms: u64) {
+    change(|state| {
+        let same = state.track.as_ref().is_some_and(|t| t.id == track.id);
+        let cover = state.cover.take().filter(|_| same);
+        *state = State { track: Some(track.clone()), playing, ms, duration_ms: track.duration_ms, cover };
+    });
+    let track = track.clone();
+    std::thread::spawn(move || {
+        let Some(session) = session::current() else { return };
+        let cover = phone::cover_file(session.playback.library(), &session.covers, &track);
+        change(|state| {
+            if state.track.as_ref().is_some_and(|t| t.id == track.id) {
+                state.cover = cover;
+            }
+        });
+    });
+}
+
+fn change(how: impl FnOnce(&mut State)) {
+    let state = {
+        let mut state = locked(&STATE);
+        let state = state.get_or_insert_default();
+        how(state);
+        state.clone()
+    };
+    tell(&state);
+}
+
 /// Starts the service once something plays, and keeps it up to date.
-pub fn tell(state: &State) {
+fn tell(state: &State) {
     let now = Instant::now();
     // Java may call back at once, so nothing is locked while it is called.
     let (step, object) = with(|b| {
@@ -190,7 +249,7 @@ extern "system" fn Java_io_github_ninjakasav_kokum_trial_PlaybackService_created
         b.service = Some(service);
         b.told = None;
     });
-    session::change(|_| {});
+    change(|_| {});
 }
 
 #[unsafe(no_mangle)]
@@ -204,27 +263,27 @@ extern "system" fn Java_io_github_ninjakasav_kokum_trial_PlaybackService_destroy
         b.asked = None;
     });
     // Not without the service: Android would stop it at some point.
-    player(|s| s.player.set_paused(true));
+    player(|s| s.playback.player().set_paused(true));
 }
 
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_github_ninjakasav_kokum_trial_PlaybackService_play(_: EnvUnowned, _: JObject) {
-    player(|s| s.player.set_paused(false));
+    player(|s| s.playback.player().set_paused(false));
 }
 
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_github_ninjakasav_kokum_trial_PlaybackService_pause(_: EnvUnowned, _: JObject) {
-    player(|s| s.player.set_paused(true));
+    player(|s| s.playback.player().set_paused(true));
 }
 
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_github_ninjakasav_kokum_trial_PlaybackService_next(_: EnvUnowned, _: JObject) {
-    player(|s| s.player.next());
+    player(|s| s.playback.player().next());
 }
 
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_github_ninjakasav_kokum_trial_PlaybackService_previous(_: EnvUnowned, _: JObject) {
-    player(|s| s.player.previous());
+    player(|s| s.playback.player().previous());
 }
 
 #[unsafe(no_mangle)]
@@ -233,7 +292,7 @@ extern "system" fn Java_io_github_ninjakasav_kokum_trial_PlaybackService_seek(
     _: JObject,
     ms: jlong,
 ) {
-    player(|s| s.player.seek(ms.max(0) as u64));
+    player(|s| s.playback.player().seek(ms.max(0) as u64));
 }
 
 #[cfg(test)]

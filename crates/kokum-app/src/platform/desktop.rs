@@ -17,6 +17,21 @@ pub use media::Media;
 pub use running::show as show_running;
 pub use session::is_ending;
 pub use storage::open_library;
+pub use tray::available as has_tray;
+
+use crate::Page;
+
+pub const FIRST_PAGE: Page = Page::Home;
+/// The visualizer needs to know how loud the music is.
+pub const DRAWS_LEVELS: bool = true;
+
+/// Whether to sync a source at the start that was last synced then.
+pub fn is_due(_: Option<i64>) -> bool {
+    true
+}
+
+/// Before Kokum first talks to a source. May wait for the user.
+pub fn before_connecting() {}
 
 /// Before the first window.
 pub fn begin() {

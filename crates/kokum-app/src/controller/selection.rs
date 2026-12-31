@@ -42,6 +42,7 @@ impl Controller {
     }
 
     /// While one of these keys is held, a click selects.
+    #[cfg_attr(phone, expect(dead_code, reason = "a finger holds no keys"))]
     pub(super) fn keys_held(&self, keys: Keys) {
         self.selecting.keys.set(keys);
         let picking = keys.control || keys.shift;
