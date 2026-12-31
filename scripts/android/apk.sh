@@ -17,14 +17,14 @@ esac
 
 out=$root/target/android/apk
 work=$out/$arch
+rm -rf "$work/lib"
 mkdir -p "$work/res/mipmap-xxxhdpi" "$work/lib/$abi"
 
 # Only the finished library goes there; see .cargo/config.toml for the rest.
 export CARGO_TARGET_DIR=$root/target/android/build
 "$root/scripts/android/cargo.sh" "$arch" build --release --locked --manifest-path "$root/android/Cargo.toml"
 cp "$CARGO_TARGET_DIR/$arch-linux-android/release/libkokum_android.so" "$work/lib/$abi/"
-# libplayer is only for the Java interface that this libmpv comes with.
-find "$root/target/android/mpv/jni/$abi" -name '*.so' ! -name libplayer.so -exec cp -t "$work/lib/$abi" {} +
+cp "$root/target/android/mpv/$abi/libmpv.so" "$work/lib/$abi/"
 
 rsvg-convert -w 192 -h 192 "$root/packaging/kokum.svg" -o "$work/res/mipmap-xxxhdpi/icon.png"
 "$tools/aapt2" compile --dir "$work/res" -o "$work/res.zip"
