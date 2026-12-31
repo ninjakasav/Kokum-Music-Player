@@ -1,19 +1,14 @@
-//! The queue and the place in it, kept for the next start.
+//! Going on as before the last restart: the volume, and the track that waits.
 
 use kokum_core::LibraryTrack;
 
-use super::playback::repeat;
-use super::{Controller, MUTED, REPEAT, VOLUME};
-use crate::choice::Choice;
-use crate::listening::Listening;
-use crate::saved::{self, Place};
-use crate::{Page, RepeatMode};
-
-const QUEUE: &str = "queue";
-const PLACE: &str = "queue-place";
+use super::playback::repeat_mode;
+use super::{Controller, MUTED, VOLUME};
+use crate::Page;
 
 impl Controller {
     pub(super) fn restore_playback(&self) {
+        self.playback.restore();
         self.with_app(|app| {
             let volume = self.saved(VOLUME).and_then(|v| v.parse().ok()).filter(|v| (0.0..=1.0).contains(v));
             if let Some(volume) = volume {
@@ -22,43 +17,15 @@ impl Controller {
             let muted = self.saved_switch(MUTED, false);
             app.set_muted(muted);
             app.set_mute_notice(muted);
-            self.player.set_volume(if muted { 0.0 } else { app.get_volume() });
-            let mode = RepeatMode::named(self.saved(REPEAT).as_deref());
-            app.set_repeat(mode);
-            self.player.set_repeat(repeat(mode));
+            self.player().set_volume(if muted { 0.0 } else { app.get_volume() });
+            app.set_repeat(repeat_mode(self.playback.repeat()));
         });
-        self.query(
-            |library| {
-                let db = library.db();
-                let Some(text) = db.preference(QUEUE)? else { return Ok(None) };
-                let queue: saved::Queue = match serde_json::from_str(&text) {
-                    Ok(queue) => queue,
-                    Err(e) => {
-                        log::warn!("the last queue can't be read: {e}");
-                        return Ok(None);
-                    }
-                };
-                let place = db.preference(PLACE)?.and_then(|p| Place::parse(&p)).unwrap_or_default();
-                let tracks = db.tracks_by_id(&queue.tracks)?;
-                Ok(Some((queue, place, tracks)))
-            },
-            |c, found| {
-                let Some((queue, place, tracks)) = found else { return };
-                // The user was faster.
-                if c.snapshot.borrow().is_some() {
-                    return;
-                }
-                c.with_app(|app| app.set_shuffle(queue.shuffle));
-                c.player.restore(queue.snapshot(place), tracks, place.ms);
-                c.autoplay.borrow_mut().restore(queue.autoplay);
-            },
-        );
     }
 
     /// Shows the track that waits to be played.
     pub(super) fn restored(&self, track: LibraryTrack, ms: u64) {
+        self.showing.set(Some(track.id));
         self.show_now(&track, false);
-        *self.listening.borrow_mut() = Listening::to(track.clone(), ms);
         self.load_lyrics();
         self.position(ms, track.duration_ms);
         self.update_media(Some(false));
@@ -68,48 +35,14 @@ impl Controller {
         }
     }
 
-    /// What has changed of the queue and the place in it since this was last called.
-    fn unsaved(&self) -> Vec<(&'static str, String)> {
-        let snapshot = self.snapshot.borrow();
-        let Some(snapshot) = &*snapshot else { return Vec::new() };
-        let listening = self.listening.borrow();
-        // It is just being restored.
-        if listening.track().is_none() && !snapshot.tracks.is_empty() {
-            return Vec::new();
-        }
-        let place = Place { position: snapshot.position, ms: listening.resume_ms() }.text();
-        let queue = saved::Queue::new(snapshot, self.autoplay.borrow().save());
-        let queue = serde_json::to_string(&queue).unwrap_or_default();
-        let mut saved = self.saved_queue.borrow_mut();
-        let mut values = Vec::new();
-        if saved.0 != queue {
-            saved.0.clone_from(&queue);
-            values.push((QUEUE, queue));
-        }
-        if saved.1 != place {
-            saved.1.clone_from(&place);
-            values.push((PLACE, place));
-        }
-        values
-    }
-
-    pub(super) fn save_queue(&self) {
-        let values = self.unsaved();
-        if !values.is_empty() {
-            self.save(values);
-        }
-    }
-
     /// Before Kokum ends, when nothing else would get to it.
     pub(super) fn save_now(&self) {
-        let mut values = self.unsaved();
-        if self.volume_timer.running() {
-            values.extend(self.volume());
-        }
+        self.playback.save_now();
+        let mut values = if self.volume_timer.running() { self.volume() } else { Vec::new() };
         values.extend(self.unsaved_equalizer());
         let db = self.library.db();
         if let Err(e) = values.iter().try_for_each(|(key, value)| db.set_preference(key, value)) {
-            log::warn!("the queue wasn't saved: {e}");
+            log::warn!("not everything was saved: {e}");
         }
     }
 }

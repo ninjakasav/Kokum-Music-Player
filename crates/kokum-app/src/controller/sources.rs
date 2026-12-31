@@ -246,7 +246,7 @@ impl Controller {
                 }
                 c.artwork.retry_missing();
                 c.library_changed();
-                let current = c.listening.borrow().id();
+                let current = c.showing.get();
                 c.tracks_changed(current.into_iter().collect());
                 if again {
                     c.sync_changes(id);
@@ -266,7 +266,7 @@ impl Controller {
                     c.close_form();
                 }
                 c.watch_folders();
-                c.player.remove_source(id);
+                c.player().remove_source(id);
                 let disk = c.artwork.disk().clone();
                 c.spawn(
                     move |library| {

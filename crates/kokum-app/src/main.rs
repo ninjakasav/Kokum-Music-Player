@@ -16,6 +16,7 @@ mod model;
 mod order;
 mod outputs;
 mod place;
+mod playback;
 mod pointer;
 mod rules;
 mod running;

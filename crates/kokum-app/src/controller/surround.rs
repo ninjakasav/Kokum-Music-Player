@@ -12,7 +12,7 @@ impl Controller {
     pub(super) fn restore_fills(&self) {
         if let Some(text) = self.saved(FILLS) {
             let fills = surround::read(&text);
-            self.player.set_fills(fills.clone());
+            self.player().set_fills(fills.clone());
             self.sound.fills.replace(fills);
         }
     }
@@ -59,7 +59,7 @@ impl Controller {
         let mut fills = self.sound.fills.take();
         change(fills.entry(name).or_default());
         self.save(vec![(FILLS, surround::write(&fills))]);
-        self.player.set_fills(fills.clone());
+        self.player().set_fills(fills.clone());
         self.sound.fills.replace(fills);
         self.show_fill();
     }

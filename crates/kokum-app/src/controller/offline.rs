@@ -278,7 +278,7 @@ impl Controller {
             return;
         }
         model::set_reach(&self.offline.reach.borrow());
-        let current = self.listening.borrow().id();
+        let current = self.showing.get();
         self.tracks_changed(current.into_iter().collect());
         if away.is_empty() {
             self.offline.look_timer.stop();

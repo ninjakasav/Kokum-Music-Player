@@ -136,9 +136,9 @@ impl Controller {
             }};
         }
         on!(on_icon_clicked, |c| c.tray_clicked());
-        on!(on_toggle, |c| c.player.toggle());
-        on!(on_next, |c| c.player.next());
-        on!(on_previous, |c| c.player.previous());
+        on!(on_toggle, |c| c.player().toggle());
+        on!(on_next, |c| c.player().next());
+        on!(on_previous, |c| c.player().previous());
         on!(on_show_window, |c| c.show_window());
         on!(on_hide_window, |c| c.hide_window());
         on!(on_settings, |c| {

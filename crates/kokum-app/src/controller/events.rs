@@ -1,19 +1,28 @@
-//! What the player reports: the current track, its cover, and when it counts as played.
+//! Shows what the player reports: the current track, its cover, and that it counts as played.
 
 use std::rc::Rc;
 
-use kokum_core::{LibraryTrack, PlaybackReport, now};
+use kokum_core::LibraryTrack;
 use kokum_player::Event;
 use slint::{Image, Model};
 
 use super::Controller;
 use crate::art;
-use crate::listening::Listening;
 use crate::model::{ItemModel, Rows, time, track_item};
+use crate::playback::Notice;
 use crate::{Item, Page, TrackList};
 
 impl Controller {
-    pub(super) fn player_event(self: &Rc<Self>, event: Event) {
+    pub(super) fn notice(self: &Rc<Self>, notice: Notice) {
+        match notice {
+            Notice::Player(event) => self.player_event(event),
+            Notice::Counted(id) => self.counted(id),
+            Notice::Shuffled(on) => self.with_app(|app| app.set_shuffle(on)),
+            Notice::Trouble(text) => self.message(&text),
+        }
+    }
+
+    fn player_event(self: &Rc<Self>, event: Event) {
         let changes_tray = !matches!(
             event,
             Event::Position { .. }
@@ -24,7 +33,6 @@ impl Controller {
         );
         match event {
             Event::Queue { upcoming } => {
-                let upcoming: Vec<_> = upcoming.into_iter().map(|t| self.current_station(t)).collect();
                 if upcoming.is_empty() {
                     self.clear_player();
                 }
@@ -33,19 +41,12 @@ impl Controller {
                     self.spawn(move |library| art::prepare(library, &disk, &next), |_, ()| {});
                 }
                 self.show_queue(&upcoming);
-                self.autoplay.borrow_mut().queue_changed(&upcoming);
-                let added = self.autoplay.borrow().waiting(&upcoming).len();
-                self.with_app(|app| app.set_autoplay_count(added as i32));
-                *self.queue.borrow_mut() = upcoming;
+                self.with_app(|app| app.set_autoplay_count(self.playback.autoplayed() as i32));
                 self.follow_sleep();
-                self.extend_queue();
             }
-            Event::Changed(snapshot) => {
-                *self.snapshot.borrow_mut() = Some(snapshot);
-                self.save_queue();
-            }
-            Event::Restored { track, ms } => self.restored(self.current_station(track), ms),
-            Event::Started(track) => self.track_started(self.current_station(track)),
+            Event::Changed(_) => {}
+            Event::Restored { track, ms } => self.restored(track, ms),
+            Event::Started(track) => self.track_started(track),
             Event::Position { ms, duration_ms } => self.position(ms, duration_ms),
             Event::Levels(levels) => self.show_levels(&levels),
             Event::Devices(devices) => self.show_devices(devices),
@@ -53,9 +54,6 @@ impl Controller {
             Event::Paused(paused) => {
                 self.with_app(|app| app.set_playing(!paused && app.get_has_track()));
                 self.update_media(Some(!paused));
-                if paused {
-                    self.save_queue();
-                }
             }
             Event::Stopped => self.stopped(),
             Event::StreamTitle(title) => self.stream_title(&title),
@@ -75,8 +73,6 @@ impl Controller {
     }
 
     fn stopped(&self) {
-        self.listening.borrow_mut().end();
-        self.save_queue();
         self.with_app(|app| app.set_playing(false));
         self.update_media(None);
         self.sleep_stopped();
@@ -95,7 +91,7 @@ impl Controller {
     }
 
     fn clear_player(&self) {
-        *self.listening.borrow_mut() = Listening::default();
+        self.showing.set(None);
         self.load_lyrics();
         self.cover_color(None);
         self.with_app(|app| {
@@ -112,9 +108,7 @@ impl Controller {
 
     /// The station stays in the title, and its song takes the artist's place.
     fn stream_title(&self, song: &str) {
-        let Some(station) = self.listening.borrow().station().cloned() else {
-            return;
-        };
+        let Some(station) = self.playback.track().filter(LibraryTrack::is_radio) else { return };
         let song = if song.trim().is_empty() { &station.artist } else { song.trim() };
         self.with_app(|app| {
             let mut now = app.get_now();
@@ -129,26 +123,20 @@ impl Controller {
 
     pub(super) fn update_media(&self, playing: Option<bool>) {
         if let Some(media) = &mut *self.media.borrow_mut() {
-            media.state(playing, self.listening.borrow().position_ms());
+            media.state(playing, self.playback.position_ms());
         }
     }
 
     fn track_started(&self, track: LibraryTrack) {
-        let changed = self.listening.borrow().id() != Some(track.id);
+        let changed = self.showing.replace(Some(track.id)) != Some(track.id);
         self.show_now(&track, true);
-        if !track.is_radio() {
-            let skipped = self.listening.borrow().skipped();
-            self.autoplay.borrow_mut().started(track.id, skipped);
-        }
-        *self.listening.borrow_mut() = Listening::to(track.clone(), 0);
         self.load_lyrics();
         self.update_media(Some(true));
 
         let id = track.id;
-        self.load_cover(track.clone());
+        self.load_cover(track);
         // The queue's copy may be older than the last change.
         self.tracks_changed(vec![id]);
-        self.report(track, PlaybackReport::Started);
         if changed && self.is_on(Page::Home) {
             self.refresh_home(false);
         }
@@ -187,14 +175,14 @@ impl Controller {
 
     /// For the system's controls, now that it is on disk.
     fn tell_cover(&self) {
-        let file = self.listening.borrow().track().and_then(|t| self.artwork.disk().cover(t));
+        let file = self.playback.track().and_then(|t| self.artwork.disk().cover(&t));
         if let Some(media) = &mut *self.media.borrow_mut() {
             media.cover(file);
         }
     }
 
     fn show_cover(&self, id: i64, cover: Option<art::Cover>) {
-        if self.listening.borrow().id() != Some(id) {
+        if self.showing.get() != Some(id) {
             return;
         }
         self.tell_cover();
@@ -229,37 +217,19 @@ impl Controller {
             media.moved(ms);
         }
         self.follow_lyrics(ms);
-        let played = self.listening.borrow_mut().moved(ms, duration_ms);
-        if let Some(track) = played {
-            self.report(track, PlaybackReport::Played { at: now() });
-        }
     }
 
-    fn report(&self, track: LibraryTrack, report: PlaybackReport) {
-        if track.is_radio() {
-            return;
+    fn counted(&self, id: i64) {
+        self.tracks_changed(vec![id]);
+        self.refresh_smart();
+        if self.is_on(Page::Home) {
+            self.refresh_home(false);
         }
-        let id = track.id;
-        self.spawn(
-            move |library| library.report_playback(&track, report),
-            move |c, result| {
-                if let Err(e) = result {
-                    log::warn!("playback wasn't reported: {e}");
-                }
-                if matches!(report, PlaybackReport::Played { .. }) {
-                    c.tracks_changed(vec![id]);
-                    c.refresh_smart();
-                    if c.is_on(Page::Home) {
-                        c.refresh_home(false);
-                    }
-                    if c.is_on(Page::Stats) {
-                        c.refresh_stats();
-                    }
-                    if c.is_on(Page::Settings) {
-                        c.refresh_history();
-                    }
-                }
-            },
-        );
+        if self.is_on(Page::Stats) {
+            self.refresh_stats();
+        }
+        if self.is_on(Page::Settings) {
+            self.refresh_history();
+        }
     }
 }

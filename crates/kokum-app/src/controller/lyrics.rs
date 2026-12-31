@@ -84,7 +84,7 @@ impl Controller {
         if self.with_lyrics(|l| l.get_shown()) != Some(true) {
             return;
         }
-        let track = self.listening.borrow().song().cloned();
+        let track = self.playback.song();
         let id = track.as_ref().map(|t| t.id);
         if id.is_some() && *self.lyrics.track.borrow() == id {
             return;
@@ -134,7 +134,7 @@ impl Controller {
             l.set_error(error.into());
             l.set_state(state);
         });
-        let ms = self.listening.borrow().position_ms();
+        let ms = self.playback.position_ms();
         self.follow_lyrics(ms);
     }
 
@@ -151,7 +151,7 @@ impl Controller {
         let lyrics = self.lyrics.lyrics.borrow();
         let ms = lyrics.as_ref().and_then(|l| l.lines.get(line)?.ms);
         if let Some(ms) = ms {
-            self.player.seek(ms.saturating_add_signed(self.lyrics.offset()));
+            self.player().seek(ms.saturating_add_signed(self.lyrics.offset()));
         }
     }
 
@@ -165,7 +165,7 @@ impl Controller {
         let offset = self.lyrics.offset.borrow().clone();
         offset.store(ms, Ordering::Relaxed);
         self.with_lyrics(|l| l.set_offset(ms as i32));
-        let position = self.listening.borrow().position_ms();
+        let position = self.playback.position_ms();
         self.follow_lyrics(position);
         self.query(
             move |library| {

@@ -3,11 +3,12 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use kokum_player::Repeat;
 use slint::ComponentHandle;
 
 use super::{Controller, post};
 use crate::sleep::{SleepTimer, Step, clock};
-use crate::{App, MainWindow, RepeatMode, Sleep, SleepUntil};
+use crate::{MainWindow, Sleep, SleepUntil};
 
 #[derive(Default)]
 pub(super) struct SleepState {
@@ -45,10 +46,10 @@ impl Controller {
 
     /// The queue has changed, or another track is the current one.
     pub(super) fn follow_sleep(&self) {
-        let repeat = self.ui.upgrade().map(|ui| ui.global::<App>().get_repeat());
-        let stops = self.sleep.timer.get().stops_after(&self.queue.borrow(), repeat == Some(RepeatMode::One));
+        let repeats_one = self.playback.repeat() == Repeat::One;
+        let stops = self.sleep.timer.get().stops_after(&self.playback.queue(), repeats_one);
         if self.sleep.stops.replace(stops) != stops {
-            self.player.stop_after_track(stops);
+            self.player().stop_after_track(stops);
         }
     }
 
@@ -69,7 +70,7 @@ impl Controller {
             Step::Wait => {}
             Step::Fade(loudness) => self.fade(Some(loudness)),
             Step::End => {
-                self.player.set_paused(true);
+                self.player().set_paused(true);
                 // Only now, so that nothing gets loud again.
                 return self.set_sleep(SleepTimer::Off);
             }
@@ -80,7 +81,7 @@ impl Controller {
     /// `None` for as loud as usual.
     fn fade(&self, loudness: Option<f32>) {
         if self.sleep.fades.replace(loudness.is_some()) || loudness.is_some() {
-            self.player.set_fade(loudness.unwrap_or(1.0));
+            self.player().set_fade(loudness.unwrap_or(1.0));
         }
     }
 }

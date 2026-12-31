@@ -39,11 +39,6 @@ impl Listening {
         self.track().filter(|t| t.is_radio())
     }
 
-    /// The track, unless it is a radio station.
-    pub fn song(&self) -> Option<&LibraryTrack> {
-        self.track().filter(|t| !t.is_radio())
-    }
-
     /// The same track with newer details.
     pub fn update(&mut self, track: LibraryTrack) {
         self.track = Some(track);

@@ -55,14 +55,14 @@ impl Controller {
     pub(super) fn restore_sound(&self) {
         let mode = GainMode::named(self.saved(GAIN).as_deref());
         self.with_sound(|sound| sound.set_gain(mode));
-        self.player.set_replay_gain(replay_gain(mode));
+        self.player().set_replay_gain(replay_gain(mode));
         self.restore_fills();
         let device = self.saved(DEVICE).filter(|name| !name.is_empty()).map(|name| {
             let label = self.saved(DEVICE_LABEL).unwrap_or_else(|| name.clone());
             Device { name, label }
         });
         if device.is_some() {
-            self.player.set_device(device.clone());
+            self.player().set_device(device.clone());
         }
         self.sound.chosen.replace(device);
         self.list_devices();
@@ -95,14 +95,14 @@ impl Controller {
         };
         let (name, label) = device.clone().map(|d| (d.name, d.label)).unwrap_or_default();
         self.save(vec![(DEVICE, name), (DEVICE_LABEL, label)]);
-        self.player.set_device(device.clone());
+        self.player().set_device(device.clone());
         self.sound.chosen.replace(device);
         self.list_devices();
     }
 
     fn set_gain(&self, mode: GainMode) {
         self.with_sound(|sound| sound.set_gain(mode));
-        self.player.set_replay_gain(replay_gain(mode));
+        self.player().set_replay_gain(replay_gain(mode));
         self.save(vec![(GAIN, mode.name().into())]);
     }
 

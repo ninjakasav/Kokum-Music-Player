@@ -2,7 +2,9 @@
 //!
 //! A name that was released never changes: it is in people's libraries.
 
-use crate::{CloseAction, FillMode, GainMode, RepeatMode, StartAction, ViewMode, VisualizerMode};
+use kokum_player::Repeat;
+
+use crate::{CloseAction, FillMode, GainMode, StartAction, ViewMode, VisualizerMode};
 
 /// One of a few options that is kept for the next start.
 pub trait Choice: Sized {
@@ -36,7 +38,7 @@ macro_rules! choice {
 choice!(CloseAction: Quit = "quit", Minimize = "minimize", Tray = "tray");
 choice!(FillMode: Off = "off", Automatic = "automatic", Quad = "4.0", Surround51 = "5.1", Surround71 = "7.1");
 choice!(GainMode: Track = "track", Album = "album", Off = "off");
-choice!(RepeatMode: Off = "off", All = "all", One = "one");
+choice!(Repeat: Off = "off", All = "all", One = "one");
 choice!(StartAction: Window = "window", Minimized = "minimized", Tray = "tray");
 choice!(ViewMode: List = "list", Compact = "compact", Grid = "grid");
 choice!(VisualizerMode: Waves = "waves", Bars = "bars", Off = "off");
@@ -63,12 +65,9 @@ mod tests {
 
     #[test]
     fn choices_survive_saving_and_reading() {
-        use {
-            CloseAction as C, GainMode as G, RepeatMode as R, StartAction as S, ViewMode as V,
-            VisualizerMode as M,
-        };
+        use {CloseAction as C, GainMode as G, StartAction as S, ViewMode as V, VisualizerMode as M};
         check(&[(C::Quit, "quit"), (C::Minimize, "minimize"), (C::Tray, "tray")]);
-        use FillMode as F;
+        use {FillMode as F, Repeat as R};
         check(&[
             (F::Off, "off"),
             (F::Automatic, "automatic"),

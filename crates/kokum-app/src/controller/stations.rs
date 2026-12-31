@@ -18,7 +18,9 @@ impl Controller {
                 *c.stations.borrow_mut() = stations;
                 // Those in the queue.
                 crate::model::tracks_changed(&tracks);
-                c.station_changed(&tracks);
+                if let Some(new) = c.playback.update_stations(tracks.clone()) {
+                    c.station_changed(&new);
+                }
                 let model = ItemModel::new(Rows::Stations(tracks), &c.artwork);
                 c.with_app(|app| app.set_stations(model.into()));
             },
@@ -26,36 +28,23 @@ impl Controller {
     }
 
     /// Shows the new name and artwork of the station that is playing.
-    fn station_changed(&self, stations: &[LibraryTrack]) {
-        let Some(old) = self.listening.borrow().station().cloned() else { return };
-        let Some(new) = stations.iter().find(|s| s.id == old.id && **s != old).cloned() else { return };
-        self.listening.borrow_mut().update(new.clone());
+    fn station_changed(&self, new: &LibraryTrack) {
         self.with_app(|app| {
             // The song stays.
             let subtitle = app.get_now().subtitle;
-            app.set_now(Item { subtitle, ..self.item_now(&new) });
+            app.set_now(Item { subtitle, ..self.item_now(new) });
         });
         if let Some(media) = &mut *self.media.borrow_mut() {
-            media.track(&new, self.artwork.disk().cover(&new));
+            media.track(new, self.artwork.disk().cover(new));
         }
         self.update_media(Some(self.ui.upgrade().is_some_and(|ui| ui.global::<App>().get_playing())));
-        self.load_cover(new);
-    }
-
-    /// The player keeps stations as they were when they were queued.
-    pub(super) fn current_station(&self, track: LibraryTrack) -> LibraryTrack {
-        let stations = self.stations.borrow();
-        let station = stations.iter().find(|s| track.is_radio() && -s.id == track.id);
-        station.map_or(track, Station::track)
+        self.load_cover(new.clone());
     }
 
     /// The others go into the queue, so that "next" changes the station.
     pub(super) fn play_station(&self, index: usize) {
         let tracks: Vec<_> = self.stations.borrow().iter().map(Station::track).collect();
-        if index < tracks.len() {
-            self.autoplay.borrow_mut().restart(false);
-            self.player.play(tracks, index);
-        }
+        self.playback.play(tracks, index, true);
     }
 
     pub fn new_station(&self) {

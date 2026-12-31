@@ -53,8 +53,8 @@ use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
 use std::time::Duration;
 
-use kokum_core::{Library, LibraryTrack, Result, Settings, Station, TrackQuery};
-use kokum_player::{Options, Player, Snapshot};
+use kokum_core::{Library, Result, Settings, Station, TrackQuery};
+use kokum_player::{Options, Player};
 use slint::winit_030::{EventResult, WinitWindowAccessor};
 use slint::{CloseRequestResponse, ComponentHandle};
 
@@ -77,12 +77,11 @@ use self::updates::Updates;
 use self::visualizer::Visualizer;
 use self::window::WindowState;
 use crate::art::{self, Artwork};
-use crate::autoplay::Autoplay;
 use crate::latest::Latest;
-use crate::listening::Listening;
 use crate::media::Media;
 use crate::model::{ItemModel, Rows};
 use crate::place::Anchor;
+use crate::playback::Playback;
 use crate::{App, History, MainWindow, Page, session};
 
 /// How often the servers' favorites are fetched.
@@ -90,7 +89,6 @@ const FAVORITES_EVERY: Duration = Duration::from_secs(60);
 /// The preferences' names.
 const VOLUME: &str = "volume";
 const MUTED: &str = "muted";
-const REPEAT: &str = "repeat";
 const HIDDEN_SECTIONS: &str = "hidden-sections";
 /// The sections of Home, and what the preferences call them.
 const SECTIONS: [(&str, &str); 5] = [
@@ -127,7 +125,7 @@ struct HomeSection {
 pub struct Controller {
     ui: slint::Weak<MainWindow>,
     library: Arc<Library>,
-    player: Player,
+    playback: Playback,
     artwork: Rc<Artwork>,
     media: RefCell<Option<Media>>,
     jobs: Sender<Job>,
@@ -140,13 +138,8 @@ pub struct Controller {
     artist: ArtistPage,
     stations: RefCell<Vec<Station>>,
     editor: Editor,
-    queue: RefCell<Vec<LibraryTrack>>,
-    autoplay: RefCell<Autoplay>,
-    listening: RefCell<Listening>,
-    /// The player's queue, once there was one.
-    snapshot: RefCell<Option<Snapshot>>,
-    /// What was last saved of it, and the place in it.
-    saved_queue: RefCell<(String, String)>,
+    /// The track that the interface shows as the current one.
+    showing: Cell<Option<i64>>,
     /// Waits until the volume stays the same.
     volume_timer: slint::Timer,
     accent: AccentChoice,
@@ -180,12 +173,8 @@ pub fn start(
     covers: Option<PathBuf>,
     silent: bool,
 ) -> anyhow::Result<()> {
-    let resolver = library.clone();
-    let player = Player::new(
-        &Options { silent },
-        move |track| resolver.stream(track).map_err(|e| e.to_string()),
-        |event| post(move |c| c.player_event(event)),
-    )?;
+    let options = Options { silent };
+    let playback = Playback::new(library.clone(), &options, |notice| post(move |c| c.notice(notice)))?;
     let artwork = Rc::new(Artwork::new(&library, art::Disk::new(covers), |key, outcome| {
         post(move |c| {
             let retry = c.artwork.store(key.clone(), outcome);
@@ -207,7 +196,7 @@ pub fn start(
     let anchor = Anchor::detect();
     let controller = Rc::new(Controller {
         ui: ui.as_weak(),
-        player,
+        playback,
         browser: Browser::new(&artwork),
         artist: ArtistPage::new(&artwork),
         editor: Editor::default(),
@@ -235,11 +224,7 @@ pub fn start(
         library,
         sections: RefCell::default(),
         hidden_sections: Cell::default(),
-        queue: RefCell::default(),
-        autoplay: RefCell::default(),
-        listening: RefCell::default(),
-        snapshot: RefCell::default(),
-        saved_queue: RefCell::default(),
+        showing: Cell::default(),
         volume_timer: slint::Timer::default(),
         form: RefCell::default(),
         syncing: RefCell::default(),
@@ -293,7 +278,7 @@ pub fn stop() {
 
 impl Controller {
     pub fn player(&self) -> &Player {
-        &self.player
+        self.playback.player()
     }
 
     pub fn library(&self) -> &Library {
@@ -352,11 +337,11 @@ impl Controller {
         on!(on_remove_dialog_art, |c| c.show_dialog_art(None));
         on!(on_accept_dialog, |c| c.accept_dialog());
         on!(on_show_hidden_playlists, |c| c.show_hidden_playlists());
-        on!(on_toggle, |c| c.player.toggle());
-        on!(on_next, |c| c.player.next());
-        on!(on_previous, |c| c.player.previous());
-        on!(on_seek, |c, ms| c.player.seek(ms.max(0.0) as u64));
-        on!(on_seek_by, |c, ms| c.player.seek_by(ms.into()));
+        on!(on_toggle, |c| c.player().toggle());
+        on!(on_next, |c| c.player().next());
+        on!(on_previous, |c| c.player().previous());
+        on!(on_seek, |c, ms| c.player().seek(ms.max(0.0) as u64));
+        on!(on_seek_by, |c, ms| c.player().seek_by(ms.into()));
         on!(on_set_volume, |c, volume| c.set_volume(volume));
         on!(on_toggle_mute, |c| c.toggle_mute());
         on!(on_toggle_shuffle, |c| c.toggle_shuffle());

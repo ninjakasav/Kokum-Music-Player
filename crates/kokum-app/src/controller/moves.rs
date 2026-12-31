@@ -43,9 +43,8 @@ impl Controller {
         }
         match list {
             TrackList::Queue => {
-                // They are the user's own choice now, and Autoplay doesn't take them out again.
-                rows.iter().for_each(|(_, track)| self.autoplay.borrow_mut().adopt(*track));
-                self.player.move_upcoming(moves);
+                let tracks: Vec<_> = rows.iter().map(|(_, track)| *track).collect();
+                self.playback.move_upcoming(&tracks, moves);
             }
             TrackList::Page => self.move_in_playlist(moves),
             // These have no order of their own.

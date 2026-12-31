@@ -11,7 +11,7 @@ use crate::model::track_item;
 
 impl Controller {
     pub(super) fn toggle_favorite(&self) {
-        let Some(track) = self.listening.borrow().song().cloned() else { return };
+        let Some(track) = self.playback.song() else { return };
         let favorite = !track.favorite;
         self.set_favorites(vec![track], favorite);
     }
@@ -47,14 +47,14 @@ impl Controller {
             |c, tracks| {
                 crate::model::tracks_changed(&tracks);
                 c.show_selection();
-                let current = c.listening.borrow().id();
+                let current = c.showing.get();
                 if let Some(track) = tracks.into_iter().find(|t| Some(t.id) == current) {
                     c.with_app(|app| {
                         let (mut now, new) = (app.get_now(), track_item(&track));
                         (now.favorite, now.plays) = (new.favorite, new.plays);
                         app.set_now(now);
                     });
-                    c.listening.borrow_mut().update(track);
+                    c.playback.update(track);
                 }
             },
         );
@@ -90,7 +90,8 @@ impl Controller {
     }
 
     fn show_favorite(&self, id: i64, favorite: bool) {
-        if self.listening.borrow_mut().set_favorite(id, favorite) {
+        self.playback.set_favorite(id, favorite);
+        if self.showing.get() == Some(id) {
             self.with_app(|app| {
                 let mut now = app.get_now();
                 now.favorite = favorite;

@@ -89,7 +89,7 @@ impl Controller {
 
     /// The tracks in the queue, without radio stations.
     pub(super) fn queued(&self) -> Vec<i64> {
-        self.queue.borrow().iter().filter(|t| !t.is_radio()).map(|t| t.id).collect()
+        self.playback.queue().iter().filter(|t| !t.is_radio()).map(|t| t.id).collect()
     }
 
     /// With `stay`, the page that is open stays open.

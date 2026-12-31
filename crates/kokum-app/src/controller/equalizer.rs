@@ -66,7 +66,7 @@ impl Controller {
 
     fn apply_equalizer(&self) {
         let settings = self.equalizer.settings.borrow();
-        self.player.set_equalizer(settings.gains());
+        self.player().set_equalizer(settings.gains());
         let Some(ui) = self.ui.upgrade() else { return };
         let equalizer = ui.global::<Interface>();
         equalizer.set_on(settings.on);
