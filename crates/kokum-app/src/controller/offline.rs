@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
 use kokum_core::db::{DEFAULT_LIMIT, OFFLINE_LIMIT, OFFLINE_QUALITY};
@@ -46,6 +46,27 @@ pub(super) struct OfflineState {
     look_timer: slint::Timer,
 }
 
+#[derive(Debug, PartialEq)]
+enum Wait {
+    Woken,
+    Over,
+    /// Its window has ended, and nobody will wake it any more.
+    Gone,
+}
+
+/// Waits until it is woken, but no longer than `limit`.
+fn wait(wake: &Receiver<()>, limit: Option<Duration>) -> Wait {
+    let woken = match limit {
+        Some(limit) => wake.recv_timeout(limit),
+        None => wake.recv().map_err(|_| RecvTimeoutError::Disconnected),
+    };
+    match woken {
+        Ok(()) => Wait::Woken,
+        Err(RecvTimeoutError::Timeout) => Wait::Over,
+        Err(RecvTimeoutError::Disconnected) => Wait::Gone,
+    }
+}
+
 /// Copies whatever is missing, whenever it is woken, and again after a failure.
 fn copy_on(library: &Library, covers: &Disk, wake: &Receiver<()>) {
     if let Err(e) = library.check_copies() {
@@ -75,13 +96,12 @@ fn copy_on(library: &Library, covers: &Disk, wake: &Receiver<()>) {
                 true
             }
         };
-        let woken = if again {
-            let minutes = TRY_AGAIN[failures.min(TRY_AGAIN.len() - 1)];
-            wake.recv_timeout(Duration::from_secs(minutes * 60)).map_err(|e| e.to_string())
-        } else {
-            wake.recv().map_err(|e| e.to_string())
+        let minutes = again.then(|| TRY_AGAIN[failures.min(TRY_AGAIN.len() - 1)]);
+        failures = match wait(wake, minutes.map(|m| Duration::from_secs(m * 60))) {
+            Wait::Woken => 0,
+            Wait::Over => failures + 1,
+            Wait::Gone => return,
         };
-        failures = if woken.is_ok() { 0 } else { failures + 1 };
         // One round is enough for all that was asked meanwhile.
         while wake.try_recv().is_ok() {}
     }
@@ -303,5 +323,22 @@ impl Controller {
                 },
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_copier_ends_with_its_window() {
+        let (sender, wake) = channel();
+        let soon = Some(Duration::from_millis(1));
+        assert_eq!(wait(&wake, soon), Wait::Over);
+        sender.send(()).unwrap();
+        assert_eq!(wait(&wake, None), Wait::Woken);
+        drop(sender);
+        assert_eq!(wait(&wake, None), Wait::Gone);
+        assert_eq!(wait(&wake, soon), Wait::Gone);
     }
 }

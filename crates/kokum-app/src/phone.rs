@@ -19,6 +19,8 @@ pub fn run_screen(playback: Playback, covers: PathBuf, begin: impl FnOnce(&Windo
     controller::open_window()?;
     let result = slint::run_event_loop();
     controller::stop();
+    // While it is shown, the window keeps everything in it.
+    ui.hide()?;
     Ok(result?)
 }
 

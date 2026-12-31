@@ -300,7 +300,7 @@ mod tests {
     use super::*;
 
     fn state(id: i64, ms: u64, playing: bool) -> State {
-        let track = kokum_core::LibraryTrack { id, ..Default::default() };
+        let track = LibraryTrack { id, ..Default::default() };
         State { track: Some(track), ms, playing, ..State::default() }
     }
 

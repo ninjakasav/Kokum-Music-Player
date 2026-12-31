@@ -1,7 +1,7 @@
 // The window on a phone. Colors, icons, state and most parts are the same as on the desktop.
 
 import { ListView } from "std-widgets.slint";
-import { App, Equalizer, Find, History, Lyrics, Offline, Page, Selection, Sleep, Smart, Sound, Sources, Stats, Theme, TrackList } from "state.slint";
+import { App, Equalizer, Find, History, Lyrics, Offline, Page, Selection, Sleep, Smart, Sound, SourceItem, Sources, Stats, Theme, TrackList } from "state.slint";
 import { Art, Label, MediaRow, TextField } from "widgets.slint";
 import { NowPlaying } from "phone/now-playing.slint";
 import { AlbumTile, PlayButton, TabButton } from "phone/parts.slint";
@@ -29,6 +29,7 @@ component Grid inherits ListView {
 }
 
 component Rows inherits ListView {
+    callback picked();
     for track[i] in App.list: HorizontalLayout {
         height: 64px;
         padding-left: 10px;
@@ -38,7 +39,10 @@ component Rows inherits ListView {
             fill: transparent;
             item: track;
             current: App.has-track && track.id == App.now.id;
-            clicked => { App.play(TrackList.page, i); }
+            clicked => {
+                root.picked();
+                App.play(TrackList.page, i);
+            }
         }
     }
 }
@@ -92,8 +96,17 @@ export component MainWindow inherits Window {
     property <length> tabs-height: root.wide ? 0px : 56px + root.safe.bottom;
     property <length> mini-height: 64px;
     property <bool> in-album: App.page == Page.list;
-    // How far the first sync is, or what has just happened.
-    property <string> status: App.message != "" ? App.message : Sources.items[0].syncing ? Sources.items[0].status : "";
+    property <SourceItem> source: Sources.items[0];
+    // Nothing is found because there is nothing.
+    property <bool> bare: Sources.items.length > 0 && App.list.length == 0 && App.search-text == "";
+    // What has just happened, how far the sync is, or why there is no music.
+    property <string> status: App.message != "" ? App.message : root.source.syncing || root.source.failed || root.bare ? root.source.status : "";
+
+    // Text fields take the focus along when they go, and without it nothing hears the back gesture.
+    property <Page> page: App.page;
+    property <bool> signed-out: Sources.none;
+    changed page => { keys.focus(); }
+    changed signed-out => { keys.focus(); }
 
     title: "Kokum";
     preferred-width: 411px;
@@ -155,11 +168,16 @@ export component MainWindow inherits Window {
                         horizontal-alignment: right;
                     }
                 }
-                if root.status != "": Label {
-                    height: 24px;
-                    horizontal-alignment: center;
-                    text: root.status;
-                    color: Theme.text-dim;
+                if root.status != "": HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    padding-bottom: 8px;
+                    Label {
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                        text: root.status;
+                        color: Theme.text-dim;
+                    }
                 }
                 if App.page == Page.tracks: VerticalLayout {
                     padding-left: 16px;
@@ -176,7 +194,10 @@ export component MainWindow inherits Window {
                         accepted => { keys.focus(); }
                     }
                 }
-                if !App.list-is-groups: Rows { }
+                if !App.list-is-groups: Rows {
+                    // Closes the keyboard.
+                    picked => { keys.focus(); }
+                }
                 if App.list-is-groups: Grid { page-width: root.page-width; }
             }
         }
