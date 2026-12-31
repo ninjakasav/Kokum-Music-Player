@@ -1,7 +1,7 @@
 // The page's list, as rows or as covers.
 
 import { ListView } from "std-widgets.slint";
-import { App, ArtistTab, Item, Page, Selection, TrackList } from "../state.slint";
+import { App, ArtistTab, Item, Page, Selection, Theme, TrackList } from "../state.slint";
 import { Handles } from "handles.slint";
 import { AlbumTile, Choice, Choices, Row } from "parts.slint";
 import { Phone } from "state.slint";
@@ -27,7 +27,7 @@ component Covers inherits Rectangle {
     Placing { content-y <=> list.content-y; }
     list := ListView {
         for row in ceil(App.list.length / root.columns): Rectangle {
-            height: root.tile + 42px;
+            height: root.tile + Phone.tile-text;
             for column in root.columns: Rectangle {
                 property <int> index: row * root.columns + column;
                 x: 10px + column * root.tile;
@@ -97,8 +97,20 @@ export component PageList inherits VerticalLayout {
             clicked => { App.show-artist(ArtistTab.albums); }
         }
     }
-    if root.covers: Covers { }
-    if !root.covers: Rows { }
+    if App.list.length == 0: Text {
+        vertical-stretch: 1;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+        font-size: Theme.font(13px);
+        color: Theme.text-dim;
+        text: App.page == Page.playlist ? "No tracks yet. Hold a track anywhere to add it."
+            : App.page == Page.smart ? "No track matches the rules now."
+            : App.page == Page.favorites ? "No favorites yet. Hold a track anywhere to add it."
+            : "Nothing here yet.";
+    }
+    if App.list.length > 0 && root.covers: Covers { }
+    if App.list.length > 0 && !root.covers: Rows { }
 }
 
 // All there is, by kind.

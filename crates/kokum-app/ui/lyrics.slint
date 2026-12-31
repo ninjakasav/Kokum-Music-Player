@@ -7,7 +7,7 @@ component Note inherits Text {
     horizontal-alignment: center;
     vertical-alignment: center;
     wrap: word-wrap;
-    font-size: 14px;
+    font-size: Theme.font(14px);
     color: Theme.text-dim;
 }
 
@@ -23,7 +23,7 @@ component PlainLyrics inherits Flickable {
         spacing: 8px;
         for line in Lyrics.lines: Text {
             text: line;
-            font-size: 17px;
+            font-size: Theme.font(17px);
             wrap: word-wrap;
             horizontal-alignment: center;
             color: Theme.text;
@@ -72,7 +72,7 @@ component TimedLyrics inherits Rectangle {
                     width: parent.width * 0.84;
                     height: 100%;
                     text: line;
-                    font-size: 20px;
+                    font-size: Theme.font(20px);
                     font-weight: 600;
                     wrap: word-wrap;
                     horizontal-alignment: center;
@@ -141,7 +141,7 @@ component OffsetButtons inherits HorizontalLayout {
             text: "Offset";
             horizontal-alignment: center;
             vertical-alignment: center;
-            font-size: 12px;
+            font-size: Theme.font(12px);
             color: Theme.text-dim;
         }
         // A click puts it back.
@@ -182,7 +182,7 @@ export component LyricsPage inherits VerticalLayout {
             spacing: 2px;
             Label {
                 text: App.has-track ? App.now.title : "Nothing playing";
-                font-size: 20px;
+                font-size: Theme.font(20px);
                 font-weight: 600;
             }
             TrackLinks {

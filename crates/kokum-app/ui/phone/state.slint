@@ -1,6 +1,6 @@
 // What only the phone's window and Rust share.
 
-import { Entry, Item, OfflineState } from "../state.slint";
+import { Entry, Item, OfflineState, Theme } from "../state.slint";
 
 export enum Tab { home, library, search, playlists }
 
@@ -28,6 +28,9 @@ export global Phone {
 
     // Changes when the list has another order, which is looked at from its top.
     in-out property <int> reordered;
+
+    // Below an album's cover, for two lines of text.
+    out property <length> tile-text: 42px + 30px * max(0, Theme.zoom - 1);
 
     in-out property <PlayerView> player-view;
 

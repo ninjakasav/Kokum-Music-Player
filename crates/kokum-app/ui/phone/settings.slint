@@ -37,12 +37,12 @@ component SettingRow inherits Rectangle {
             alignment: center;
             Label {
                 text: root.title;
-                font-size: 15px;
+                font-size: Theme.font(15px);
                 color: root.enabled ? Theme.text : Theme.text-faint;
             }
             if root.value != "": Text {
                 text: root.value;
-                font-size: 12px;
+                font-size: Theme.font(12px);
                 wrap: word-wrap;
                 color: root.failed ? Theme.danger : Theme.text-dim;
             }
@@ -61,7 +61,7 @@ component Group inherits HorizontalLayout {
     Heading {
         text: root.text;
         color: Theme.accent;
-        font-size: 13px;
+        font-size: Theme.font(13px);
     }
 }
 
@@ -197,11 +197,11 @@ export component SettingsPage inherits Flickable {
             spacing: 4px;
             Label {
                 text: "Kokum " + App.version;
-                font-size: 15px;
+                font-size: Theme.font(15px);
             }
             Text {
                 text: "Free software under the GNU General Public License, version 3, without any warranty.\ngithub.com/ninjakasav/Kokum-Music-Player";
-                font-size: 12px;
+                font-size: Theme.font(12px);
                 wrap: word-wrap;
                 color: Theme.text-dim;
             }

@@ -52,7 +52,8 @@ export component TabButton inherits Rectangle {
         }
         Label {
             text: root.label;
-            font-size: 11px;
+            // Four of them share the width.
+            font-size: min(Theme.font(11px), 14px);
             horizontal-alignment: center;
             color: root.current ? Theme.accent : Theme.text-dim;
         }
@@ -80,7 +81,7 @@ export component AlbumTile inherits Rectangle {
         Label { text: root.item.title; }
         Label {
             text: root.item.subtitle;
-            font-size: 11px;
+            font-size: Theme.font(11px);
             color: Theme.text-faint;
         }
     }
@@ -163,7 +164,7 @@ export component Choices inherits Flickable {
 
 export component Heading inherits Label {
     height: 48px;
-    font-size: 16px;
+    font-size: Theme.font(16px);
     font-weight: 600;
 }
 
@@ -178,6 +179,7 @@ export component RowsHeading inherits HorizontalLayout {
 export component LinkButton inherits TouchArea {
     in property <string> text;
     in property <string> label: root.text;
+    in property <bool> centered;
     height: 48px;
     horizontal-stretch: 0;
     accessible-role: button;
@@ -189,7 +191,8 @@ export component LinkButton inherits TouchArea {
         Label {
             text: root.text;
             overflow: clip;
-            color: Theme.accent;
+            horizontal-alignment: root.centered ? center : left;
+            color: root.enabled ? Theme.accent : Theme.text-dim;
         }
     }
 }
@@ -234,16 +237,17 @@ export component Sheet inherits Rectangle {
                     padding-left: 24px;
                     padding-right: 24px;
                     Heading {
-                        height: root.subtitle == "" ? 48px : 28px;
+                        height: root.subtitle == "" ? 48px : 28px * max(1, Theme.zoom);
                         text: root.title;
                     }
                     if root.subtitle != "": Label {
-                        height: 28px;
+                        min-height: 28px;
                         text: root.subtitle;
                         color: Theme.text-dim;
                     }
                     if root.note != "": Text {
                         text: root.note;
+                        font-size: Theme.font(13px);
                         wrap: word-wrap;
                         color: Theme.text-dim;
                     }
@@ -307,7 +311,7 @@ export component SheetRow inherits Rectangle {
         Label {
             horizontal-stretch: 1;
             text: root.text;
-            font-size: 15px;
+            font-size: Theme.font(15px);
             color: root.chosen ? Theme.accent : Theme.text;
         }
         if root.chosen: Image {
@@ -328,7 +332,7 @@ export component SheetRow inherits Rectangle {
 export component Row inherits Rectangle {
     in property <Item> item <=> row.item;
     in property <bool> current <=> row.current;
-    in property <bool> show-plays <=> row.show-plays;
+    in property <bool> show-plays;
     in property <bool> show-detail <=> row.show-detail;
     // It can be moved; `Handles` does it.
     in property <bool> handle;
@@ -341,6 +345,8 @@ export component Row inherits Rectangle {
         height: 100%;
         art-size: 48px;
         fill: transparent;
+        // Large text needs the room for the title.
+        show-plays: root.show-plays && Theme.zoom < 1.4;
         // From a screen reader.
         clicked => { root.clicked(); }
     }

@@ -1,9 +1,9 @@
 import { ListView } from "std-widgets.slint";
-import { App, Item, RepeatMode, Sleep, Theme, TrackList } from "../state.slint";
+import { App, Item, Lyrics, LyricsState, RepeatMode, Sleep, Theme, TrackList } from "../state.slint";
 import { LyricsText } from "../lyrics.slint";
 import { Art, IconButton, Label, Slider, TrackLinks } from "../widgets.slint";
 import { Handles } from "handles.slint";
-import { HoldArea, PlayButton, Row, SwitchButton } from "parts.slint";
+import { HoldArea, LinkButton, PlayButton, Row, SwitchButton } from "parts.slint";
 import { Phone, PlayerView, SheetKind } from "state.slint";
 
 component SkipButton inherits VerticalLayout {
@@ -22,10 +22,10 @@ component SkipButton inherits VerticalLayout {
 
 component Queue inherits VerticalLayout {
     if App.autoplay-note != "": Label {
-        height: 24px;
+        min-height: 24px;
         text: App.autoplay-note;
         horizontal-alignment: center;
-        font-size: 12px;
+        font-size: Theme.font(12px);
         color: Theme.text-dim;
     }
     Rectangle {
@@ -60,7 +60,7 @@ component Controls inherits VerticalLayout {
     VerticalLayout {
         Label {
             text: App.now.title;
-            font-size: 22px;
+            font-size: Theme.font(22px);
             font-weight: 600;
         }
         // As high as a finger needs for the links.
@@ -154,6 +154,8 @@ export component NowPlaying inherits Rectangle {
     callback close();
 
     property <length> bar: 56px;
+    // Lyrics with times may come too early or too late.
+    property <bool> shifts: Phone.player-view == PlayerView.lyrics && Lyrics.state == LyricsState.timed;
     // Above the controls, or left of them.
     property <length> view-width: root.wide ? (root.width - root.safe.left - root.safe.right) * 0.45 : root.width;
     property <length> view-height: root.height - root.safe.top - root.bar - root.safe.bottom
@@ -206,7 +208,35 @@ export component NowPlaying inherits Rectangle {
             label: "Close Now Playing";
             clicked => { root.close(); }
         }
-        Label {
+        if root.shifts: HorizontalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            IconButton {
+                width: 48px;
+                fill: transparent;
+                icon: @image-url("../icons/minus.svg");
+                label: "Lyrics half a second earlier";
+                clicked => { Lyrics.change-offset(Lyrics.offset - 500); }
+            }
+            // Always as wide, so that the buttons stay where they are. A touch puts it back.
+            LinkButton {
+                width: 128px;
+                text: Lyrics.offset == 0 ? "Lyrics"
+                    : (Lyrics.offset > 0 ? "+" : "\u{2212}") + (abs(Lyrics.offset) / 1000).to-fixed(1) + " s";
+                label: Lyrics.offset == 0 ? self.text : self.text + ", reset";
+                centered: true;
+                enabled: Lyrics.offset != 0;
+                clicked => { Lyrics.change-offset(0); }
+            }
+            IconButton {
+                width: 48px;
+                fill: transparent;
+                icon: @image-url("../icons/plus.svg");
+                label: "Lyrics half a second later";
+                clicked => { Lyrics.change-offset(Lyrics.offset + 500); }
+            }
+        }
+        if !root.shifts: Label {
             horizontal-stretch: 1;
             text: Phone.player-view == PlayerView.queue ? "Queue" : Phone.player-view == PlayerView.lyrics ? "Lyrics" : Sleep.text;
             horizontal-alignment: center;

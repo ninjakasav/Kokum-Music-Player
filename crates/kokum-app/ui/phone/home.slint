@@ -16,14 +16,14 @@ export component HomePage inherits Flickable {
                 Heading { text: "Recent Albums"; }
             }
             Flickable {
-                height: root.tile + 42px;
+                height: root.tile + Phone.tile-text;
                 content-width: App.recent-albums.length * root.tile + 20px;
                 content-height: self.height;
                 for album[i] in App.recent-albums: AlbumTile {
                     x: 10px + i * root.tile;
                     y: 0;
                     width: root.tile;
-                    height: root.tile + 42px;
+                    height: root.tile + Phone.tile-text;
                     item: album;
                     clicked => { App.open-recent-album(i); }
                 }

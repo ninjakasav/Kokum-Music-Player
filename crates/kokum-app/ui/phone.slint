@@ -29,10 +29,14 @@ component MiniPlayer inherits Rectangle {
     HorizontalLayout {
         padding: 8px;
         spacing: 12px;
-        Art {
-            width: 48px;
-            radius: 8px;
-            item: root.track;
+        VerticalLayout {
+            alignment: center;
+            Art {
+                width: 48px;
+                height: 48px;
+                radius: 8px;
+                item: root.track;
+            }
         }
         VerticalLayout {
             alignment: center;
@@ -40,15 +44,18 @@ component MiniPlayer inherits Rectangle {
             Label { text: root.track.title; }
             Label {
                 text: root.track.subtitle;
-                font-size: 11px;
+                font-size: Theme.font(11px);
                 color: Theme.text-dim;
             }
         }
-        PlayButton {
-            width: 48px;
-            playing: App.playing;
-            loading: App.loading;
-            clicked => { App.toggle(); }
+        VerticalLayout {
+            alignment: center;
+            PlayButton {
+                width: 48px;
+                playing: App.playing;
+                loading: App.loading;
+                clicked => { App.toggle(); }
+            }
         }
     }
     Rectangle {
@@ -100,7 +107,13 @@ export component MainWindow inherits Window {
     property <length> rail: root.wide ? root.safe.left + 80px : 0px;
     property <length> page-width: root.width - root.rail - (root.wide ? root.safe.right : 0px);
     property <length> tabs-height: root.wide ? 0px : 56px + root.safe.bottom;
-    property <length> mini-height: 64px;
+    property <length> mini-height: 64px + 14px * max(0, Theme.zoom - 1);
+    // Android's own size is 14 pixels, times what the user has chosen.
+    property <length> system-text: 1rem;
+    changed system-text => { root.follow-text-size(); }
+    function follow-text-size() {
+        if Platform.os == OperatingSystemType.android { Theme.zoom = root.system-text / 14px; }
+    }
     property <bool> has-player: App.has-track || App.queue.length > 0;
     property <SourceItem> source: Sources.items[0];
     property <bool> listing: (Phone.deep || Phone.tab == Tab.library) && App.page != Page.settings;
@@ -165,7 +178,6 @@ export component MainWindow inherits Window {
     preferred-height: 891px;
     background: #171320;
     default-font-family: "Inter";
-    default-font-size: 13px;
 
     keys := FocusScope {
         // Around everything: the back gesture closes what is open first.
@@ -213,7 +225,7 @@ export component MainWindow inherits Window {
                     Label {
                         horizontal-stretch: 1;
                         text: Phone.deep ? App.list-title : root.tabs[Phone.tab == Tab.home ? 0 : Phone.tab == Tab.library ? 1 : Phone.tab == Tab.search ? 2 : 3].label;
-                        font-size: 24px;
+                        font-size: Theme.font(24px);
                         font-weight: 700;
                     }
                     if !Phone.deep && Phone.tab == Tab.playlists: VerticalLayout {
@@ -332,5 +344,8 @@ export component MainWindow inherits Window {
         if App.dialog != Dialog.none: PhoneDialog { safe: root.safe; }
         if Sources.none: SignIn { safe: root.safe; }
     }
-    init => { keys.focus(); }
+    init => {
+        root.follow-text-size();
+        keys.focus();
+    }
 }

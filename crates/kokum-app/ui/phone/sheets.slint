@@ -306,7 +306,7 @@ component EqualizerSheet inherits Sheet {
         spacing: 12px;
         opacity: Equalizer.on ? 1 : 0.45;
         Label {
-            width: 36px;
+            width: 36px * max(1, Theme.zoom);
             text: band.name;
             color: Theme.text-dim;
         }
@@ -323,7 +323,7 @@ component EqualizerSheet inherits Sheet {
             }
         }
         Label {
-            width: 36px;
+            width: 36px * max(1, Theme.zoom);
             horizontal-alignment: right;
             text: band.gain > 0 ? "+" + band.gain : band.gain < 0 ? "\u{2212}" + -band.gain : "0";
         }

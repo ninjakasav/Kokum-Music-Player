@@ -662,6 +662,12 @@ export global Theme {
     // For filled buttons, and what is on them.
     in property <color> accent-fill: #7c6cff;
     in property <color> on-accent: white;
+    // How large the user wants text; only a phone's system tells.
+    in-out property <float> zoom: 1;
+    // Large text grows less, as it can be read anyway.
+    public pure function font(size: length) -> length {
+        size * (1 + (self.zoom - 1) * min(1, 14px / size))
+    }
     out property <color> accent-soft: self.accent.with-alpha(0.15);
     out property <color> panel: #12141cbf;
     // Dialogs, menus and what else lies over a page.

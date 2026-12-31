@@ -2,14 +2,14 @@ import { App, Item, OfflineState, Selection, Theme, ViewMode } from "state.slint
 
 export component Label inherits Text {
     color: Theme.text;
-    font-size: 13px;
+    font-size: Theme.font(13px);
     overflow: elide;
     vertical-alignment: center;
 }
 
 // Above a field, or between fields.
 export component Caption inherits Label {
-    font-size: 11px;
+    font-size: Theme.font(11px);
     color: Theme.text-dim;
 }
 
@@ -90,7 +90,7 @@ export component IconButton inherits Rectangle {
         }
         if root.caption != "": Label {
             text: root.caption;
-            font-size: 9px;
+            font-size: Theme.font(9px);
             overflow: clip;
         }
     }
@@ -230,7 +230,7 @@ export component TextField inherits Rectangle {
             input := TextInput {
                 height: 100%;
                 color: Theme.text;
-                font-size: 13px;
+                font-size: Theme.font(13px);
                 vertical-alignment: center;
                 single-line: true;
                 input-type: root.secret ? InputType.password : InputType.text;
@@ -288,7 +288,7 @@ export component PillButton inherits Rectangle {
         }
         Label {
             text: root.text;
-            font-size: 12px;
+            font-size: Theme.font(12px);
             font-weight: 500;
             horizontal-alignment: center;
             overflow: clip;
@@ -365,7 +365,7 @@ component NameLink inherits HorizontalLayout {
     callback clicked <=> area.clicked;
     if root.before != "": Label {
         text: root.before;
-        font-size: root.size;
+        font-size: Theme.font(root.size);
         color: Theme.text-faint;
         overflow: clip;
     }
@@ -382,7 +382,7 @@ component NameLink inherits HorizontalLayout {
             width: max(0px, min(parent.width, root.end - area.x));
             height: 100%;
             text: root.text;
-            font-size: root.size;
+            font-size: Theme.font(root.size);
             color: area.has-hover ? Theme.accent : Theme.text-faint;
         }
         if area.has-hover: Rectangle {
@@ -416,7 +416,7 @@ export component TrackLinks inherits Rectangle {
         if root.plain: Label {
             max-width: root.width;
             text: root.item.subtitle;
-            font-size: root.size;
+            font-size: Theme.font(root.size);
             color: Theme.text-faint;
         }
         for name[i] in root.show-artists ? root.item.artists : []: NameLink {
@@ -437,7 +437,7 @@ export component TrackLinks inherits Rectangle {
         }
         if root.suffix != "": Label {
             text: root.suffix;
-            font-size: root.size;
+            font-size: Theme.font(root.size);
             color: Theme.text-faint;
             overflow: clip;
         }
@@ -494,7 +494,7 @@ export component MediaRow inherits Rectangle {
                 }
                 if !root.links: Label {
                     text: root.item.subtitle;
-                    font-size: 11px;
+                    font-size: Theme.font(11px);
                     color: Theme.text-faint;
                 }
             }
@@ -502,19 +502,19 @@ export component MediaRow inherits Rectangle {
             if root.item.favorite: FavoriteMark { }
             if root.show-plays && root.item.plays != "": Label {
                 text: root.item.plays;
-                font-size: 11px;
+                font-size: Theme.font(11px);
                 color: Theme.text-faint;
                 overflow: clip;
             }
             if root.show-detail && root.item.detail != "": Label {
                 text: root.item.detail;
-                font-size: 11px;
+                font-size: Theme.font(11px);
                 color: Theme.text-faint;
                 overflow: clip;
             }
             if root.note != "": Label {
                 text: root.note;
-                font-size: 11px;
+                font-size: Theme.font(11px);
                 color: Theme.text-faint;
                 overflow: clip;
             }
@@ -543,7 +543,7 @@ export component AlbumCard inherits Rectangle {
         y: 172px;
         width: 160px;
         text: root.item.title;
-        font-size: 14px;
+        font-size: Theme.font(14px);
         font-weight: 600;
     }
     Label {
@@ -551,7 +551,7 @@ export component AlbumCard inherits Rectangle {
         y: 201px;
         width: 160px;
         text: root.item.subtitle;
-        font-size: 12px;
+        font-size: Theme.font(12px);
         color: Theme.text-faint;
     }
     HorizontalLayout {
@@ -569,7 +569,7 @@ export component AlbumCard inherits Rectangle {
                 padding-right: 8px;
                 Label {
                     text: tag;
-                    font-size: 11px;
+                    font-size: Theme.font(11px);
                     color: Theme.text-dim;
                     overflow: clip;
                 }
@@ -589,7 +589,7 @@ export component TextLink inherits TouchArea {
     HorizontalLayout {
         Label {
             text: root.text;
-            font-size: 12px;
+            font-size: Theme.font(12px);
             font-weight: 500;
             color: root.has-hover ? Theme.accent.brighter(20%) : Theme.accent;
             overflow: clip;
@@ -659,7 +659,7 @@ export component CompactRow inherits Rectangle {
                 preferred-width: 0;
                 horizontal-stretch: 2;
                 text: root.item.subtitle;
-                font-size: 12px;
+                font-size: Theme.font(12px);
                 color: Theme.text-faint;
             }
             HorizontalLayout {
@@ -673,14 +673,14 @@ export component CompactRow inherits Rectangle {
             Label {
                 width: 56px;
                 text: root.item.plays;
-                font-size: 11px;
+                font-size: Theme.font(11px);
                 color: Theme.text-faint;
                 horizontal-alignment: right;
             }
             Label {
                 width: 64px;
                 text: root.item.detail;
-                font-size: 11px;
+                font-size: Theme.font(11px);
                 color: Theme.text-faint;
                 horizontal-alignment: right;
             }
@@ -757,7 +757,7 @@ export component MediaCard inherits Rectangle {
             width: root.width;
             height: 16px;
             text: root.item.subtitle;
-            font-size: 11px;
+            font-size: Theme.font(11px);
             color: Theme.text-faint;
         }
     }
@@ -773,6 +773,6 @@ export component MessageBar inherits Rectangle {
         width: parent.width - 24px;
         height: 100%;
         text: App.message;
-        font-size: 12px;
+        font-size: Theme.font(12px);
     }
 }

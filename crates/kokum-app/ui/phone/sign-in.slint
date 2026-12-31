@@ -31,10 +31,13 @@ export component SignIn inherits Rectangle {
             spacing: 12px;
             Label {
                 text: "Connect to your server";
-                font-size: 24px;
+                font-size: Theme.font(24px);
+                wrap: word-wrap;
+                overflow: clip;
                 font-weight: 700;
             }
-            HorizontalLayout {
+            // In more than one line if the text is large.
+            FlexboxLayout {
                 spacing: 8px;
                 for entry[i] in root.kinds: Choice {
                     text: entry.name;

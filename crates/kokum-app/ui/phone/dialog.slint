@@ -3,6 +3,7 @@ import { DialogCard, Label, TextField } from "../widgets.slint";
 import { Choice, Heading } from "parts.slint";
 
 component Note inherits Text {
+    font-size: Theme.font(13px);
     color: Theme.text-dim;
     wrap: word-wrap;
 }
@@ -67,7 +68,7 @@ export component PhoneDialog inherits Rectangle {
                     }
                     accepted => { root.submit(); }
                 }
-                if root.kind == Dialog.new-playlist && App.dialog-queue > 0: HorizontalLayout {
+                if root.kind == Dialog.new-playlist && App.dialog-queue > 0: FlexboxLayout {
                     spacing: 8px;
                     Choice {
                         text: "Empty";
