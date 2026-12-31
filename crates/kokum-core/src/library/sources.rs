@@ -163,6 +163,18 @@ impl Library {
         Ok(locked(&self.providers).entry(id).or_insert(provider).clone())
     }
 
+    /// The first source that can't be used until its password is entered again.
+    pub fn source_without_password(&self) -> Result<Option<i64>> {
+        for source in self.db().sources()? {
+            let secrets = self.saved_secrets(&source)?;
+            let mut needed = self.registry.get(&source.kind)?.secrets().filter(|f| f.required);
+            if needed.any(|f| !secrets.contains_key(f.key)) {
+                return Ok(Some(source.id));
+            }
+        }
+        Ok(None)
+    }
+
     fn prepare(&self, kind: &str, name: &str, settings: &Settings) -> Result<Prepared> {
         let descriptor = self.registry.get(kind)?;
         let settings = descriptor.clean(settings)?;

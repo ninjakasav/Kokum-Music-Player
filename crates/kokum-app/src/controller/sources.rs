@@ -210,7 +210,10 @@ impl Controller {
             |c, result| {
                 c.with_sources(|s| s.set_working(false));
                 match result {
-                    Ok(value) => done(c, value),
+                    Ok(value) => {
+                        c.with_sources(|s| s.set_password_missing(false));
+                        done(c, value);
+                    }
                     Err(e) => c.with_sources(|s| s.set_error(sentence(&e).into())),
                 }
             },

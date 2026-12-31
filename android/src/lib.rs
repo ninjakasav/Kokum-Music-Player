@@ -9,6 +9,7 @@ mod frames;
 mod motion;
 mod network;
 mod permission;
+mod secrets;
 mod session;
 
 use std::time::Instant;

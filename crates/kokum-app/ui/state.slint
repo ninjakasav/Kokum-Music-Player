@@ -369,6 +369,8 @@ export global Sources {
     // The source that the form is for; 0 for a new one.
     in property <int> editing;
     in property <[FieldItem]> edit-fields;
+    // A phone can lose what it keeps passwords with; then the form asks for it again.
+    in property <bool> password-missing;
     in-out property <string> name;
     in property <string> error;
     // Trying the settings.

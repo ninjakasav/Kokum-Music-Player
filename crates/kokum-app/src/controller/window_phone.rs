@@ -4,10 +4,11 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use kokum_core::Library;
 use slint::ComponentHandle;
 
 use super::Controller;
-use crate::{MainWindow, Page, Phone, Tab, Theme};
+use crate::{MainWindow, Page, Phone, Sources, Tab, Theme};
 
 /// Opens a page again.
 type Again = Rc<dyn Fn(&Rc<Controller>)>;
@@ -173,6 +174,13 @@ impl Controller {
         if let Some(ui) = self.ui.upgrade() {
             ui.show()?;
         }
+        self.query(Library::source_without_password, |c, id| {
+            let Some(id) = id else { return };
+            if let Some(ui) = c.ui.upgrade() {
+                ui.global::<Sources>().set_password_missing(true);
+            }
+            c.edit_source(id);
+        });
         Ok(())
     }
 

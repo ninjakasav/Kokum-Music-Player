@@ -83,6 +83,13 @@ export component SettingsPage inherits Flickable {
             enabled: !root.source.syncing;
             clicked => { Sources.sync(root.source.id); }
         }
+        SettingRow {
+            title: "Address and password";
+            value: Sources.password-missing ? "The password is missing." : "";
+            failed: Sources.password-missing;
+            enabled: !root.source.syncing && !root.source.playlist-syncing;
+            clicked => { Sources.edit(root.source.id); }
+        }
         if root.source.playlist-most > 0: SettingRow {
             title: "Sync playlists";
             value: (root.source.playlist-mode == 0 ? "Off" : root.source.playlist-mode == 1 ? "From server only" : "Both ways")

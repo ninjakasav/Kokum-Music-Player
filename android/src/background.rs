@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use jni::objects::{Global, JObject, JString, JValue};
+use jni::objects::{Global, JClass, JObject, JString, JValue};
 use jni::sys::jlong;
 use jni::{Env, EnvUnowned, JavaVM, jni_sig, jni_str};
 use kokum_app::phone::{self, Notice};
@@ -213,6 +213,25 @@ fn update(env: &mut Env, service: &Object, state: &State) -> jni::errors::Result
         ],
     )?;
     Ok(())
+}
+
+/// One of the app's own classes, which threads made by Rust don't find by themselves. After [`begin`].
+pub fn own_class<'a>(env: &mut Env<'a>, name: &str) -> jni::errors::Result<JClass<'a>> {
+    let context = with(|b| b.context.as_ref().map(|context| env.new_local_ref(context)));
+    let context = context.ok_or(jni::errors::Error::NullPtr("no context yet"))??;
+    let loader = env
+        .call_method(&context, jni_str!("getClassLoader"), jni_sig!("()Ljava/lang/ClassLoader;"), &[])?
+        .l()?;
+    let name = JObject::from(JString::from_str(env, name)?);
+    let class = env
+        .call_method(
+            &loader,
+            jni_str!("loadClass"),
+            jni_sig!("(Ljava/lang/String;)Ljava/lang/Class;"),
+            &[JValue::Object(&name)],
+        )?
+        .l()?;
+    env.cast_local::<JClass>(class)
 }
 
 /// `None` if it failed, which the log then says.

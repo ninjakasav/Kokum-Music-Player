@@ -137,7 +137,7 @@ export component MainWindow inherits Window {
 
     // Text fields take the focus along when they go, and without it nothing hears the back gesture.
     property <Page> page: App.page;
-    property <bool> signed-out: Sources.none;
+    property <bool> signing-in: Sources.none || Sources.editing != 0;
     property <Tab> tab: Phone.tab;
     property <bool> deep: Phone.deep;
     property <string> list-title: App.list-title;
@@ -150,7 +150,7 @@ export component MainWindow inherits Window {
     changed dialog => { if root.dialog == Dialog.none { keys.focus(); } }
     changed tab => { keys.focus(); }
     changed deep => { keys.focus(); }
-    changed signed-out => { keys.focus(); }
+    changed signing-in => { keys.focus(); }
 
     // Lyrics are only looked for while they are shown.
     property <bool> reading: App.player-open && Phone.player-view == PlayerView.lyrics;
@@ -189,7 +189,9 @@ export component MainWindow inherits Window {
         // Around everything: the back gesture closes what is open first.
         key-pressed(event) => {
             if event.text == Key.Back {
-                if App.dialog != Dialog.none {
+                if Sources.editing != 0 {
+                    Sources.close-form();
+                } else if App.dialog != Dialog.none {
                     App.dialog = Dialog.none;
                 } else if Phone.sheet != SheetKind.none {
                     Phone.sheet = SheetKind.none;
@@ -348,7 +350,7 @@ export component MainWindow inherits Window {
         }
         if Phone.sheet != SheetKind.none: Sheets { safe: root.safe; }
         if App.dialog != Dialog.none: PhoneDialog { safe: root.safe; }
-        if Sources.none: SignIn { safe: root.safe; }
+        if root.signing-in: SignIn { safe: root.safe; }
     }
     init => {
         root.follow-text-size();
