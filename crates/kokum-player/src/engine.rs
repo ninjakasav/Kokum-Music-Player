@@ -1,6 +1,7 @@
 //! The thread that owns mpv: it keeps mpv's short playlist in step with the queue, and reports what happens.
 
 mod commands;
+mod loading;
 mod surround;
 
 use std::collections::HashMap;
@@ -10,6 +11,7 @@ use std::time::{Duration, Instant};
 use kokum_core::{LibraryTrack, StreamSource};
 use libmpv2::{Format, Mpv};
 
+use self::loading::{Loading, Way};
 use crate::command::Command;
 use crate::device::{self, Output};
 use crate::events::{self, MpvEvent};
@@ -76,6 +78,7 @@ pub struct Engine {
     /// Those of the current track, once it is open.
     channels: Option<i64>,
     replay_gain: ReplayGain,
+    loading: Loading,
     /// Tracks that failed in a row.
     failures: usize,
     resolve: Box<Resolver>,
@@ -109,6 +112,8 @@ fn open(options: &Options) -> Result<Mpv, libmpv2::Error> {
         for option in ["load-scripts", "ytdl"] {
             let _ = init.set_option(option, "no");
         }
+        // Some mpvs load through curl, which knows nothing of the options that Kokum has for ffmpeg.
+        let _ = init.set_option("curl-enabled", "no");
         init.set_option("terminal", "no")?;
         init.set_option("idle", "yes")?;
         init.set_option("vid", "no")?;
@@ -117,6 +122,8 @@ fn open(options: &Options) -> Result<Mpv, libmpv2::Error> {
         init.set_option("gapless-audio", "weak")?;
         init.set_option("prefetch-playlist", "yes")?;
         init.set_option("replaygain", ReplayGain::default().name())?;
+        // Within what is loaded, even if the server can't start in the middle.
+        init.set_option("force-seekable", "yes")?;
         // By default up to 200 MB of a stream stay in memory. This holds minutes of lossless music;
         // seeking further asks the server again.
         init.set_option("demuxer-max-bytes", "24MiB")?;
@@ -174,6 +181,7 @@ impl Engine {
             fills: HashMap::new(),
             channels: None,
             replay_gain: ReplayGain::default(),
+            loading: Loading::default(),
             failures: 0,
             resolve,
             on_event,
@@ -185,7 +193,8 @@ impl Engine {
         let mut reported = ticked;
         loop {
             // Nothing wakes this thread while playback is stopped or paused.
-            let command = if self.started && !self.paused {
+            let waits = self.loading.target().is_some();
+            let command = if self.started && (!self.paused || waits) {
                 let tick = if self.sound.is_measuring() { LEVELS_TICK } else { TICK };
                 match commands.recv_timeout(tick.saturating_sub(ticked.elapsed())) {
                     Err(RecvTimeoutError::Timeout) => {
@@ -194,6 +203,8 @@ impl Engine {
                         if reported.elapsed() + LEVELS_TICK / 2 >= TICK {
                             reported = ticked;
                             self.catch_up();
+                            self.go_to_target();
+                            self.loading.listening(&self.mpv);
                             self.report_position();
                         }
                         continue;
@@ -235,6 +246,7 @@ impl Engine {
         self.preloaded = None;
         self.pending_seek = None;
         self.resume = None;
+        self.loading.closed();
         while let Some(track) = self.queue.current().cloned() {
             let result = (self.resolve)(&track).and_then(|source| {
                 let entry = self.load(&source, "replace", track.is_radio()).map_err(|e| e.to_string())?;
@@ -271,6 +283,8 @@ impl Engine {
         let mut options = format!("replaygain-fallback={:.2}", self.replay_gain.fallback(source.gain));
         if live {
             options = format!("{options},{LIVE_OPTIONS}");
+        } else {
+            options += &self.loading.options();
         }
         if !source.headers.is_empty() {
             let headers: Vec<_> = source.headers.iter().map(|(k, v)| format!("{k}: {v}")).collect();
@@ -319,14 +333,35 @@ impl Engine {
         self.entry = None;
         self.preloaded = None;
         self.resume = None;
+        self.loading.closed();
         try_mpv("stop", self.mpv.command("stop", &[]));
         (self.on_event)(Event::Stopped);
     }
 
     fn pause(&mut self, paused: bool) {
         self.paused = paused;
-        try_mpv("pause", self.mpv.set_property("pause", paused));
+        self.hold();
         (self.on_event)(Event::Paused(paused));
+    }
+
+    /// Silent as well while it can't go on where the user wants.
+    fn hold(&self) {
+        let paused = self.paused || self.loading.target().is_some();
+        try_mpv("pause", self.mpv.set_property("pause", paused));
+    }
+
+    fn go_to_target(&mut self) {
+        if let Some(ms) = self.loading.next_step(&self.mpv) {
+            self.go_to(ms);
+            self.hold();
+        }
+    }
+
+    fn go_to(&mut self, ms: u64) {
+        let seconds = format!("{:.3}", ms as f64 / 1000.0);
+        self.sound.settle(&self.mpv);
+        try_mpv("seek", self.mpv.command("seek", &[&seconds, "absolute"]));
+        self.sound.forget_levels();
     }
 
     fn seek(&mut self, ms: u64) {
@@ -341,10 +376,16 @@ impl Engine {
                 self.pending_seek = Some(ms);
                 return;
             }
-            let seconds = format!("{:.3}", ms as f64 / 1000.0);
-            self.sound.settle(&self.mpv);
-            try_mpv("seek", self.mpv.command("seek", &[&seconds, "absolute"]));
-            self.sound.forget_levels();
+            match self.loading.way(&self.mpv, ms) {
+                Way::Now => self.go_to(ms),
+                Way::Wait => {}
+                Way::OpenAgain => {
+                    self.start(self.queue.position());
+                    self.pending_seek = Some(ms);
+                    return;
+                }
+            }
+            self.hold();
             let duration_ms = self.duration_ms();
             (self.on_event)(Event::Position { ms: ms.min(duration_ms), duration_ms });
         }
@@ -416,6 +457,7 @@ impl Engine {
         }
         self.started = true;
         self.loaded = false;
+        self.loading.opened();
         self.stream_title.clear();
         if let Some(track) = self.queue.current().cloned() {
             let duration_ms = track.duration_ms;
@@ -437,6 +479,7 @@ impl Engine {
             None => {
                 self.started = false;
                 self.entry = None;
+                self.loading.closed();
                 (self.on_event)(Event::Stopped);
                 if std::mem::take(&mut self.stop_after) {
                     self.wait_with_next();
@@ -496,7 +539,7 @@ impl Engine {
     }
 
     fn position_ms(&self) -> u64 {
-        if let Some(ms) = self.resume {
+        if let Some(ms) = self.resume.or(self.loading.target()) {
             return ms;
         }
         (self.mpv.get_property::<f64>("time-pos").unwrap_or(0.0).max(0.0) * 1000.0) as u64

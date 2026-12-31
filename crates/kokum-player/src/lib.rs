@@ -217,6 +217,11 @@ impl Player {
     pub fn set_replay_gain(&self, mode: ReplayGain) {
         self.send(Command::Sound(SoundCommand::ReplayGain(mode)));
     }
+    /// Whether the network's data is dear. Then less of each track is loaded ahead of time. The tracks to
+    /// come are resolved again.
+    pub fn set_sparing(&self, on: bool) {
+        self.send(Command::Spare(on));
+    }
     pub fn set_repeat(&self, repeat: Repeat) {
         self.send(Command::Queue(QueueCommand::Repeat(repeat)));
     }

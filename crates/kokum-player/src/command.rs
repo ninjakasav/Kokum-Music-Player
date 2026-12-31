@@ -20,6 +20,8 @@ pub enum Command {
     SeekBy(i64),
     /// The next track waits once the current one has ended.
     StopAfter(bool),
+    /// Data is dear, or no longer.
+    Spare(bool),
     /// mpv has events waiting.
     Wake,
     Quit,

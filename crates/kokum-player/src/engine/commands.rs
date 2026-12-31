@@ -45,6 +45,12 @@ impl Engine {
                     self.preload();
                 }
             }
+            Command::Spare(on) => {
+                if self.loading.spare(&self.mpv, on) {
+                    // The waiting track was opened for the other network.
+                    self.preload();
+                }
+            }
             Command::Wake | Command::Quit => {}
         }
     }
