@@ -218,6 +218,19 @@ fn seeking_waits_for_music_that_is_made_while_it_is_sent() {
 }
 
 #[test]
+fn seeking_goes_on_after_loading_had_stopped() {
+    let server = Server::start();
+    let (player, events) = server.player();
+    player.set_sparing(true);
+    player.play(tracks(1, "120/made"), 0);
+    wait_for_start(&events);
+    // The first seconds are there, and mpv rests.
+    server.settled();
+    player.seek(100_000);
+    wait_for(&events, |ms| (100_300..104_000).contains(&ms));
+}
+
+#[test]
 fn a_pause_holds_while_a_seek_waits() {
     let server = Server::start();
     let (player, events) = server.player();

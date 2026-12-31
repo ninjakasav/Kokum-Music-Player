@@ -14,8 +14,6 @@ const LATER: u32 = 90;
 const LISTENS: Duration = Duration::from_secs(15);
 /// As much as mpv may keep.
 const ALL: u32 = 36_000;
-/// mpv's limit is 24 MiB, and it stops a little earlier or later.
-const FULL: u64 = 23 << 20;
 /// Bytes to ask a server for at a time. Otherwise it sends megabytes more than mpv has asked for, and
 /// they are lost when mpv goes elsewhere in the file, or to another.
 const PIECE: u32 = 512 * 1024;
@@ -91,13 +89,13 @@ impl Loading {
         way
     }
 
-    /// Where to go now on the way to the target: there, or as far as there is music, because mpv has no
-    /// room for more.
+    /// Where to go now on the way to the target: there, or as far as there is music. mpv has stopped
+    /// loading then: it has no room for more, or it had enough and doesn't look again while it is paused.
     pub fn next_step(&mut self, mpv: &Mpv) -> Option<u64> {
         let target = self.target?;
         let loaded = Loaded::read(mpv);
         if loaded.way(target) == Way::Wait {
-            return loaded.full.then_some(loaded.end);
+            return loaded.idle.then_some(loaded.end);
         }
         self.target = None;
         if self.sparing {
@@ -123,8 +121,8 @@ struct Loaded {
     end: u64,
     /// The stream ends there.
     all: bool,
-    /// There is no room for more.
-    full: bool,
+    /// Nothing more is loaded for now.
+    idle: bool,
 }
 
 impl Loaded {
@@ -142,7 +140,7 @@ impl Loaded {
             start: ms(&range["start"])?,
             end: ms(&range["end"])?,
             all: state["eof"].as_bool().unwrap_or(false),
-            full: state["fw-bytes"].as_u64().is_some_and(|bytes| bytes >= FULL),
+            idle: state["idle"].as_bool().unwrap_or(false),
         })
     }
 
@@ -168,11 +166,10 @@ mod tests {
 
     #[test]
     fn a_seek_waits_only_for_what_can_still_come() {
-        let state = |eof| {
-            format!(r#"{{"eof":{eof},"fw-bytes":100,"seekable-ranges":[{{"start":30.0,"end":60.5}}]}}"#)
-        };
+        let state =
+            |eof| format!(r#"{{"eof":{eof},"idle":true,"seekable-ranges":[{{"start":30.0,"end":60.5}}]}}"#);
         let loaded = Loaded::parse(&state(false)).unwrap();
-        assert_eq!((loaded.start, loaded.end, loaded.full), (30_000, 60_500, false));
+        assert_eq!((loaded.start, loaded.end, loaded.idle), (30_000, 60_500, true));
         assert_eq!(loaded.way(10_000), Way::OpenAgain);
         assert_eq!(loaded.way(45_000), Way::Now);
         assert_eq!(loaded.way(90_000), Way::Wait);
