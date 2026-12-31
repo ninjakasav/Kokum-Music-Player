@@ -1,6 +1,6 @@
 //! The Subsonic API: Navidrome and every other compatible server.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use serde::{Deserialize, Deserializer, de::DeserializeOwned};
 use serde_json::Value;
@@ -84,6 +84,8 @@ struct SubsonicProvider {
     salt: String,
     max_bitrate: Option<u32>,
     listing: Listing,
+    /// Whether it can start in the middle of music that it makes smaller, once it has said so.
+    parts: OnceLock<bool>,
 }
 
 impl SubsonicProvider {
@@ -105,6 +107,7 @@ impl SubsonicProvider {
             salt,
             max_bitrate,
             listing,
+            parts: OnceLock::new(),
         }))
     }
 
@@ -116,6 +119,47 @@ impl SubsonicProvider {
             None => ("format", "raw"),
         };
         StreamSource { location: self.url("stream", &[("id", remote_id), quality]), ..Default::default() }
+    }
+
+    /// The same to play it, for which one may want to go elsewhere in it.
+    fn music(&self, remote_id: &str, max_bitrate: Option<u32>) -> StreamSource {
+        let source = self.file(remote_id, max_bitrate);
+        let part =
+            (max_bitrate.is_some() && self.has_parts()).then(|| source.location.clone() + "&timeOffset=");
+        StreamSource { part, ..source }
+    }
+
+    /// Only from OpenSubsonic servers, and not from all of them.
+    fn has_parts(&self) -> bool {
+        if let Some(known) = self.parts.get() {
+            return *known;
+        }
+        match self.extensions() {
+            Ok(names) => *self.parts.get_or_init(|| names.iter().any(|name| name == "transcodeOffset")),
+            // It is asked again for the next track.
+            Err(Error::Offline(_)) => false,
+            Err(e) => {
+                log::info!("the server has no list of what it can do: {e}");
+                *self.parts.get_or_init(|| false)
+            }
+        }
+    }
+
+    fn extensions(&self) -> Result<Vec<String>> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Reply {
+            #[serde(default)]
+            open_subsonic_extensions: Vec<Extension>,
+        }
+        #[derive(Deserialize)]
+        struct Extension {
+            name: String,
+        }
+        let request = self.agent.get(self.url("getOpenSubsonicExtensions", &[]));
+        let request = request.config().timeout_global(http::QUESTION_TIMEOUT).build();
+        let reply: Reply = parse(&http::bytes(request.call().map_err(http::error)?)?)?;
+        Ok(reply.open_subsonic_extensions.into_iter().map(|e| e.name).collect())
     }
 
     /// Holds the sign-in token: never log it.
@@ -513,12 +557,12 @@ impl LibraryProvider for SubsonicProvider {
     }
 
     fn stream(&self, remote_id: &str) -> Result<StreamSource> {
-        Ok(self.file(remote_id, self.max_bitrate))
+        Ok(self.music(remote_id, self.max_bitrate))
     }
 
     fn stream_limited(&self, remote_id: &str, kbps: u32) -> Result<StreamSource> {
         let most = self.max_bitrate.map_or(kbps, |own| own.min(kbps));
-        Ok(self.file(remote_id, Some(most)))
+        Ok(self.music(remote_id, Some(most)))
     }
 
     fn download(&self, remote_id: &str, quality: Quality) -> Result<StreamSource> {

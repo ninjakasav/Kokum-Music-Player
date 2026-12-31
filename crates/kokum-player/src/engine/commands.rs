@@ -122,7 +122,7 @@ impl Engine {
             SoundCommand::ReplayGain(mode) => {
                 self.replay_gain = mode;
                 try_mpv("replaygain", self.mpv.set_property("replaygain", mode.name()));
-                let fallback = f64::from(mode.fallback(self.gain));
+                let fallback = f64::from(mode.fallback(self.source.gain));
                 try_mpv("replaygain-fallback", self.mpv.set_property("replaygain-fallback", fallback));
                 // The waiting track was opened with the old one.
                 self.preload();

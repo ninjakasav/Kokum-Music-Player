@@ -83,6 +83,7 @@ export component NowPlaying inherits Rectangle {
                 PlayButton {
                     width: 72px;
                     playing: App.playing;
+                    loading: App.loading;
                     clicked => { App.toggle(); }
                 }
                 VerticalLayout {

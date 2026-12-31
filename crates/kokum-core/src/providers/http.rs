@@ -15,6 +15,8 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const PAGE: usize = 500;
 /// A cover that takes longer is asked for again later, so that it doesn't hold up the others.
 pub const ARTWORK_TIMEOUT: Option<Duration> = Some(Duration::from_secs(15));
+/// For a question that music waits for, and can do without.
+pub const QUESTION_TIMEOUT: Option<Duration> = Some(Duration::from_secs(4));
 /// A server that sends nothing for so long is gone. It may need a while to make a file smaller.
 const SILENCE: Option<Duration> = Some(Duration::from_secs(60));
 const MAX_BODY: u64 = 64 * 1024 * 1024;

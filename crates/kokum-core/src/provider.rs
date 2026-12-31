@@ -46,6 +46,16 @@ pub struct StreamSource {
     /// How much louder it should be, in dB. The library fills this in: a stream may lack what the file
     /// says about it.
     pub gain: Option<f32>,
+    /// For music that is made smaller while it is sent, so that nobody can seek in it: where to get it from
+    /// a later time on. The seconds are missing at the end.
+    pub part: Option<String>,
+}
+
+impl StreamSource {
+    /// Its music from there on, if the source can do that.
+    pub fn starting_at(&self, seconds: u64) -> Option<String> {
+        self.part.as_ref().map(|part| format!("{part}{seconds}"))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

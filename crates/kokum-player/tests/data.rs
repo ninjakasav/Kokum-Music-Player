@@ -17,7 +17,7 @@ use kokum_player::{Event, Options, Player};
 const SECOND: usize = 44_100 * 4;
 
 /// Serves music of any length: `/SECONDS`, or `/SECONDS/made` as if it were made smaller right now, which
-/// nobody can seek in.
+/// nobody can seek in. With `/SECONDS/made/`, it can start later, after the seconds that follow there.
 struct Server {
     address: String,
     sent: Arc<AtomicUsize>,
@@ -60,10 +60,9 @@ impl Server {
         let player = Player::new(
             &Options { silent: true, ..Options::default() },
             move |track| {
-                Ok(StreamSource {
-                    location: format!("http://{address}/{}", track.remote_id),
-                    ..Default::default()
-                })
+                let location = format!("http://{address}/{}", track.remote_id);
+                let part = location.ends_with('/').then(|| location.clone());
+                Ok(StreamSource { location, part, ..Default::default() })
             },
             move |event| drop(sender.send(event)),
         );
@@ -95,8 +94,11 @@ fn answer(mut stream: &TcpStream, sent: &AtomicUsize) -> Option<()> {
     let range = lines.find_map(|l| l.strip_prefix("Range: bytes=").map(str::to_owned)).unwrap_or_default();
     let mut range = range.split('-').map(|n| n.parse::<usize>().ok());
     let (from, to) = (range.next().flatten(), range.next().flatten());
-    let made = path.ends_with("/made");
-    let size = path.split('/').nth(1)?.parse::<usize>().ok()? * SECOND;
+    let mut parts = path.split('/').skip(1);
+    let seconds: usize = parts.next()?.parse().ok()?;
+    let made = parts.next().is_some();
+    let later: usize = parts.next().and_then(|n| n.parse().ok()).unwrap_or(0);
+    let size = seconds.saturating_sub(later) * SECOND;
     let mut head = Vec::new();
     head.extend_from_slice(b"RIFF");
     head.extend_from_slice(&(size as u32 + 36).to_le_bytes());
@@ -228,6 +230,70 @@ fn seeking_goes_on_after_loading_had_stopped() {
     server.settled();
     player.seek(100_000);
     wait_for(&events, |ms| (100_300..104_000).contains(&ms));
+}
+
+/// Which tracks began since the last look.
+fn begun(events: &Receiver<Event>) -> usize {
+    events.try_iter().filter(|e| matches!(e, Event::Started(_))).count()
+}
+
+#[test]
+fn a_far_jump_starts_the_stream_there_where_the_server_can() {
+    let server = Server::start();
+    let (player, events) = server.player();
+    player.set_sparing(true);
+    player.play(tracks(2, "300/made/"), 0);
+    wait_for_start(&events);
+    let before = server.settled();
+    player.seek(200_400);
+    wait_for(&events, |ms| (200_300..203_000).contains(&ms));
+    // Nothing in between was loaded.
+    let loaded = server.settled() - before;
+    assert!(loaded < 40, "{loaded} s");
+    // What is close by is quicker to wait for.
+    player.seek(222_000);
+    wait_for(&events, |ms| (222_300..225_000).contains(&ms));
+    // Before where the stream begins, and to the very start.
+    player.seek(100_000);
+    wait_for(&events, |ms| (100_300..103_000).contains(&ms));
+    player.seek(0);
+    wait_for(&events, |ms| (300..3_000).contains(&ms));
+    assert_eq!(begun(&events), 0, "it is still the same track");
+
+    // While paused, it stays there and silent.
+    player.set_paused(true);
+    player.seek(150_000);
+    std::thread::sleep(Duration::from_secs(1));
+    events.try_iter().for_each(drop);
+    player.set_paused(false);
+    wait_for(&events, |ms| (150_000..151_500).contains(&ms));
+
+    // The track ends where it should, and the next one follows from its beginning.
+    player.seek(298_000);
+    wait_for_start(&events);
+    wait_for(&events, |ms| (300..3_000).contains(&ms));
+}
+
+#[test]
+fn it_says_when_the_music_has_to_come() {
+    let server = Server::start();
+    let (player, events) = server.player();
+    player.set_sparing(true);
+    player.play(tracks(1, "300/made/"), 0);
+    let mut said = Vec::new();
+    let mut play_to = |until: u64| {
+        loop {
+            match events.recv_timeout(Duration::from_secs(10)).unwrap() {
+                Event::Loading(on) => said.push(on),
+                Event::Position { ms, .. } if ms > until => return,
+                _ => {}
+            }
+        }
+    };
+    play_to(300);
+    player.seek(200_000);
+    play_to(200_300);
+    assert_eq!(said, [true, false, true, false]);
 }
 
 #[test]

@@ -17,6 +17,8 @@ const ALL: u32 = 36_000;
 /// Bytes to ask a server for at a time. Otherwise it sends megabytes more than mpv has asked for, and
 /// they are lost when mpv goes elsewhere in the file, or to another.
 const PIECE: u32 = 512 * 1024;
+/// It takes longer to have the server start elsewhere than to load this much more music, in ms.
+const NEAR: u64 = 10_000;
 /// While mpv finds out what the file is.
 const FIRST_PIECE: u32 = 128 * 1024;
 
@@ -28,6 +30,10 @@ pub struct Loading {
     first: Option<Instant>,
     /// Where the music goes on once it is loaded up to there, in ms.
     target: Option<u64>,
+    /// Where in the track the open stream begins, in ms, if the server has left out what is before.
+    begins: u64,
+    /// The same for the stream that is being opened to go elsewhere in the current track.
+    opening: Option<u64>,
 }
 
 impl Loading {
@@ -40,14 +46,27 @@ impl Loading {
         format!(",cache-secs={FIRST},stream-lavf-o=%{}%{pieces}", pieces.len())
     }
 
-    /// Another track is open.
-    pub fn opened(&mut self) {
+    /// The current track is opened again, from there on.
+    pub fn open_at(&mut self, ms: u64) {
+        self.closed();
+        self.opening = Some(ms);
+    }
+
+    /// A stream is open. Returns whether it is another track.
+    pub fn opened(&mut self) -> bool {
+        let opening = self.opening.take();
+        self.closed();
         self.first = self.sparing.then(Instant::now);
-        self.target = None;
+        self.begins = opening.unwrap_or(0);
+        opening.is_none()
     }
 
     pub fn closed(&mut self) {
-        (self.first, self.target) = (None, None);
+        *self = Self { sparing: self.sparing, ..Self::default() };
+    }
+
+    pub fn begins(&self) -> u64 {
+        self.begins
     }
 
     /// Call it now and then while music plays.
@@ -68,18 +87,30 @@ impl Loading {
         changed
     }
 
+    /// Where the music goes on, while it can't yet.
     pub fn target(&self) -> Option<u64> {
-        self.target
+        self.target.or(self.opening)
     }
 
-    /// How to get there. Servers that make music smaller while they send it can't start in the middle, so
-    /// everything up to there is loaded first.
-    pub fn way(&mut self, mpv: &Mpv, ms: u64) -> Way {
+    /// The music is silent until more of it is loaded.
+    pub fn waits(&self) -> bool {
+        self.target.is_some()
+    }
+
+    /// How to get there. In music that is made smaller while it is sent, nobody can seek. If the server
+    /// can't start in the middle, everything up to there is loaded first.
+    pub fn way(&mut self, mpv: &Mpv, ms: u64, has_parts: bool) -> Way {
         self.target = None;
+        if ms < self.begins {
+            return Way::OpenAgain;
+        }
         if !mpv.get_property("partially-seekable").unwrap_or(false) {
             return Way::Now;
         }
-        let loaded = Loaded::read(mpv);
+        let loaded = self.loaded(mpv);
+        if has_parts && !loaded.all && ms > loaded.end + NEAR {
+            return Way::OpenAgain;
+        }
         let way = loaded.way(ms);
         if way == Way::Wait {
             self.target = Some(ms);
@@ -93,7 +124,7 @@ impl Loading {
     /// loading then: it has no room for more, or it had enough and doesn't look again while it is paused.
     pub fn next_step(&mut self, mpv: &Mpv) -> Option<u64> {
         let target = self.target?;
-        let loaded = Loaded::read(mpv);
+        let loaded = self.loaded(mpv);
         if loaded.way(target) == Way::Wait {
             return loaded.idle.then_some(loaded.end);
         }
@@ -103,6 +134,11 @@ impl Loading {
         }
         Some(target)
     }
+
+    fn loaded(&self, mpv: &Mpv) -> Loaded {
+        let loaded = Loaded::read(mpv);
+        Loaded { start: loaded.start + self.begins, end: loaded.end + self.begins, ..loaded }
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -110,7 +146,7 @@ pub enum Way {
     Now,
     /// [`Loading::next_step`] says when.
     Wait,
-    /// It isn't kept any more.
+    /// It isn't kept any more, or the server had better start there.
     OpenAgain,
 }
 

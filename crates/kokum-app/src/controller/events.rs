@@ -27,6 +27,7 @@ impl Controller {
         let changes_tray = !matches!(
             event,
             Event::Position { .. }
+                | Event::Loading(_)
                 | Event::Levels(_)
                 | Event::Devices(_)
                 | Event::Speakers(_)
@@ -55,6 +56,7 @@ impl Controller {
                 self.with_app(|app| app.set_playing(!paused && app.get_has_track()));
                 self.update_media(Some(!paused));
             }
+            Event::Loading(on) => self.with_app(|app| app.set_loading(on)),
             Event::Stopped => self.stopped(),
             Event::StreamTitle(title) => self.stream_title(&title),
             Event::Failed { track, reason } if track.is_radio() => {

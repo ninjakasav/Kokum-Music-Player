@@ -37,7 +37,7 @@ struct Preloaded {
     entry: i64,
     /// Its place in the queue.
     position: usize,
-    gain: Option<f32>,
+    source: StreamSource,
 }
 
 pub struct Engine {
@@ -45,8 +45,8 @@ pub struct Engine {
     queue: Queue,
     /// The current track's id in mpv's playlist.
     entry: Option<i64>,
-    /// How much louder it should be, as far as the library knows.
-    gain: Option<f32>,
+    /// Where it comes from.
+    source: StreamSource,
     /// The track that waits in mpv's playlist.
     preloaded: Option<Preloaded>,
     /// mpv has begun with the current track.
@@ -80,6 +80,8 @@ pub struct Engine {
     channels: Option<i64>,
     replay_gain: ReplayGain,
     loading: Loading,
+    /// Whether the music waits for data, as last reported.
+    waiting: bool,
     /// Tracks that failed in a row.
     failures: usize,
     resolve: Box<Resolver>,
@@ -162,7 +164,7 @@ impl Engine {
             mpv,
             queue: Queue::default(),
             entry: None,
-            gain: None,
+            source: StreamSource::default(),
             preloaded: None,
             started: false,
             loaded: false,
@@ -183,6 +185,7 @@ impl Engine {
             channels: None,
             replay_gain: ReplayGain::default(),
             loading: Loading::default(),
+            waiting: false,
             failures: 0,
             resolve,
             on_event,
@@ -194,7 +197,7 @@ impl Engine {
         let mut reported = ticked;
         loop {
             // Nothing wakes this thread while playback is stopped or paused.
-            let waits = self.loading.target().is_some();
+            let waits = self.loading.waits();
             let command = if self.started && (!self.paused || waits) {
                 let tick = if self.sound.is_measuring() { LEVELS_TICK } else { TICK };
                 match commands.recv_timeout(tick.saturating_sub(ticked.elapsed())) {
@@ -207,6 +210,7 @@ impl Engine {
                             self.go_to_target();
                             self.loading.listening(&self.mpv);
                             self.report_position();
+                            self.report_waiting();
                         }
                         continue;
                     }
@@ -221,6 +225,7 @@ impl Engine {
                 None | Some(Command::Quit) => return,
                 Some(command) => self.handle(command),
             }
+            self.report_waiting();
         }
     }
 
@@ -251,12 +256,12 @@ impl Engine {
         while let Some(track) = self.queue.current().cloned() {
             let result = (self.resolve)(&track).and_then(|source| {
                 let entry = self.load(&source, "replace", track.is_radio()).map_err(|e| e.to_string())?;
-                Ok((entry, source.gain))
+                Ok((entry, source))
             });
             match result {
-                Ok((entry, gain)) => {
+                Ok((entry, source)) => {
                     self.entry = Some(entry);
-                    self.gain = gain;
+                    self.source = source;
                     self.pause(false);
                     return;
                 }
@@ -316,7 +321,7 @@ impl Engine {
             let Some(track) = self.queue.at(position).cloned() else { return };
             let result = (self.resolve)(&track).and_then(|source| {
                 let entry = self.load(&source, "append", false).map_err(|e| e.to_string())?;
-                Ok(Preloaded { entry, position, gain: source.gain })
+                Ok(Preloaded { entry, position, source })
             });
             match result {
                 Ok(preloaded) => {
@@ -403,7 +408,7 @@ impl Engine {
         if let Some(next) = self.preloaded.take_if(|next| next.entry == entry) {
             // mpv went on to the preloaded track by itself.
             self.queue.move_to(next.position);
-            self.gain = next.gain;
+            self.source = next.source;
             self.entry = Some(entry);
             self.pending_seek = None;
         } else if self.entry != Some(entry) {
@@ -411,7 +416,11 @@ impl Engine {
         }
         self.started = true;
         self.loaded = false;
-        self.loading.opened();
+        if !self.loading.opened() {
+            // The same track goes on.
+            self.preload();
+            return;
+        }
         self.stream_title.clear();
         if let Some(track) = self.queue.current().cloned() {
             let duration_ms = track.duration_ms;
@@ -486,6 +495,16 @@ impl Engine {
         }
     }
 
+    fn report_waiting(&mut self) {
+        let starved = || self.mpv.get_property("paused-for-cache").unwrap_or(false);
+        let waiting =
+            self.entry.is_some() && !self.paused && (!self.loaded || self.loading.waits() || starved());
+        if waiting != self.waiting {
+            self.waiting = waiting;
+            (self.on_event)(Event::Loading(waiting));
+        }
+    }
+
     fn report_levels(&mut self) {
         if let Some(levels) = self.sound.levels(&self.mpv) {
             (self.on_event)(Event::Levels(levels));
@@ -496,7 +515,12 @@ impl Engine {
     fn duration_ms(&self) -> u64 {
         match self.queue.current() {
             Some(track) if track.duration_ms > 0 || track.is_radio() => track.duration_ms,
-            _ => (self.mpv.get_property::<f64>("duration").unwrap_or(0.0).max(0.0) * 1000.0) as u64,
+            _ => self.loading.begins() + self.seconds("duration"),
         }
+    }
+
+    /// One of mpv's times, in ms.
+    fn seconds(&self, property: &str) -> u64 {
+        (self.mpv.get_property::<f64>(property).unwrap_or(0.0).max(0.0) * 1000.0) as u64
     }
 }

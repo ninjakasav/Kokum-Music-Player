@@ -92,6 +92,7 @@ fn streams_send_their_headers() {
             location: url.clone(),
             headers: vec![("Authorization".into(), TOKEN.into())],
             gain: Some(-3.5),
+            part: None,
         })
     };
     let player = Player::new(&Options { silent: true, ..Options::default() }, resolve, |_| {}).unwrap();

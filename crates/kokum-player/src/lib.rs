@@ -61,6 +61,8 @@ pub enum Event {
         duration_ms: u64,
     },
     Paused(bool),
+    /// Whether the music is silent because it still has to come from somewhere.
+    Loading(bool),
     /// What a radio station says it is playing.
     StreamTitle(String),
     /// How loud the music is right now. Sent about 30 times per second while playing, once

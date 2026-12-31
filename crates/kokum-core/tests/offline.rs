@@ -23,6 +23,8 @@ struct State {
     /// This song's file is gone, which the server says with status 200.
     missing: Option<&'static str>,
     asked: Vec<String>,
+    /// It can start in the middle of what it makes smaller.
+    parts: bool,
     /// The last request.
     line: String,
 }
@@ -66,6 +68,9 @@ fn answer(state: &mut State, line: &str) -> Option<(&'static str, String, usize)
             let sent = if state.broken == Some(id) { length / 2 } else { length };
             Some(("audio/flac", file[..sent].into(), length))
         }
+        "getOpenSubsonicExtensions" if state.parts => {
+            json(r#","openSubsonicExtensions":[{"name":"transcodeOffset","versions":[1]}]"#)
+        }
         _ => json(""),
     }
 }
@@ -73,8 +78,15 @@ fn answer(state: &mut State, line: &str) -> Option<(&'static str, String, usize)
 fn serve(songs: Vec<Song>) -> (String, Server) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
-    let state =
-        State { online: true, songs, broken: None, missing: None, asked: Vec::new(), line: String::new() };
+    let state = State {
+        online: true,
+        songs,
+        broken: None,
+        missing: None,
+        asked: Vec::new(),
+        parts: false,
+        line: String::new(),
+    };
     let state = Arc::new(Mutex::new(state));
     let server = state.clone();
     let reply = move |mut stream: TcpStream| {
@@ -321,6 +333,26 @@ fn less_is_loaded_where_data_is_dear() {
     // Copies cost nothing any more.
     test.library.set_metered(true);
     assert!(!test.stream("a").unwrap().starts_with("http"));
+}
+
+#[test]
+fn smaller_music_can_start_in_the_middle_where_the_server_can() {
+    let test = test();
+    let source = || test.library.stream(&test.track("a")).unwrap();
+    test.library.set_metered(true);
+    // It doesn't answer now, so it is asked again later.
+    test.server(|s| (s.online, s.parts) = (false, true));
+    assert!(source().part.is_none());
+    test.server(|s| s.online = true);
+    let part = source().starting_at(75).unwrap();
+    assert!(part.contains("id=a&") && part.contains("maxBitRate=192") && part.ends_with("&timeOffset=75"));
+    // The original can be seeked in.
+    test.library.set_metered(false);
+    assert!(source().part.is_none());
+
+    let other = self::test();
+    other.library.set_metered(true);
+    assert!(other.library.stream(&other.track("a")).unwrap().part.is_none());
 }
 
 #[test]

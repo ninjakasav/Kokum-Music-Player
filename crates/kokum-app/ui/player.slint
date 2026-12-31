@@ -1,3 +1,4 @@
+import { LoadingRing } from "loading.slint";
 import { VolumeSlider } from "volume.slint";
 import { App, RepeatMode, Theme, VisualizerMode } from "state.slint";
 import { Art, IconButton, Label, Slider, TrackLinks } from "widgets.slint";
@@ -122,6 +123,7 @@ export component Visualizer inherits Rectangle {
 
 component PlayButton inherits Rectangle {
     in property <length> size;
+    accessible-description: App.loading ? "Loading" : "";
     width: root.size;
     height: root.size;
     border-radius: root.size / 2;
@@ -145,6 +147,7 @@ component PlayButton inherits Rectangle {
         image-fit: contain;
         colorize: Theme.on-accent;
     }
+    if App.loading: LoadingRing { size: root.size; tint: Theme.accent; }
     play-area := TouchArea {
         // The queue may wait for its first track to be played.
         enabled: App.has-track || App.queue.length > 0;

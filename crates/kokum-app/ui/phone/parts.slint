@@ -1,5 +1,6 @@
 // What only the phone's screen has.
 
+import { LoadingRing } from "../loading.slint";
 import { Item, Theme } from "../state.slint";
 import { Art, Label } from "../widgets.slint";
 
@@ -63,6 +64,7 @@ export component AlbumTile inherits Rectangle {
 
 export component PlayButton inherits Rectangle {
     in property <bool> playing;
+    in property <bool> loading;
     callback clicked <=> area.clicked;
     height: self.width;
     border-radius: self.width / 2;
@@ -70,6 +72,7 @@ export component PlayButton inherits Rectangle {
     opacity: area.pressed ? 0.8 : 1;
     accessible-role: button;
     accessible-label: root.playing ? "Pause" : "Play";
+    accessible-description: root.loading ? "Loading" : "";
     accessible-action-default => { area.clicked(); }
     property <length> mark: root.width * 0.36;
     if !root.playing: Image {
@@ -88,6 +91,7 @@ export component PlayButton inherits Rectangle {
         border-radius: self.width * 0.3;
         background: Theme.on-accent;
     }
+    if root.loading: LoadingRing { size: root.width; tint: Theme.accent; }
     area := TouchArea { }
 }
 

@@ -73,6 +73,7 @@ component MiniPlayer inherits Rectangle {
         PlayButton {
             width: 48px;
             playing: App.playing;
+            loading: App.loading;
             clicked => { App.toggle(); }
         }
     }
