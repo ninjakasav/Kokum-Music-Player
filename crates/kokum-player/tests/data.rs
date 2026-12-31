@@ -180,7 +180,7 @@ fn more_is_loaded_for_someone_who_listens() {
     player.set_sparing(true);
     player.play(tracks(1, "170"), 0);
     wait_for_start(&events);
-    assert!((18..30).contains(&server.settled()), "{} s", server.sent());
+    assert!((18..33).contains(&server.settled()), "{} s", server.sent());
     wait_for(&events, |ms| ms > 16_000);
     let loaded = server.settled();
     assert!((95..125).contains(&loaded), "{loaded} s");

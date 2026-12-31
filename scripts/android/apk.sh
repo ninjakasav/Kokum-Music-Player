@@ -26,6 +26,11 @@ export CARGO_TARGET_DIR=$root/target/android/build
 cp "$CARGO_TARGET_DIR/$arch-linux-android/release/libkokum_android.so" "$work/lib/$abi/"
 cp "$root/target/android/mpv/$abi/libmpv.so" "$work/lib/$abi/"
 
+if grep -qaF "$HOME" "$work/lib/$abi"/*.so; then
+    echo "This computer's folders are in the package" >&2
+    exit 1
+fi
+
 rsvg-convert -w 192 -h 192 "$root/packaging/kokum.svg" -o "$work/res/mipmap-xxxhdpi/icon.png"
 "$tools/aapt2" compile --dir "$work/res" -o "$work/res.zip"
 "$tools/aapt2" compile --dir "$root/android/res" -o "$work/own.zip"

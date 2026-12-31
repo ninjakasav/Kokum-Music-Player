@@ -84,6 +84,8 @@ meson_install() { # FOLDER OPTIONS…
     rm -rf "$build"
     meson setup "$build" "$folder" --cross-file="$work/cross.ini" --prefix="$libraries" --libdir=lib \
         --buildtype=release --default-library=static --wrap-mode=nofallback -Dauto_features=disabled "$@"
+    # mpv keeps its options, and with them this computer's folders.
+    [[ ! -f $build/config.h ]] || sed -i 's/^#define CONFIGURATION .*/#define CONFIGURATION ""/' "$build/config.h"
     meson install -C "$build"
 }
 
@@ -122,6 +124,8 @@ build_ffmpeg() {
         --disable-doc --disable-avdevice --disable-encoders --disable-muxers --disable-hwaccels \
         --disable-decoders --enable-decoder="$decoders" --disable-filters --enable-filter="$filters" \
         --enable-version3 --enable-mbedtls --enable-zlib
+    # They would end up in the library, with this computer's folders.
+    sed -i 's/^#define FFMPEG_CONFIGURATION .*/#define FFMPEG_CONFIGURATION ""/' config.h
     make -j"$(nproc)" install
 }
 
@@ -149,11 +153,15 @@ sed -i 's/^Libs:.*/& -lc++_static -lc++abi/' "$libraries/lib/pkgconfig/libplaceb
 # Programs see mpv's functions, and the one that kokum-player quiets FFmpeg with.
 echo '{ global: mpv_*; av_log_set_level; local: *; };' >"$work/exports"
 folder=$(checkout https://github.com/mpv-player/mpv.git "$(pin mpv)" "$(pin mpv_commit)")
-logged mpv meson_install "$folder" --default-library=shared -Dcplayer=false -Dlibmpv=true -Dbuild-date=false \
+logged mpv meson_install "$folder" --default-library=shared --sysconfdir=/etc -Dcplayer=false -Dlibmpv=true -Dbuild-date=false \
     -Dgl=disabled -Daaudio=enabled -Dopensles=enabled -Diconv=disabled -Dzlib=enabled \
     -Dc_link_args="-Wl,-Bsymbolic,--gc-sections,--version-script=$work/exports,--undefined-version,-z,max-page-size=16384"
 
 files=$root/target/android/mpv/$abi
 mkdir -p "$files"
 "$bin/llvm-strip" --strip-unneeded -o "$files/libmpv.so" "$libraries/lib/libmpv.so"
+if grep -qaF "$HOME" "$files/libmpv.so"; then
+    echo "This computer's folders are in libmpv" >&2
+    exit 1
+fi
 ls -l "$files/libmpv.so"

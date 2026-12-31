@@ -28,8 +28,11 @@ export CC_${arch}_linux_android="$bin/$target$api-clang"
 export CXX_${arch}_linux_android="$bin/$target$api-clang++"
 export AR_${arch}_linux_android="$bin/llvm-ar"
 upper=${arch^^}
+# Messages about errors would name this computer's folders.
+remap="--remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$root=/kokum"
+export CFLAGS_${arch}_linux_android="-ffile-prefix-map=$HOME/.cargo=/cargo"
 export CARGO_TARGET_${upper}_LINUX_ANDROID_LINKER="$bin/$target$api-clang"
-export CARGO_TARGET_${upper}_LINUX_ANDROID_RUSTFLAGS="-L native=$libs"
+export CARGO_TARGET_${upper}_LINUX_ANDROID_RUSTFLAGS="-L native=$libs $remap"
 export CARGO_TARGET_${upper}_LINUX_ANDROID_RUNNER="$root/scripts/android/run.sh $libs"
 export PATH="$tools/rust/bin:$PATH"
 
