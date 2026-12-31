@@ -12,7 +12,8 @@ use crate::autoplay;
 use crate::latest::Latest;
 use crate::model::{ItemModel, Rows};
 use crate::order::Order;
-use crate::{App, Page, TrackList, tray};
+use crate::platform::tray;
+use crate::{App, Page, TrackList};
 
 /// The list of the page that is open.
 pub(super) struct Browser {

@@ -9,8 +9,8 @@ use slint::{ComponentHandle, Image, Model};
 use super::Controller;
 use super::texts::removal_note;
 use super::texts::rename_note;
-use crate::art;
 use crate::{App, Dialog, Entry, EntryAction, Item, Smart};
+use crate::{art, platform};
 
 /// What the dialog is about.
 #[derive(Default)]
@@ -125,18 +125,15 @@ impl Controller {
         if self.editor.choosing.replace(true) {
             return;
         }
-        let dialog = rfd::AsyncFileDialog::new()
-            .set_title("Choose artwork")
-            .add_filter("Pictures", &["jpg", "jpeg", "png", "webp"])
-            .set_parent(&ui.window().window_handle())
-            .pick_file();
+        let kind: (_, &[_]) = ("Pictures", &["jpg", "jpeg", "png", "webp"]);
+        let file = platform::choose_file(ui.window(), "Choose artwork", kind);
         let weak = Rc::downgrade(self);
         let picked = slint::spawn_local(async move {
-            let file = dialog.await;
+            let file = file.await;
             let Some(c) = weak.upgrade() else { return };
             c.editor.choosing.set(false);
             if let Some(file) = file {
-                c.import_picture(file.path(), then);
+                c.import_picture(&file, then);
             }
         });
         if picked.is_err() {

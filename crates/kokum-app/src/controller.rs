@@ -55,8 +55,7 @@ use std::time::Duration;
 
 use kokum_core::{Library, Result, Settings, Station, TrackQuery};
 use kokum_player::{Options, Player};
-use slint::winit_030::{EventResult, WinitWindowAccessor};
-use slint::{CloseRequestResponse, ComponentHandle};
+use slint::ComponentHandle;
 
 use self::accent::AccentChoice;
 use self::artists::ArtistPage;
@@ -77,11 +76,10 @@ use self::visualizer::Visualizer;
 use self::window::WindowState;
 use crate::art::{self, Artwork};
 use crate::latest::Latest;
-use crate::media::Media;
 use crate::model::{ItemModel, Rows};
-use crate::place::Anchor;
+use crate::platform::Media;
 use crate::playback::Playback;
-use crate::{App, History, MainWindow, Page, session};
+use crate::{App, History, MainWindow, Page};
 
 /// How often the servers' favorites are fetched.
 const FAVORITES_EVERY: Duration = Duration::from_secs(60);
@@ -191,7 +189,6 @@ pub fn start(
     let worker = library.clone();
     std::thread::spawn(move || queue.into_iter().for_each(|job| job(&worker)));
 
-    let anchor = Anchor::detect();
     let controller = Rc::new(Controller {
         ui: ui.as_weak(),
         playback,
@@ -199,7 +196,7 @@ pub fn start(
         artist: ArtistPage::new(&artwork),
         editor: Editor::default(),
         accent: AccentChoice::default(),
-        window: WindowState::new(anchor),
+        window: WindowState::default(),
         visualizer: Visualizer::default(),
         updates: Updates::default(),
         moves: Moves::default(),
@@ -230,7 +227,6 @@ pub fn start(
         messages: Latest::default(),
         favorites_timer: slint::Timer::default(),
     });
-    ui.global::<App>().set_anchored(anchor != Anchor::Unsupported);
     CONTROLLER.set(Some(controller.clone()));
     controller.connect(ui);
     controller.show_providers();
@@ -352,10 +348,6 @@ impl Controller {
         on!(on_set_auto_accent, |c| c.set_auto_accent());
         on!(on_set_auto_update, |c, auto| c.set_auto_update(auto));
         on!(on_check_for_updates, |c| c.check_for_updates(true));
-        on!(on_set_mini, |c, mini| c.set_mini(mini));
-        on!(on_collapsed, |c| c.collapsed());
-        on!(on_minimize, |c| c.minimize());
-        on!(on_close, |c| c.close());
         let history = ui.global::<History>();
         connect!(self, history.on_delete, |c| c.ask_to_delete_history());
         self.connect_sources(ui);
@@ -368,19 +360,7 @@ impl Controller {
         self.connect_equalizer(ui);
         self.connect_sleep(ui);
         self.connect_offline(ui);
-        let weak = Rc::downgrade(self);
-        // From the taskbar or the keyboard, or because the session ends.
-        ui.window().on_close_requested(move || {
-            if let Some(c) = weak.upgrade() {
-                if session::is_ending() { drop(slint::quit_event_loop()) } else { c.close() }
-            }
-            CloseRequestResponse::KeepWindowShown
-        });
-        let weak = Rc::downgrade(self);
-        ui.window().on_winit_window_event(move |window, event| match weak.upgrade() {
-            Some(c) => c.window_event(window, event),
-            None => EventResult::Propagate,
-        });
+        self.connect_window(ui);
     }
 
     /// Runs a query, then shows its result.

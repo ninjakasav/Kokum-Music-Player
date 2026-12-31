@@ -5,8 +5,6 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use kokum_player::{BANDS, Levels};
-use slint::winit_030::WinitWindowAccessor;
-use slint::winit_030::winit::window::Window;
 use slint::{ComponentHandle, Model, VecModel};
 
 use super::{Controller, post};
@@ -77,9 +75,7 @@ impl Controller {
         let moving = self.visualizer.visual.borrow_mut().step(Instant::now());
         if !moving {
             self.visualizer.timer.stop();
-        } else if self.window.in_tray()
-            || ui.window().with_winit_window(Window::is_minimized) == Some(Some(true))
-        {
+        } else if self.window.is_hidden(ui.window()) {
             return;
         }
         for (i, level) in self.visualizer.visual.borrow().levels().iter().enumerate() {

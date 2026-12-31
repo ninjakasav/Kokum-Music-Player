@@ -3,7 +3,6 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use slint::winit_030::winit::keyboard::ModifiersState;
 use slint::{ComponentHandle, Model};
 
 use super::Controller;
@@ -11,12 +10,19 @@ use crate::model::ItemModel;
 use crate::selection::{Pick, Selection};
 use crate::{App, MainWindow, Page, TrackAction, TrackList};
 
+/// Which of the keys for selecting are held.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Keys {
+    pub control: bool,
+    pub shift: bool,
+}
+
 #[derive(Default)]
 pub(super) struct Selecting {
     selection: RefCell<Selection>,
     /// The list that it belongs to.
     list: Cell<Option<TrackList>>,
-    keys: Cell<ModifiersState>,
+    keys: Cell<Keys>,
 }
 
 impl Controller {
@@ -36,9 +42,9 @@ impl Controller {
     }
 
     /// While one of these keys is held, a click selects.
-    pub(super) fn keys_held(&self, keys: ModifiersState) {
+    pub(super) fn keys_held(&self, keys: Keys) {
         self.selecting.keys.set(keys);
-        let picking = keys.control_key() || keys.shift_key();
+        let picking = keys.control || keys.shift;
         self.with_selection(|s| s.set_picking(picking));
     }
 
@@ -75,7 +81,7 @@ impl Controller {
 
     fn pick(&self, list: TrackList, row: usize) {
         let keys = self.selecting.keys.get();
-        let pick = if keys.shift_key() { Pick::Range { add: keys.control_key() } } else { Pick::Toggle };
+        let pick = if keys.shift { Pick::Range { add: keys.control } } else { Pick::Toggle };
         self.change_selection(list, |s, rows| s.pick(rows, row, pick));
     }
 

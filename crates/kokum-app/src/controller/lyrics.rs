@@ -12,6 +12,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use super::Controller;
 use super::texts::sentence;
 use crate::latest::Latest;
+use crate::platform;
 use crate::{Lyrics, LyricsState, MainWindow};
 
 /// The position comes four times per second. A line that begins until the next time is shown already:
@@ -192,19 +193,15 @@ impl Controller {
         if self.lyrics.exporting.replace(true) {
             return;
         }
-        let dialog = rfd::AsyncFileDialog::new()
-            .set_title("Export lyrics offsets")
-            .set_file_name("kokum-lyrics-offsets.json")
-            .add_filter("JSON", &["json"])
-            .set_parent(&ui.window().window_handle())
-            .save_file();
+        let (title, name) = ("Export lyrics offsets", "kokum-lyrics-offsets.json");
+        let file = platform::new_file(ui.window(), title, name, ("JSON", &["json"]));
         let weak = Rc::downgrade(self);
         let chosen = slint::spawn_local(async move {
-            let file = dialog.await;
+            let file = file.await;
             let Some(c) = weak.upgrade() else { return };
             c.lyrics.exporting.set(false);
             if let Some(file) = file {
-                c.write_offsets(file.path().to_owned());
+                c.write_offsets(file);
             }
         });
         if chosen.is_err() {

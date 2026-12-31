@@ -5,13 +5,16 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use slint::winit_030::winit::event::WindowEvent as WinitEvent;
+use slint::winit_030::winit::window::Window;
 use slint::winit_030::{EventResult, WinitWindowAccessor};
-use slint::{ComponentHandle, LogicalSize};
+use slint::{CloseRequestResponse, ComponentHandle, LogicalSize};
 
+use super::selection::Keys;
 use super::{Controller, post};
-use crate::place::{self, Anchor};
-use crate::pointer::Pointer;
-use crate::{App, CloseAction, Page, StartAction, Tray, tray};
+use crate::platform::place::{self, Anchor};
+use crate::platform::pointer::Pointer;
+use crate::platform::{is_ending, tray};
+use crate::{App, CloseAction, MainWindow, Page, StartAction, Tray};
 
 /// From a new window's first picture until the system can minimize it or put it in front.
 const NEW_WINDOW: Duration = Duration::from_millis(50);
@@ -51,8 +54,8 @@ pub(super) struct WindowState {
     tray: RefCell<Option<Tray>>,
 }
 
-impl WindowState {
-    pub(super) fn new(anchor: Anchor) -> Self {
+impl Default for WindowState {
+    fn default() -> Self {
         Self {
             shown: Cell::new(Shown::Minimized),
             unfocused: Cell::new(Some(Instant::now())),
@@ -62,18 +65,25 @@ impl WindowState {
             was_maximized: Cell::default(),
             resizing: Cell::default(),
             wants_mini: Cell::default(),
-            anchor,
+            anchor: Anchor::detect(),
             corner: Cell::default(),
             pointer: Pointer::default(),
             tray: RefCell::default(),
         }
     }
+}
 
+impl WindowState {
     fn on_screen(&self) -> bool {
         self.shown.get() == Shown::OnScreen
     }
 
-    pub(super) fn in_tray(&self) -> bool {
+    /// Nobody sees it, so nothing has to be drawn.
+    pub(super) fn is_hidden(&self, window: &slint::Window) -> bool {
+        self.in_tray() || window.with_winit_window(Window::is_minimized) == Some(Some(true))
+    }
+
+    fn in_tray(&self) -> bool {
         self.shown.get() == Shown::InTray
     }
 
@@ -83,12 +93,35 @@ impl WindowState {
 }
 
 impl Controller {
-    pub(super) fn window_event(&self, window: &slint::Window, event: &WinitEvent) -> EventResult {
+    pub(super) fn connect_window(self: &Rc<Self>, ui: &MainWindow) {
+        let app = ui.global::<App>();
+        app.set_anchored(self.window.anchor != Anchor::Unsupported);
+        connect!(self, app.on_set_mini, |c, mini| c.set_mini(mini));
+        connect!(self, app.on_collapsed, |c| c.collapsed());
+        connect!(self, app.on_minimize, |c| c.minimize());
+        connect!(self, app.on_close, |c| c.close());
+        let weak = Rc::downgrade(self);
+        // From the taskbar or the keyboard, or because the session ends.
+        ui.window().on_close_requested(move || {
+            if let Some(c) = weak.upgrade() {
+                if is_ending() { drop(slint::quit_event_loop()) } else { c.close() }
+            }
+            CloseRequestResponse::KeepWindowShown
+        });
+        let weak = Rc::downgrade(self);
+        ui.window().on_winit_window_event(move |window, event| match weak.upgrade() {
+            Some(c) => c.window_event(window, event),
+            None => EventResult::Propagate,
+        });
+    }
+
+    fn window_event(&self, window: &slint::Window, event: &WinitEvent) -> EventResult {
         if let WinitEvent::Focused(focused) = event {
             self.focus_changed(*focused);
         }
         if let WinitEvent::ModifiersChanged(keys) = event {
-            self.keys_held(keys.state());
+            let keys = keys.state();
+            self.keys_held(Keys { control: keys.control_key(), shift: keys.shift_key() });
         }
         if matches!(event, WinitEvent::RedrawRequested) {
             if self.window.raise_new.take() {
@@ -231,7 +264,7 @@ impl Controller {
         }
     }
 
-    pub(super) fn close(self: &Rc<Self>) {
+    fn close(self: &Rc<Self>) {
         let action = self.ui.upgrade().map(|ui| ui.global::<App>().get_close_action());
         match action {
             Some(CloseAction::Tray) => self.hide_window(),
@@ -319,7 +352,7 @@ impl Controller {
 
     /// Not through Slint, which would remember it: on Wayland nobody tells an app that its window
     /// is back, so it would count as minimized forever and couldn't be minimized again.
-    pub fn minimize(&self) {
+    fn minimize(&self) {
         if let Some(ui) = self.ui.upgrade() {
             ui.window().with_winit_window(|w| w.set_minimized(true));
             if !self.window.in_tray() {
@@ -329,7 +362,7 @@ impl Controller {
         }
     }
 
-    pub(super) fn collapsed(&self) {
+    fn collapsed(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
         let app = ui.global::<App>();
         if app.get_compact() && !app.get_mini() {

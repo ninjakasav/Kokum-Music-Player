@@ -4,7 +4,7 @@ use keyring::Entry;
 use kokum_core::secrets::SecretStore;
 use kokum_core::{Error, Result};
 
-use crate::identity;
+use super::identity;
 
 /// The operating system's keychain: Secret Service, macOS Keychain or Windows Credential Manager.
 /// Holds the name that the secrets are filed under.

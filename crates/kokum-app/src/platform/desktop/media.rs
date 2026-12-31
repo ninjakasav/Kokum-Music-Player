@@ -48,7 +48,7 @@ impl Media {
         let hwnd = Some(owner.handle());
         #[cfg(not(windows))]
         let hwnd = None;
-        let config = PlatformConfig { dbus_name: crate::identity::app_id(), display_name: "Kokum", hwnd };
+        let config = PlatformConfig { dbus_name: super::identity::app_id(), display_name: "Kokum", hwnd };
         let result = MediaControls::new(config).and_then(|mut controls| {
             controls.attach(handler)?;
             Ok(controls)

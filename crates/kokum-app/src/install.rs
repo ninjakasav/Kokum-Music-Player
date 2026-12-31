@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 
 use kokum_core::update::Version;
 
-use crate::identity;
+use crate::platform;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Install {
@@ -47,7 +47,7 @@ impl Install {
         // An update has replaced the file while it was running.
         let exe = exe.to_str().and_then(|e| e.strip_suffix(" (deleted)")).map_or(exe.clone(), Into::into);
         let image = std::env::var_os("APPIMAGE").and(std::env::var_os("APPDIR"));
-        Self::detect(&exe, identity::sandboxed(), image, owner)
+        Self::detect(&exe, platform::sandboxed(), image, owner)
     }
 
     fn detect(

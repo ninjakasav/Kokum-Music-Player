@@ -17,7 +17,7 @@ impl Anchor {
     pub fn detect() -> Self {
         let set = |name| std::env::var(name).unwrap_or_default();
         // A sandbox may not run scripts in the window manager.
-        let desktop = if crate::identity::sandboxed() { String::new() } else { set("XDG_CURRENT_DESKTOP") };
+        let desktop = if super::identity::sandboxed() { String::new() } else { set("XDG_CURRENT_DESKTOP") };
         Self::of(cfg!(target_os = "linux"), &set("WAYLAND_DISPLAY"), &desktop)
     }
 

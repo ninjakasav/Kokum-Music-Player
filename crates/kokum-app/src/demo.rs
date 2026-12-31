@@ -5,7 +5,9 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 
 use image::{ImageFormat, Rgb, RgbImage};
+use kokum_core::db::Db;
 use kokum_core::offline::Kept;
+use kokum_core::secrets::MemorySecrets;
 use kokum_core::smart::{Condition, NumberField, Rules, SmartSort, TextField, TextTest, TimeField};
 use kokum_core::update::Release;
 use kokum_core::*;
@@ -81,7 +83,7 @@ static AWAY: AtomicBool = AtomicBool::new(false);
 /// With the playlists on the "server".
 struct Demo(Mutex<Vec<RemotePlaylist>>);
 
-pub fn descriptor() -> ProviderDescriptor {
+fn descriptor() -> ProviderDescriptor {
     ProviderDescriptor {
         kind: "demo",
         name: "Demo",
@@ -199,8 +201,17 @@ impl Demo {
     }
 }
 
+/// The sample library, which is only in memory.
+pub fn library() -> Result<Library> {
+    let mut registry = ProviderRegistry::with_builtin();
+    registry.register(descriptor());
+    let library = Library::new(Db::in_memory()?, registry, Arc::new(MemorySecrets::default()));
+    fill(&library)?;
+    Ok(library)
+}
+
 /// Adds the demo source, with a listening history that fills the Home sections.
-pub fn fill(library: &Library) -> Result<()> {
+fn fill(library: &Library) -> Result<()> {
     let source = library.add_source("demo", "Demo", &Settings::new())?;
     library.sync(source, &mut |_| {})?;
     let mut db = library.db();

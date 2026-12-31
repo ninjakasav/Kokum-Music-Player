@@ -11,7 +11,7 @@ use crate::controller::{Controller, post};
 pub fn show() -> bool {
     let ask = || -> Result<(), dbus::Error> {
         // The name comes from the media controls.
-        let name = format!("org.mpris.MediaPlayer2.{}", crate::identity::app_id());
+        let name = format!("org.mpris.MediaPlayer2.{}", super::identity::app_id());
         dbus::blocking::Connection::new_session()?
             .with_proxy(name, "/org/mpris/MediaPlayer2", std::time::Duration::from_millis(500))
             .method_call("org.mpris.MediaPlayer2", "Raise", ())
@@ -30,7 +30,7 @@ static EVENT: std::sync::OnceLock<event::Event> = std::sync::OnceLock::new();
 /// is the one from now on.
 #[cfg(windows)]
 pub fn show() -> bool {
-    match event::Event::first(crate::identity::app_id()) {
+    match event::Event::first(super::identity::app_id()) {
         Ok(Some(event)) => {
             let _ = EVENT.set(event);
             false
