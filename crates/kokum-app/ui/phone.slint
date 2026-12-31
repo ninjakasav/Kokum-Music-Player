@@ -1,6 +1,6 @@
 // The window on a phone. Colors, icons, state and most parts are the same as on the desktop.
 
-import { App, Dialog, Equalizer, Find, History, Item, Lyrics, Offline, Page, Selection, Sleep, Smart, Sound, SourceItem, Sources, Stats, Theme } from "state.slint";
+import { App, Dialog, Equalizer, Find, History, Item, Lyrics, Offline, Page, Selection, SettingsTab, Sleep, Smart, Sound, SourceItem, Sources, Stats, Theme } from "state.slint";
 import { Art, IconButton, Label } from "widgets.slint";
 import { PhoneDialog } from "phone/dialog.slint";
 import { FindPage } from "phone/find.slint";
@@ -10,6 +10,7 @@ import { NowPlaying } from "phone/now-playing.slint";
 import { LinkButton, PlayButton, SwitchButton, TabButton } from "phone/parts.slint";
 import { PlaylistsPage } from "phone/playlists.slint";
 import { Sheets } from "phone/sheets.slint";
+import { SettingsPage } from "phone/settings.slint";
 import { SignIn } from "phone/sign-in.slint";
 import { Phone, PlayerView, SheetKind, Tab } from "phone/state.slint";
 
@@ -102,6 +103,7 @@ export component MainWindow inherits Window {
     property <length> mini-height: 64px;
     property <bool> has-player: App.has-track || App.queue.length > 0;
     property <SourceItem> source: Sources.items[0];
+    property <bool> listing: (Phone.deep || Phone.tab == Tab.library) && App.page != Page.settings;
     // Nothing is found because there is nothing.
     property <bool> bare: Sources.items.length > 0 && App.library-empty;
     // What has just happened, how far the sync is, or why there is no music.
@@ -225,7 +227,7 @@ export component MainWindow inherits Window {
                             clicked => { Phone.sheet = SheetKind.add; }
                         }
                     }
-                    if (Phone.deep || Phone.tab == Tab.library) && App.sort-options.length > 0: VerticalLayout {
+                    if root.listing && App.sort-options.length > 0: VerticalLayout {
                         alignment: center;
                         HorizontalLayout {
                             SwitchButton {
@@ -245,12 +247,16 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                    // Until there are settings.
-                    if !Phone.deep && Phone.tab == Tab.library && Sources.items.length > 0: VerticalLayout {
+                    if !Phone.deep && Phone.tab == Tab.home: VerticalLayout {
                         alignment: center;
-                        LinkButton {
-                            text: "Sign out";
-                            clicked => { Sources.remove(Sources.items[0].id); }
+                        IconButton {
+                            width: 48px;
+                            icon-size: 20px;
+                            fill: transparent;
+                            icon: @image-url("icons/settings.svg");
+                            label: "Settings";
+                            // Also counts the tracks with a value for ReplayGain.
+                            clicked => { App.open-settings(SettingsTab.sound); }
                         }
                     }
                 }
@@ -275,7 +281,8 @@ export component MainWindow inherits Window {
                         visible: !Phone.deep && Phone.tab == Tab.search;
                         done => { keys.focus(); }
                     }
-                    if Phone.deep || Phone.tab == Tab.library: PageList { }
+                    if root.listing: PageList { }
+                    if App.page == Page.settings: SettingsPage { }
                 }
             }
         }

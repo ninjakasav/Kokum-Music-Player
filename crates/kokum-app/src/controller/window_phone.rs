@@ -74,6 +74,10 @@ impl Controller {
 
     /// A page is shown that belongs to a tab, or to none in particular.
     pub(super) fn at_page(&self, page: Page) {
+        if page == Page::Settings {
+            // They are reached from a tab, and lead back to it.
+            return self.opened(|c| c.navigate(Page::Settings));
+        }
         *self.window.trail.borrow_mut() = Trail::default();
         self.window.again.take();
         let tab = match page {

@@ -588,11 +588,14 @@ export global Offline {
     in property <int> limit;
     in property <[string]> qualities;
     in property <int> quality;
+    // Of what plays where data is dear, on a phone.
+    in property <int> mobile-quality;
     // Keeps an album in the page's list, or doesn't any more.
     callback keep-group(row: int);
     callback keep-playlist(id: int);
     callback set-limit(int);
     callback set-quality(int);
+    callback set-mobile-quality(int);
     callback show();
     // Asks first.
     callback remove-all();

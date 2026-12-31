@@ -30,7 +30,8 @@ pub fn open(folder: &Path) -> anyhow::Result<&'static Session> {
     }
     let secrets = Arc::new(PrivateFile(folder.join("secrets.json")));
     let db = Db::open(&folder.join("library.db"))?;
-    let library = Library::new(db, ProviderRegistry::with_builtin(), secrets);
+    let library =
+        Library::new(db, ProviderRegistry::with_builtin(), secrets).with_copies(folder.join("offline"));
     let options = Options { certificates: certificates::bundle(folder), ..Options::default() };
     let playback = Playback::new(Arc::new(library), &options, tell)?;
     let session = SESSION.get_or_init(|| Session { playback, covers: folder.join("covers") });

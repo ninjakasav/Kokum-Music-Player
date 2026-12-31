@@ -58,6 +58,7 @@ impl Library {
     /// Call it once, before anything is copied.
     pub fn check_copies(&self) -> Result<()> {
         let Some(store) = &self.copies else { return Ok(()) };
+        let _alone = locked(&self.copying);
         self.drop_copies_of_removed_sources()?;
         let copies = self.db().copies()?;
         let (whole, broken): (Vec<_>, Vec<_>) = copies.into_iter().partition(|c| is_whole(store, c));
@@ -91,9 +92,11 @@ impl Library {
     }
 
     /// Makes the copies as the user wants them, one after the other, and deletes those that nobody wants.
-    /// What the user changes meanwhile counts at once. Call it from one thread only.
+    /// What the user changes meanwhile counts at once. A second call waits for the first: on a phone, a new
+    /// window may come before the old one's copy is done.
     pub fn copy_offline(&self, news: &mut dyn FnMut(CopyNews)) -> Result<CopyEnd> {
         let Some(store) = &self.copies else { return Ok(CopyEnd::Done) };
+        let _alone = locked(&self.copying);
         self.db().name_copies()?;
         let sources = self.remote_sources()?;
         let mut failed: HashMap<Key, String> = HashMap::new();

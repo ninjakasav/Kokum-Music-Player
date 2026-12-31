@@ -34,7 +34,10 @@ impl Controller {
         // Violet was what everyone had, so only another color was somebody's choice.
         let old = || self.saved(OLD_ACCENT).filter(|code| code != accent::PRESETS[0].1);
         match self.saved(ACCENT).or_else(old).and_then(|code| accent::parse(&code)) {
-            Some(color) => self.show_accent(color),
+            Some(color) => {
+                self.with_app(|app| app.set_accent_auto(false));
+                self.show_accent(color);
+            }
             None => {
                 self.accent.auto.set(true);
                 self.with_app(|app| app.set_accent_auto(true));

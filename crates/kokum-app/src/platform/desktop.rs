@@ -21,6 +21,8 @@ pub use tray::available as has_tray;
 
 use crate::Page;
 
+/// What Kokum runs on, in sentences.
+pub const DEVICE: &str = "computer";
 pub const FIRST_PAGE: Page = Page::Home;
 /// The visualizer needs to know how loud the music is.
 pub const DRAWS_LEVELS: bool = true;

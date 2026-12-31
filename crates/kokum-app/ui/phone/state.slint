@@ -8,7 +8,10 @@ export enum Tab { home, library, search, playlists }
 export enum PlayerView { cover, queue, lyrics }
 
 // What has risen from the bottom.
-export enum SheetKind { none, sleep, track, album, entry, playlists, add, sort }
+export enum SheetKind {
+    none, sleep, track, album, entry, playlists, add, sort, sign-out, server-playlists, mobile-quality,
+    equalizer, gain, space, copy-quality, accent, sections
+}
 
 export global Phone {
     in property <Tab> tab;

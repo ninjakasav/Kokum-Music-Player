@@ -37,6 +37,11 @@ impl Library {
         if !self.is_metered() {
             return Ok(Quality::Original);
         }
+        self.metered_quality()
+    }
+
+    /// What plays where data is dear.
+    pub fn metered_quality(&self) -> Result<Quality> {
         let saved = self.db().preference(METERED_QUALITY)?;
         Ok(saved.map_or(DEFAULT_METERED, |q| Quality::named(&q)))
     }

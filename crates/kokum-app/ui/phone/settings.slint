@@ -1,0 +1,210 @@
+// All settings that a phone needs, on one page. What has several answers asks in a sheet.
+
+import { App, Equalizer, GainMode, History, Offline, SourceItem, Sources, Sound, Theme } from "../state.slint";
+import { Label } from "../widgets.slint";
+import { Heading, Toggle } from "parts.slint";
+import { Phone, SheetKind } from "state.slint";
+
+component SettingRow inherits Rectangle {
+    in property <string> title;
+    // How it is now, or what it does.
+    in property <string> value;
+    in property <bool> failed;
+    in property <bool> enabled: true;
+    // It is on or off, and a touch changes that.
+    in property <bool> switches;
+    in property <bool> on;
+    callback clicked <=> area.clicked;
+    background: area.pressed ? Theme.surface-3 : transparent;
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-description: root.value;
+    accessible-checkable: root.switches;
+    accessible-checked: root.on;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { area.clicked(); }
+    area := TouchArea { enabled: root.enabled; }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 16px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-height: 60px;
+            padding-top: 10px;
+            padding-bottom: 10px;
+            spacing: 3px;
+            alignment: center;
+            Label {
+                text: root.title;
+                font-size: 15px;
+                color: root.enabled ? Theme.text : Theme.text-faint;
+            }
+            if root.value != "": Text {
+                text: root.value;
+                font-size: 12px;
+                wrap: word-wrap;
+                color: root.failed ? Theme.danger : Theme.text-dim;
+            }
+        }
+        if root.switches: VerticalLayout {
+            alignment: center;
+            Toggle { on: root.on; }
+        }
+    }
+}
+
+component Group inherits HorizontalLayout {
+    in property <string> text;
+    padding-left: 16px;
+    padding-top: 8px;
+    Heading {
+        text: root.text;
+        color: Theme.accent;
+        font-size: 13px;
+    }
+}
+
+export component SettingsPage inherits Flickable {
+    property <SourceItem> source: Sources.items[0];
+    init => { self.content-y = Phone.scroll-to; }
+    changed content-y => { Phone.scrolled = self.content-y; }
+    content-height: content.preferred-height;
+    content := VerticalLayout {
+        width: root.width;
+        alignment: start;
+        padding-bottom: 16px;
+
+        Group { text: "Server"; }
+        SettingRow {
+            title: root.source.syncing ? "Syncing\u{2026}" : "Sync " + root.source.name + " now";
+            value: root.source.status;
+            failed: root.source.failed;
+            enabled: !root.source.syncing;
+            clicked => { Sources.sync(root.source.id); }
+        }
+        if root.source.playlist-most > 0: SettingRow {
+            title: "Sync playlists";
+            value: (root.source.playlist-mode == 0 ? "Off" : root.source.playlist-mode == 1 ? "From server only" : "Both ways")
+                + (root.source.playlist-status == "" ? "" : " \u{b7} " + root.source.playlist-status);
+            failed: root.source.playlist-failed;
+            clicked => { Phone.sheet = SheetKind.server-playlists; }
+        }
+        if App.hidden-playlists > 0: SettingRow {
+            title: "Bring back removed playlists";
+            value: App.hidden-playlists == 1 ? "1 playlist from the server was removed from Kokum."
+                : App.hidden-playlists + " playlists from the server were removed from Kokum.";
+            clicked => { App.show-hidden-playlists(); }
+        }
+        SettingRow {
+            title: "Sign out\u{2026}";
+            clicked => { Phone.sheet = SheetKind.sign-out; }
+        }
+
+        Group { text: "Mobile data"; }
+        SettingRow {
+            title: "Quality on mobile data";
+            value: Offline.qualities[Offline.mobile-quality] + ". In Wi-Fi, music always plays as the original.";
+            clicked => { Phone.sheet = SheetKind.mobile-quality; }
+        }
+
+        Group { text: "Sound"; }
+        SettingRow {
+            title: "Equalizer";
+            value: Equalizer.on ? Equalizer.presets[Equalizer.preset] : "Off";
+            clicked => { Phone.sheet = SheetKind.equalizer; }
+        }
+        SettingRow {
+            title: "ReplayGain";
+            value: (Sound.gain == GainMode.track ? "By track" : Sound.gain == GainMode.album ? "By album" : "Off")
+                + ". Plays tracks equally loud. "
+                + (Sound.gain-tracks == 0 ? "None of your tracks has the value that this needs."
+                : Sound.gain-tracks == 1 ? "1 of your tracks has the value that this needs."
+                : Sound.gain-tracks + " of your tracks have the value that this needs.");
+            clicked => { Phone.sheet = SheetKind.gain; }
+        }
+
+        Group { text: "Offline"; }
+        SettingRow {
+            title: "Kept offline";
+            value: Offline.used + (Offline.status == "" ? "" : " " + Offline.status);
+            enabled: Offline.copies > 0;
+            clicked => { Offline.show(); }
+        }
+        SettingRow {
+            title: "Space for copies";
+            value: Offline.limits[Offline.limit];
+            clicked => { Phone.sheet = SheetKind.space; }
+        }
+        SettingRow {
+            title: "Quality of new copies";
+            value: Offline.qualities[Offline.quality];
+            clicked => { Phone.sheet = SheetKind.copy-quality; }
+        }
+        SettingRow {
+            title: "Remove all copies\u{2026}";
+            enabled: Offline.marked;
+            clicked => { Offline.remove-all(); }
+        }
+
+        Group { text: "Appearance"; }
+        SettingRow {
+            title: "Accent color";
+            value: App.accent-auto ? "From the cover" : "Always the same";
+            clicked => { Phone.sheet = SheetKind.accent; }
+        }
+        SettingRow {
+            title: "Sections on Home";
+            value: "Choose which ones are shown.";
+            clicked => { Phone.sheet = SheetKind.sections; }
+        }
+
+        Group { text: "Artists"; }
+        SettingRow {
+            title: "Split combined artists";
+            value: "A track by several artists appears under each of them.";
+            switches: true;
+            on: App.split-artists;
+            clicked => {
+                App.split-artists = !App.split-artists;
+                App.save-artist-options();
+            }
+        }
+        SettingRow {
+            title: "Merge different spellings";
+            value: "Ajay-Atul and Ajay Atul become one artist.";
+            switches: true;
+            on: App.merge-artists;
+            clicked => {
+                App.merge-artists = !App.merge-artists;
+                App.save-artist-options();
+            }
+        }
+
+        Group { text: "Play history"; }
+        SettingRow {
+            title: "Delete history\u{2026}";
+            value: (History.plays == 0 ? "No plays yet." : History.plays == 1 ? "1 play." : History.plays + " plays.")
+                + " It stays on your phone.";
+            enabled: History.plays > 0;
+            clicked => { History.delete(); }
+        }
+
+        Group { text: "About"; }
+        VerticalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 4px;
+            Label {
+                text: "Kokum " + App.version;
+                font-size: 15px;
+            }
+            Text {
+                text: "Free software under the GNU General Public License, version 3, without any warranty.\ngithub.com/ninjakasav/Kokum-Music-Player";
+                font-size: 12px;
+                wrap: word-wrap;
+                color: Theme.text-dim;
+            }
+        }
+    }
+}

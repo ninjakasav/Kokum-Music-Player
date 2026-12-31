@@ -207,6 +207,8 @@ export component SwitchButton inherits IconButton {
 export component Sheet inherits Rectangle {
     in property <string> title;
     in property <string> subtitle;
+    // More than fits in a line.
+    in property <string> note;
     in property <Edges> safe;
     callback close();
     background: #00000080;
@@ -240,10 +242,32 @@ export component Sheet inherits Rectangle {
                         text: root.subtitle;
                         color: Theme.text-dim;
                     }
+                    if root.note != "": Text {
+                        text: root.note;
+                        wrap: word-wrap;
+                        color: Theme.text-dim;
+                    }
                 }
                 @children
             }
         }
+    }
+}
+
+// Shows whether something is on.
+export component Toggle inherits Rectangle {
+    in property <bool> on;
+    width: 44px;
+    height: 26px;
+    border-radius: 13px;
+    background: root.on ? Theme.accent-fill : Theme.surface-5;
+    Rectangle {
+        x: root.on ? root.width - self.width - 3px : 3px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: root.on ? Theme.on-accent : Theme.text-dim;
+        animate x { duration: 120ms; }
     }
 }
 
@@ -254,6 +278,11 @@ export component SheetRow inherits Rectangle {
     // Shown at the end of the one that is chosen.
     in property <image> mark;
     in property <bool> chosen;
+    // It is on or off, and a touch changes that.
+    in property <bool> switches;
+    in property <bool> on;
+    // A color that is shown before the text.
+    in property <color> dot;
     callback clicked <=> area.clicked;
     height: 52px;
     background: area.pressed ? Theme.surface-3 : transparent;
@@ -265,6 +294,16 @@ export component SheetRow inherits Rectangle {
     HorizontalLayout {
         padding-left: 24px;
         padding-right: 24px;
+        spacing: 12px;
+        if root.dot.alpha > 0: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 24px;
+                height: 24px;
+                border-radius: 12px;
+                background: root.dot;
+            }
+        }
         Label {
             horizontal-stretch: 1;
             text: root.text;
@@ -276,6 +315,10 @@ export component SheetRow inherits Rectangle {
             image-fit: contain;
             source: root.mark;
             colorize: Theme.accent;
+        }
+        if root.switches: VerticalLayout {
+            alignment: center;
+            Toggle { on: root.on; }
         }
     }
     area := TouchArea { enabled: root.enabled; }

@@ -11,6 +11,8 @@ use slint::Window;
 
 use crate::Page;
 
+/// What Kokum runs on, in sentences.
+pub const DEVICE: &str = "phone";
 pub const FIRST_PAGE: Page = Page::Home;
 /// No page has the visualizer, and it would cost power.
 pub const DRAWS_LEVELS: bool = false;

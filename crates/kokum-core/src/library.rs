@@ -72,6 +72,8 @@ pub struct Library {
     streamed: Mutex<Option<Instant>>,
     /// The network's data is dear.
     metered: AtomicBool,
+    /// Held while copies are made or checked.
+    copying: Mutex<()>,
 }
 
 impl Library {
@@ -89,6 +91,7 @@ impl Library {
             away: Mutex::default(),
             streamed: Mutex::default(),
             metered: AtomicBool::default(),
+            copying: Mutex::default(),
         }
     }
 

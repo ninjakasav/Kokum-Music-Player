@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
-use kokum_core::db::{DEFAULT_LIMIT, OFFLINE_LIMIT, OFFLINE_QUALITY};
+use kokum_core::db::{DEFAULT_LIMIT, METERED_QUALITY, OFFLINE_LIMIT, OFFLINE_QUALITY};
 use kokum_core::offline::Quality;
 use kokum_core::{CopyEnd, CopyNews, Error, Library, LibraryTrack, TrackQuery, Want};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
@@ -18,6 +18,7 @@ use super::texts::{
 use super::{Controller, post};
 use crate::art::{self, Disk};
 use crate::model::{self, Reach};
+use crate::platform::DEVICE;
 use crate::{Dialog, Item, MainWindow, Offline};
 
 /// In bytes; `None` is no limit.
@@ -114,6 +115,7 @@ impl Controller {
         connect!(self, offline.on_keep_playlist, |c, id| c.keep_playlist(id.into()));
         connect!(self, offline.on_set_limit, |c, row| c.set_copies_limit(row as usize));
         connect!(self, offline.on_set_quality, |c, row| c.set_copies_quality(row as usize));
+        connect!(self, offline.on_set_mobile_quality, |c, row| c.set_mobile_quality(row as usize));
         connect!(self, offline.on_show, |c| c.show_page("Kept offline", TrackQuery::Offline));
         connect!(self, offline.on_remove_all, |c| c.ask_to_remove_copies());
     }
@@ -135,11 +137,14 @@ impl Controller {
             saved => Some(saved.and_then(|s| s.parse().ok()).unwrap_or(DEFAULT_LIMIT)),
         };
         let quality = Quality::named(&self.saved(OFFLINE_QUALITY).unwrap_or_default());
+        let mobile = self.library.metered_quality().unwrap_or(Quality::Original);
+        let row = |quality| QUALITIES.iter().position(|q| *q == quality).map_or(-1, |row| row as i32);
         self.with_offline(|o| {
             o.set_limits(ModelRc::new(VecModel::from_iter(limits)));
             o.set_qualities(ModelRc::new(VecModel::from_iter(qualities)));
             o.set_limit(LIMITS.iter().position(|l| *l == limit).map_or(-1, |row| row as i32));
-            o.set_quality(QUALITIES.iter().position(|q| *q == quality).map_or(-1, |row| row as i32));
+            o.set_quality(row(quality));
+            o.set_mobile_quality(row(mobile));
         });
         self.refresh_copies();
         if !silent {
@@ -161,7 +166,7 @@ impl Controller {
     pub(super) fn keep_tracks(&self, mut tracks: Vec<LibraryTrack>) {
         tracks.retain(|t| self.offline.reach.borrow().remote.contains(&t.source_id));
         if tracks.is_empty() {
-            return self.message("This music is on this computer already");
+            return self.message(&format!("This music is on this {DEVICE} already"));
         }
         let keep = !tracks.iter().all(|t| t.kept);
         let note = keep_note(&tracks, keep);
@@ -224,6 +229,13 @@ impl Controller {
         let Some(quality) = QUALITIES.get(row) else { return };
         self.with_offline(|o| o.set_quality(row as i32));
         self.save(vec![(OFFLINE_QUALITY, quality.name())]);
+    }
+
+    /// For tracks that are opened from now on.
+    fn set_mobile_quality(&self, row: usize) {
+        let Some(quality) = QUALITIES.get(row) else { return };
+        self.with_offline(|o| o.set_mobile_quality(row as i32));
+        self.save(vec![(METERED_QUALITY, quality.name())]);
     }
 
     fn ask_to_remove_copies(&self) {
