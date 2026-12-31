@@ -100,7 +100,7 @@ component SelectionBar inherits Rectangle {
 
 export component MainWindow inherits Window {
     property <float> openness: App.player-open ? 1 : 0;
-    animate openness { duration: 280ms; easing: cubic-bezier(0.3, 0, 0.1, 1); }
+    animate openness { enabled: !Theme.calm; duration: 280ms; easing: cubic-bezier(0.3, 0, 0.1, 1); }
 
     property <Edges> safe: root.safe-area-insets;
     property <bool> wide: root.width > root.height;

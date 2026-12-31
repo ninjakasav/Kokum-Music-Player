@@ -46,7 +46,7 @@ component TimedLyrics inherits Rectangle {
     list := Flickable {
         content-height: text.preferred-height;
         // Only when `show` moves it, not while the user does.
-        animate content-y { duration: 350ms; easing: ease-out; }
+        animate content-y { enabled: !Theme.calm; duration: 350ms; easing: ease-out; }
         flicked => {
             root.following = false;
             root.centered = -1px;
@@ -79,7 +79,7 @@ component TimedLyrics inherits Rectangle {
                     vertical-alignment: center;
                     color: current ? Theme.accent : area.has-hover ? Theme.text : Theme.text.with-alpha(0.45);
                     transform-scale: current ? 1.15 : 1;
-                    animate color, transform-scale { duration: 250ms; easing: ease-out; }
+                    animate color, transform-scale { enabled: !Theme.calm; duration: 250ms; easing: ease-out; }
                 }
                 area := TouchArea {
                     mouse-cursor: pointer;

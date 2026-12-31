@@ -24,6 +24,11 @@ pub fn run_screen(playback: Playback, covers: PathBuf, begin: impl FnOnce(&Windo
     Ok(result?)
 }
 
+/// Whether the user wants no animations. Lists glide all the same.
+pub fn set_calm(calm: bool) {
+    controller::post(move |c| c.set_calm(calm));
+}
+
 /// Whether the network's data is dear. The user may come home or leave at any time.
 pub fn set_metered(playback: &Playback, metered: bool) {
     // First, because the player asks for the next track again.

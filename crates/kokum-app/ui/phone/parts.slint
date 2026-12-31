@@ -271,7 +271,7 @@ export component Toggle inherits Rectangle {
         height: 20px;
         border-radius: 10px;
         background: root.on ? Theme.on-accent : Theme.text-dim;
-        animate x { duration: 120ms; }
+        animate x { enabled: !Theme.calm; duration: 120ms; }
     }
 }
 

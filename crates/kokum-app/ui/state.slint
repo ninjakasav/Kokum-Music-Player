@@ -662,6 +662,8 @@ export global Theme {
     // For filled buttons, and what is on them.
     in property <color> accent-fill: #7c6cff;
     in property <color> on-accent: white;
+    // No animations, but lists glide; only for a phone, as Slint does the rest elsewhere.
+    in property <bool> calm;
     // How large the user wants text; only a phone's system tells.
     in-out property <float> zoom: 1;
     // Large text grows less, as it can be read anyway.

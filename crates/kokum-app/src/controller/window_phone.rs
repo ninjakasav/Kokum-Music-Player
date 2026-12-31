@@ -7,7 +7,7 @@ use std::rc::Rc;
 use slint::ComponentHandle;
 
 use super::Controller;
-use crate::{MainWindow, Page, Phone, Tab};
+use crate::{MainWindow, Page, Phone, Tab, Theme};
 
 /// Opens a page again.
 type Again = Rc<dyn Fn(&Rc<Controller>)>;
@@ -62,6 +62,13 @@ impl WindowState {
 
 #[expect(clippy::unused_self, reason = "the desktop's do something")]
 impl Controller {
+    /// Leaves out Kokum's own animations.
+    pub fn set_calm(&self, calm: bool) {
+        if let Some(ui) = self.ui.upgrade() {
+            ui.global::<Theme>().set_calm(calm);
+        }
+    }
+
     pub(super) fn connect_window(self: &Rc<Self>, ui: &MainWindow) {
         let phone = ui.global::<Phone>();
         connect!(self, phone.on_open, |c, tab| c.open_tab(tab));

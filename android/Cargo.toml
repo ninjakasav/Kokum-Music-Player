@@ -17,6 +17,8 @@ anyhow = "1"
 kokum-app = { path = "../crates/kokum-app" }
 kokum-core = { path = "../crates/kokum-core" }
 kokum-player = { path = "../crates/kokum-player" }
+# Its insides, which may change with every version: only for `motion.rs`.
+i-slint-core = { version = "=1.19.1", default-features = false }
 jni = "0.22"
 log = "0.4"
 serde_json = "1"
