@@ -3077,7 +3077,7 @@ dependencies = [
 
 [[package]]
 name = "kokum-app"
-version = "0.8.2"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "dbus",
@@ -3103,7 +3103,7 @@ dependencies = [
 
 [[package]]
 name = "kokum-core"
-version = "0.8.2"
+version = "0.9.0"
 dependencies = [
  "icu_normalizer",
  "lofty",
@@ -3121,7 +3121,7 @@ dependencies = [
 
 [[package]]
 name = "kokum-player"
-version = "0.8.2"
+version = "0.9.0"
 dependencies = [
  "kokum-core",
  "libc",
