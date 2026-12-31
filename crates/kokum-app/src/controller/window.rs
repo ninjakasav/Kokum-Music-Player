@@ -212,6 +212,13 @@ impl Controller {
         }
     }
 
+    /// Only a phone has a way back.
+    #[expect(clippy::unused_self, reason = "the phone's does something")]
+    pub(super) fn at_page(&self, _: Page) {}
+
+    #[expect(clippy::unused_self, reason = "the phone's does something")]
+    pub(super) fn opened(&self, _: impl Fn(&Rc<Self>) + 'static) {}
+
     /// Starts the animation; the window has the larger size throughout.
     pub fn set_mini(&self, mini: bool) {
         let Some(ui) = self.ui.upgrade() else { return };

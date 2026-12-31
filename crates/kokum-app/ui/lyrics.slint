@@ -101,6 +101,27 @@ component TimedLyrics inherits Rectangle {
     }
 }
 
+// The lyrics, or why there are none.
+export component LyricsText inherits Rectangle {
+    // One for each track, so that it begins at the top.
+    if Lyrics.state == LyricsState.timed: TimedLyrics { }
+    if Lyrics.state == LyricsState.plain: PlainLyrics { }
+    if Lyrics.state == LyricsState.loading: Note { text: "Looking for lyrics…"; }
+    if Lyrics.state == LyricsState.none: Note { text: App.live ? "Radio stations have no lyrics." : "No lyrics for this track."; }
+    if Lyrics.state == LyricsState.failed: VerticalLayout {
+        alignment: center;
+        spacing: 12px;
+        Note { text: Lyrics.error; }
+        HorizontalLayout {
+            alignment: center;
+            PillButton {
+                text: "Try again";
+                clicked => { Lyrics.load(); }
+            }
+        }
+    }
+}
+
 // For lyrics that are too early or too late.
 component OffsetButtons inherits HorizontalLayout {
     property <int> step: 500;
@@ -189,24 +210,5 @@ export component LyricsPage inherits VerticalLayout {
         }
     }
     if App.message != "": MessageBar { }
-    Rectangle {
-        vertical-stretch: 1;
-        // One for each track, so that it begins at the top.
-        if Lyrics.state == LyricsState.timed: TimedLyrics { }
-        if Lyrics.state == LyricsState.plain: PlainLyrics { }
-        if Lyrics.state == LyricsState.loading: Note { text: "Looking for lyrics…"; }
-        if Lyrics.state == LyricsState.none: Note { text: App.live ? "Radio stations have no lyrics." : "No lyrics for this track."; }
-        if Lyrics.state == LyricsState.failed: VerticalLayout {
-            alignment: center;
-            spacing: 12px;
-            Note { text: Lyrics.error; }
-            HorizontalLayout {
-                alignment: center;
-                PillButton {
-                    text: "Try again";
-                    clicked => { Lyrics.load(); }
-                }
-            }
-        }
-    }
+    LyricsText { vertical-stretch: 1; }
 }

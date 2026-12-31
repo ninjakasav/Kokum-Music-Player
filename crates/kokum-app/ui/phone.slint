@@ -1,51 +1,17 @@
 // The window on a phone. Colors, icons, state and most parts are the same as on the desktop.
 
-import { ListView } from "std-widgets.slint";
-import { App, Equalizer, Find, History, Lyrics, Offline, Page, Selection, Sleep, Smart, Sound, SourceItem, Sources, Stats, Theme, TrackList } from "state.slint";
-import { Art, Label, MediaRow, TextField } from "widgets.slint";
-import { NowPlaying } from "phone/now-playing.slint";
-import { AlbumTile, PlayButton, TabButton } from "phone/parts.slint";
+import { App, Equalizer, Find, History, Lyrics, Offline, Page, Selection, Sleep, Smart, Sound, SourceItem, Sources, Stats, Theme } from "state.slint";
+import { Art, IconButton, Label } from "widgets.slint";
+import { FindPage } from "phone/find.slint";
+import { HomePage } from "phone/home.slint";
+import { LibraryChoices, PageList } from "phone/lists.slint";
+import { NowPlaying, SleepSheet } from "phone/now-playing.slint";
+import { LinkButton, PlayButton, TabButton } from "phone/parts.slint";
+import { PlaylistsPage } from "phone/playlists.slint";
 import { SignIn } from "phone/sign-in.slint";
+import { Phone, PlayerView, Tab } from "phone/state.slint";
 
-export { App, Equalizer, Find, History, Lyrics, Offline, Selection, Sleep, Smart, Sound, Sources, Stats, Theme }
-
-component Grid inherits ListView {
-    in property <length> page-width;
-    property <length> space: root.page-width - 20px;
-    property <int> columns: max(2, floor(root.page-width / 170px));
-    property <length> tile: self.space / self.columns;
-    for row in ceil(App.list.length / root.columns): Rectangle {
-        height: root.tile + 42px;
-        for column in root.columns: Rectangle {
-            property <int> index: row * root.columns + column;
-            x: 10px + column * root.tile;
-            width: root.tile;
-            if self.index < App.list.length: AlbumTile {
-                item: App.list[parent.index];
-                clicked => { App.open-group(parent.index); }
-            }
-        }
-    }
-}
-
-component Rows inherits ListView {
-    callback picked();
-    for track[i] in App.list: HorizontalLayout {
-        height: 64px;
-        padding-left: 10px;
-        padding-right: 10px;
-        MediaRow {
-            art-size: 48px;
-            fill: transparent;
-            item: track;
-            current: App.has-track && track.id == App.now.id;
-            clicked => {
-                root.picked();
-                App.play(TrackList.page, i);
-            }
-        }
-    }
-}
+export { App, Equalizer, Find, History, Lyrics, Offline, Phone, Selection, Sleep, Smart, Sound, Sources, Stats, Theme }
 
 component MiniPlayer inherits Rectangle {
     border-radius: 14px;
@@ -96,18 +62,55 @@ export component MainWindow inherits Window {
     property <length> page-width: root.width - root.rail - (root.wide ? root.safe.right : 0px);
     property <length> tabs-height: root.wide ? 0px : 56px + root.safe.bottom;
     property <length> mini-height: 64px;
-    property <bool> in-album: App.page == Page.list;
     property <SourceItem> source: Sources.items[0];
     // Nothing is found because there is nothing.
-    property <bool> bare: Sources.items.length > 0 && App.list.length == 0 && App.search-text == "";
+    property <bool> bare: Sources.items.length > 0 && App.library-empty;
     // What has just happened, how far the sync is, or why there is no music.
     property <string> status: App.message != "" ? App.message : root.source.syncing || root.source.failed || root.bare ? root.source.status : "";
+
+    property <[{icon: image, label: string, tab: Tab}]> tabs: [
+        { icon: @image-url("icons/home.svg"), label: "Home", tab: Tab.home },
+        { icon: @image-url("icons/disc.svg"), label: "Library", tab: Tab.library },
+        { icon: @image-url("icons/search.svg"), label: "Search", tab: Tab.search },
+        { icon: @image-url("icons/view-list.svg"), label: "Playlists", tab: Tab.playlists },
+    ];
 
     // Text fields take the focus along when they go, and without it nothing hears the back gesture.
     property <Page> page: App.page;
     property <bool> signed-out: Sources.none;
+    property <Tab> tab: Phone.tab;
+    property <bool> deep: Phone.deep;
     changed page => { keys.focus(); }
+    changed tab => { keys.focus(); }
+    changed deep => { keys.focus(); }
     changed signed-out => { keys.focus(); }
+
+    // Lyrics are only looked for while they are shown.
+    property <bool> reading: App.player-open && Phone.player-view == PlayerView.lyrics;
+    changed reading => {
+        Lyrics.shown = root.reading;
+        Lyrics.load();
+    }
+    property <bool> player-open: App.player-open;
+    changed player-open => {
+        if !root.player-open {
+            Phone.player-view = PlayerView.cover;
+            Phone.sleep-open = false;
+        }
+    }
+    // The demo's names for these.
+    property <bool> finding: Find.shown;
+    property <bool> lists-open: App.lists-open;
+    property <bool> lyrics-shown: Lyrics.shown;
+    property <string> expanded: App.expanded;
+    changed finding => { if root.finding { Phone.open(Tab.search); } }
+    changed lists-open => { if root.lists-open { Phone.open(Tab.playlists); } }
+    changed lyrics-shown => { if root.lyrics-shown { root.show-player(PlayerView.lyrics); } }
+    changed expanded => { if root.expanded == App.queue-title { root.show-player(PlayerView.queue); } }
+    function show-player(view: PlayerView) {
+        Phone.player-view = view;
+        App.player-open = true;
+    }
 
     title: "Kokum";
     preferred-width: 411px;
@@ -120,15 +123,14 @@ export component MainWindow inherits Window {
         // Around everything: the back gesture closes what is open first.
         key-pressed(event) => {
             if event.text == Key.Back {
-                if App.player-open {
+                if Phone.sleep-open {
+                    Phone.sleep-open = false;
+                } else if App.player-open && Phone.player-view != PlayerView.cover {
+                    Phone.player-view = PlayerView.cover;
+                } else if App.player-open {
                     App.player-open = false;
-                } else if root.in-album {
-                    App.navigate(Page.albums);
-                } else if App.page != Page.tracks {
-                    App.navigate(Page.tracks);
                 } else {
-                    // Leaves the app running, as Android's own apps do.
-                    App.close();
+                    Phone.back();
                 }
                 return accept;
             }
@@ -139,34 +141,36 @@ export component MainWindow inherits Window {
             x: root.rail;
             y: root.safe.top;
             width: root.page-width;
-            height: root.height - self.y - root.tabs-height - root.mini-height - 8px - (root.wide ? root.safe.bottom : 0px);
+            height: root.height - self.y - root.tabs-height - (App.has-track ? root.mini-height + 8px : 0px) - (root.wide ? root.safe.bottom : 0px);
             VerticalLayout {
                 HorizontalLayout {
                     height: root.wide ? 48px : 60px;
-                    padding-left: 16px;
-                    padding-right: 16px;
+                    padding-left: Phone.deep ? 4px : 16px;
+                    padding-right: 10px;
+                    if Phone.deep: VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            width: 48px;
+                            icon-size: 18px;
+                            fill: transparent;
+                            icon: @image-url("icons/chevron-left.svg");
+                            label: "Back";
+                            clicked => { Phone.back(); }
+                        }
+                    }
                     Label {
-                        text: App.list-title;
+                        horizontal-stretch: 1;
+                        text: Phone.deep ? App.list-title : root.tabs[Phone.tab == Tab.home ? 0 : Phone.tab == Tab.library ? 1 : Phone.tab == Tab.search ? 2 : 3].label;
                         font-size: 24px;
                         font-weight: 700;
                     }
-                    if App.page == Page.albums && Sources.items.length > 0: TouchArea {
-                        width: 72px;
-                        accessible-role: button;
-                        accessible-label: "Sign out";
-                        clicked => { Sources.remove(Sources.items[0].id); }
-                        Label {
-                            height: 100%;
-                            width: 100%;
+                    // Until there are settings.
+                    if !Phone.deep && Phone.tab == Tab.library && Sources.items.length > 0: VerticalLayout {
+                        alignment: center;
+                        LinkButton {
                             text: "Sign out";
-                            color: Theme.text-dim;
-                            horizontal-alignment: right;
+                            clicked => { Sources.remove(Sources.items[0].id); }
                         }
-                    }
-                    if App.page == Page.tracks: Label {
-                        text: App.list.length;
-                        color: Theme.text-dim;
-                        horizontal-alignment: right;
                     }
                 }
                 if root.status != "": HorizontalLayout {
@@ -180,26 +184,18 @@ export component MainWindow inherits Window {
                         color: Theme.text-dim;
                     }
                 }
-                if App.page == Page.tracks: VerticalLayout {
-                    padding-left: 16px;
-                    padding-right: 16px;
-                    padding-bottom: 8px;
-                    TextField {
-                        height: 44px;
-                        border-radius: 22px;
-                        placeholder: "Search tracks";
-                        has-icon: true;
-                        icon: @image-url("icons/search.svg");
-                        text <=> App.search-text;
-                        edited(text) => { App.search(text); }
-                        accepted => { keys.focus(); }
+                if !Phone.deep && Phone.tab == Tab.library: LibraryChoices { }
+                Rectangle {
+                    vertical-stretch: 1;
+                    // The tabs' own pages are only hidden, so that they are as before after going back.
+                    HomePage { visible: !Phone.deep && Phone.tab == Tab.home; }
+                    PlaylistsPage { visible: !Phone.deep && Phone.tab == Tab.playlists; }
+                    FindPage {
+                        visible: !Phone.deep && Phone.tab == Tab.search;
+                        done => { keys.focus(); }
                     }
+                    if Phone.deep || Phone.tab == Tab.library: PageList { }
                 }
-                if !App.list-is-groups: Rows {
-                    // Closes the keyboard.
-                    picked => { keys.focus(); }
-                }
-                if App.list-is-groups: Grid { page-width: root.page-width; }
             }
         }
 
@@ -217,19 +213,15 @@ export component MainWindow inherits Window {
             width: root.wide ? root.rail : root.width;
             height: root.wide ? root.height : root.tabs-height;
             background: #120f1a;
-            property <[{icon: image, label: string, page: Page}]> tabs: [
-                { icon: @image-url("icons/note.svg"), label: "Tracks", page: Page.tracks },
-                { icon: @image-url("icons/disc.svg"), label: "Albums", page: Page.albums },
-            ];
-            for entry[i] in self.tabs: TabButton {
-                x: root.wide ? root.safe.left + 8px : i * root.width / 2;
-                y: root.wide ? root.height / 2 + (i - 1) * 64px : 0px;
-                width: root.wide ? 64px : root.width / 2;
+            for entry[i] in root.tabs: TabButton {
+                x: root.wide ? root.safe.left + 8px : i * root.width / 4;
+                y: root.wide ? root.height / 2 + (i - 2) * 64px : 0px;
+                width: root.wide ? 64px : root.width / 4;
                 height: 56px;
                 icon: entry.icon;
                 label: entry.label;
-                current: App.page == entry.page || (root.in-album && entry.page == Page.albums);
-                clicked => { App.navigate(entry.page); }
+                current: Phone.tab == entry.tab;
+                clicked => { Phone.open(entry.tab); }
             }
         }
 
@@ -241,6 +233,7 @@ export component MainWindow inherits Window {
             safe: root.safe;
             close => { App.player-open = false; }
         }
+        if Phone.sleep-open: SleepSheet { safe: root.safe; }
         if Sources.none: SignIn { safe: root.safe; }
     }
     init => { keys.focus(); }

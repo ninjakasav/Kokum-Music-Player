@@ -146,6 +146,8 @@ export component Slider inherits Rectangle {
     in property <bool> enabled: true;
     // Report while dragging, not only at the end.
     in property <bool> live;
+    // How high the part is that can be touched. Fingers need more than a pointer.
+    in property <length> reach: 20px;
     callback moved(float);
 
     property <float> shown: area.pressed ? area.at : root.value.clamp(0, 1);
@@ -181,8 +183,8 @@ export component Slider inherits Rectangle {
     }
     area := TouchArea {
         property <float> at: (self.mouse-x / self.width).clamp(0, 1);
-        y: -4px;
-        height: 20px;
+        y: (root.height - self.height) / 2;
+        height: root.reach;
         enabled: root.enabled;
         moved => { if root.live { root.moved(self.at); } }
         pointer-event(e) => {

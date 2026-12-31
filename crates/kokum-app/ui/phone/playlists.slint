@@ -1,0 +1,42 @@
+import { App, Smart, Theme } from "../state.slint";
+import { Label, MediaRow } from "../widgets.slint";
+import { RowsHeading } from "parts.slint";
+
+component EntryRow inherits MediaRow {
+    height: 64px;
+    art-size: 48px;
+    fill: transparent;
+}
+
+// Playlists, those made of rules, and radio stations.
+export component PlaylistsPage inherits Flickable {
+    content-height: max(root.height, content.preferred-height);
+    content := VerticalLayout {
+        width: root.width;
+        alignment: start;
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-bottom: 8px;
+        for item in App.playlists: EntryRow {
+            item: item;
+            clicked => { App.open-playlist(item.id); }
+        }
+        if Smart.playlists.length > 0: RowsHeading { text: "Smart Playlists"; }
+        for item in Smart.playlists: EntryRow {
+            item: item;
+            clicked => { Smart.open(item.id); }
+        }
+        if App.stations.length > 0: RowsHeading { text: "Radio Stations"; }
+        for item[i] in App.stations: EntryRow {
+            item: item;
+            current: App.has-track && App.now.id == item.id;
+            clicked => { App.play-station(i); }
+        }
+        if App.playlists.length + Smart.playlists.length + App.stations.length == 0: Label {
+            height: 64px;
+            text: "No playlists or radio stations yet.";
+            horizontal-alignment: center;
+            color: Theme.text-dim;
+        }
+    }
+}

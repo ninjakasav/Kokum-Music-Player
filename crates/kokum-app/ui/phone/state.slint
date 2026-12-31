@@ -1,0 +1,24 @@
+// What only the phone's window and Rust share.
+
+export enum Tab { home, library, search, playlists }
+
+// What Now Playing shows above the controls.
+export enum PlayerView { cover, queue, lyrics }
+
+export global Phone {
+    in property <Tab> tab;
+    // Something is open that was reached from the tab's own page.
+    in property <bool> deep;
+    callback open(Tab);
+    // To the page before, to Home, or out of the app.
+    callback back();
+
+    // How far the page's list is scrolled.
+    in-out property <length> scrolled;
+    // Where the next list begins: not at its top after going back.
+    in property <length> scroll-to;
+
+    in-out property <PlayerView> player-view;
+    // The sleep timer's choices are shown.
+    in-out property <bool> sleep-open;
+}

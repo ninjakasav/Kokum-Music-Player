@@ -11,7 +11,7 @@ use slint::Window;
 
 use crate::Page;
 
-pub const FIRST_PAGE: Page = Page::Tracks;
+pub const FIRST_PAGE: Page = Page::Home;
 /// No page has the visualizer, and it would cost power.
 pub const DRAWS_LEVELS: bool = false;
 /// Screens come and go, and each would sync. In seconds.

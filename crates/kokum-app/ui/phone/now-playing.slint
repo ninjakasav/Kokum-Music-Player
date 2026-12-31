@@ -1,6 +1,176 @@
-import { App, Item, Theme } from "../state.slint";
-import { Art, IconButton, Label, Slider } from "../widgets.slint";
-import { PlayButton } from "parts.slint";
+import { ListView } from "std-widgets.slint";
+import { App, Item, RepeatMode, Sleep, SleepUntil, Theme, TrackList } from "../state.slint";
+import { LyricsText } from "../lyrics.slint";
+import { Art, IconButton, Label, MediaRow, Slider, TrackLinks } from "../widgets.slint";
+import { PlayButton, Sheet, SheetRow, SwitchButton } from "parts.slint";
+import { Phone, PlayerView } from "state.slint";
+
+component SkipButton inherits VerticalLayout {
+    in property <image> icon;
+    in property <string> label;
+    callback clicked();
+    alignment: center;
+    IconButton {
+        width: 52px;
+        icon-size: 20px;
+        icon: root.icon;
+        label: root.label;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Queue inherits VerticalLayout {
+    if App.autoplay-note != "": Label {
+        height: 24px;
+        text: App.autoplay-note;
+        horizontal-alignment: center;
+        font-size: 12px;
+        color: Theme.text-dim;
+    }
+    ListView {
+        for item[i] in App.queue: HorizontalLayout {
+            height: 64px;
+            padding-left: 10px;
+            padding-right: 10px;
+            MediaRow {
+                art-size: 48px;
+                fill: transparent;
+                item: item;
+                // The queue begins with what is playing.
+                current: App.has-track && i == 0;
+                clicked => { App.play(TrackList.queue, i); }
+            }
+        }
+    }
+}
+
+// What is playing and what can be done with it.
+component Controls inherits VerticalLayout {
+    spacing: 8px;
+    VerticalLayout {
+        Label {
+            text: App.now.title;
+            font-size: 22px;
+            font-weight: 600;
+        }
+        // As high as a finger needs for the links.
+        TrackLinks {
+            height: 48px;
+            item: App.now;
+            show-album: true;
+            size: 15px;
+        }
+    }
+    VerticalLayout {
+        spacing: 6px;
+        Slider {
+            label: "Position";
+            reach: 48px;
+            value: App.position-ms / max(App.duration-ms, 1);
+            enabled: !App.live;
+            moved(to) => { App.seek(to * App.duration-ms); }
+        }
+        HorizontalLayout {
+            Label { text: App.position-text; color: Theme.text-dim; }
+            Label {
+                text: App.live ? "" : App.duration-text;
+                color: Theme.text-dim;
+                horizontal-alignment: right;
+            }
+        }
+    }
+    HorizontalLayout {
+        alignment: center;
+        spacing: 24px;
+        SkipButton {
+            icon: @image-url("../icons/previous.svg");
+            label: "Previous";
+            clicked => { App.previous(); }
+        }
+        PlayButton {
+            width: 72px;
+            playing: App.playing;
+            loading: App.loading;
+            clicked => { App.toggle(); }
+        }
+        SkipButton {
+            icon: @image-url("../icons/next.svg");
+            label: "Next";
+            clicked => { App.next(); }
+        }
+    }
+    HorizontalLayout {
+        alignment: space-between;
+        SwitchButton {
+            icon: @image-url("../icons/heart-small.svg");
+            enabled: App.has-track && !App.live;
+            on: App.now.favorite;
+            label: self.on ? "Remove from favorites" : "Add to favorites";
+            clicked => { App.toggle-favorite(); }
+        }
+        SwitchButton {
+            icon: @image-url("../icons/shuffle.svg");
+            on: App.shuffle;
+            label: self.on ? "Shuffle on" : "Shuffle off";
+            clicked => { App.toggle-shuffle(); }
+        }
+        SwitchButton {
+            icon: @image-url("../icons/repeat.svg");
+            caption: App.repeat == RepeatMode.one ? "1" : "";
+            on: App.repeat != RepeatMode.off;
+            label: App.repeat == RepeatMode.off ? "Repeat off" : App.repeat == RepeatMode.all ? "Repeat all" : "Repeat one";
+            clicked => { App.cycle-repeat(); }
+        }
+        SwitchButton {
+            icon: @image-url("../icons/mic.svg");
+            on: Phone.player-view == PlayerView.lyrics;
+            enabled: self.on || !App.live;
+            label: self.on ? "Hide the lyrics" : "Show the lyrics";
+            clicked => { Phone.player-view = self.on ? PlayerView.cover : PlayerView.lyrics; }
+        }
+        SwitchButton {
+            icon: @image-url("../icons/view-list.svg");
+            on: Phone.player-view == PlayerView.queue;
+            label: self.on ? "Hide the queue" : "Show the queue";
+            clicked => { Phone.player-view = self.on ? PlayerView.cover : PlayerView.queue; }
+        }
+    }
+}
+
+export component SleepSheet inherits Sheet {
+    title: Sleep.text == "" ? "Sleep timer" : "Sleep timer: " + Sleep.text;
+    close => { Phone.sleep-open = false; }
+    if Sleep.text != "": SheetRow {
+        text: "Turn off";
+        clicked => {
+            Sleep.until(SleepUntil.off);
+            root.close();
+        }
+    }
+    for minutes in [15, 30, 45, 60]: SheetRow {
+        text: "In " + minutes + " minutes";
+        clicked => {
+            Sleep.after-minutes(minutes);
+            root.close();
+        }
+    }
+    SheetRow {
+        text: "At the end of the track";
+        enabled: App.has-track && !App.live;
+        clicked => {
+            Sleep.until(SleepUntil.track);
+            root.close();
+        }
+    }
+    SheetRow {
+        text: "At the end of the album";
+        enabled: App.has-track && !App.live && App.now.album != "";
+        clicked => {
+            Sleep.until(SleepUntil.album);
+            root.close();
+        }
+    }
+}
 
 export component NowPlaying inherits Rectangle {
     property <Item> track: App.now;
@@ -8,9 +178,11 @@ export component NowPlaying inherits Rectangle {
     in property <Edges> safe;
     callback close();
 
-    property <length> cover: root.wide
-        ? min(root.height - root.safe.top - root.safe.bottom - 48px, root.width * 0.4)
-        : min(root.width - 48px, root.height * 0.45);
+    property <length> bar: 56px;
+    // Above the controls, or left of them.
+    property <length> view-width: root.wide ? (root.width - root.safe.left - root.safe.right) * 0.45 : root.width;
+    property <length> view-height: root.height - root.safe.top - root.bar - root.safe.bottom
+        - (root.wide ? 8px : controls.preferred-height + 20px);
 
     background: #171320;
     // Nothing behind it is touched.
@@ -22,91 +194,52 @@ export component NowPlaying inherits Rectangle {
         handle-swipe-down: true;
         swiped => { root.close(); }
 
-        Art {
-            x: root.wide ? root.safe.left + 68px : (root.width - self.width) / 2;
-            y: root.wide ? (root.height - self.height) / 2 : root.safe.top + 64px;
-            width: root.cover;
-            height: root.cover;
-            radius: 20px;
-            item: root.track;
+        Rectangle {
+            x: root.wide ? root.safe.left : 0px;
+            y: root.safe.top + root.bar;
+            width: root.view-width;
+            height: root.view-height;
+            clip: true;
+            if Phone.player-view == PlayerView.cover: Art {
+                width: min(parent.width - 48px, parent.height - 16px);
+                height: self.width;
+                radius: 20px;
+                item: root.track;
+            }
+            if Phone.player-view == PlayerView.queue: Queue { }
+            if Phone.player-view == PlayerView.lyrics: LyricsText { }
         }
-        VerticalLayout {
-            x: root.wide ? root.safe.left + root.cover + 92px : 24px;
-            y: root.wide ? 0px : root.safe.top + 64px + root.cover;
+        controls := Controls {
+            x: root.wide ? root.safe.left + root.view-width + 24px : 24px;
+            y: root.wide ? max(0px, (root.height - self.height) / 2) : root.height - root.safe.bottom - 12px - self.height;
             width: root.width - self.x - 24px - (root.wide ? root.safe.right : 0px);
-            height: root.height - self.y - root.safe.bottom;
-            alignment: center;
-            spacing: 20px;
-            VerticalLayout {
-                spacing: 4px;
-                Label {
-                    text: root.track.title;
-                    font-size: 22px;
-                    font-weight: 600;
-                }
-                Label {
-                    text: root.track.subtitle;
-                    font-size: 15px;
-                    color: Theme.text-dim;
-                }
-            }
-            VerticalLayout {
-                spacing: 6px;
-                Slider {
-                    label: "Position";
-                    value: App.position-ms / max(App.duration-ms, 1);
-                    enabled: !App.live;
-                    moved(to) => { App.seek(to * App.duration-ms); }
-                }
-                HorizontalLayout {
-                    Label { text: App.position-text; color: Theme.text-dim; }
-                    Label {
-                        text: App.live ? "" : App.duration-text;
-                        color: Theme.text-dim;
-                        horizontal-alignment: right;
-                    }
-                }
-            }
-            HorizontalLayout {
-                alignment: center;
-                spacing: 24px;
-                VerticalLayout {
-                    alignment: center;
-                    IconButton {
-                        width: 52px;
-                        icon-size: 20px;
-                        icon: @image-url("../icons/previous.svg");
-                        label: "Previous";
-                        clicked => { App.previous(); }
-                    }
-                }
-                PlayButton {
-                    width: 72px;
-                    playing: App.playing;
-                    loading: App.loading;
-                    clicked => { App.toggle(); }
-                }
-                VerticalLayout {
-                    alignment: center;
-                    IconButton {
-                        width: 52px;
-                        icon-size: 20px;
-                        icon: @image-url("../icons/next.svg");
-                        label: "Next";
-                        clicked => { App.next(); }
-                    }
-                }
-            }
+            height: self.preferred-height;
         }
     }
-    IconButton {
-        x: root.safe.left + (root.wide ? 10px : 12px);
-        y: root.safe.top + 8px;
-        width: 48px;
-        icon-size: 20px;
-        fill: transparent;
-        icon: @image-url("../icons/chevron-down.svg");
-        label: "Close Now Playing";
-        clicked => { root.close(); }
+    HorizontalLayout {
+        x: root.safe.left + 8px;
+        y: root.safe.top + 4px;
+        width: (root.wide ? root.view-width : root.width) - 16px;
+        height: 48px;
+        IconButton {
+            width: 48px;
+            icon-size: 20px;
+            fill: transparent;
+            icon: @image-url("../icons/chevron-down.svg");
+            label: "Close Now Playing";
+            clicked => { root.close(); }
+        }
+        Label {
+            horizontal-stretch: 1;
+            text: Phone.player-view == PlayerView.queue ? "Queue" : Phone.player-view == PlayerView.lyrics ? "Lyrics" : Sleep.text;
+            horizontal-alignment: center;
+            color: Theme.text-dim;
+        }
+        SwitchButton {
+            icon: @image-url("../icons/moon.svg");
+            on: Sleep.text != "";
+            label: self.on ? "Sleep timer: " + Sleep.text : "Sleep timer";
+            clicked => { Phone.sleep-open = true; }
+        }
     }
 }
