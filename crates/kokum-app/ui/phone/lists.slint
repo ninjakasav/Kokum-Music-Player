@@ -1,9 +1,8 @@
 // The page's list, as rows or as covers.
 
 import { ListView } from "std-widgets.slint";
-import { App, ArtistTab, Item, Page, TrackList } from "../state.slint";
-import { MediaRow } from "../widgets.slint";
-import { AlbumTile, Choice, Choices } from "parts.slint";
+import { App, ArtistTab, Item, Page, Selection, TrackList } from "../state.slint";
+import { AlbumTile, Choice, Choices, Row } from "parts.slint";
 import { Phone } from "state.slint";
 
 // Lets a list begin at its top, or where it was left. The list itself has to be a `ListView`.
@@ -33,6 +32,7 @@ component Covers inherits Rectangle {
                 if self.index < App.list.length: AlbumTile {
                     item: App.list[parent.index];
                     clicked => { App.open-group(parent.index); }
+                    held => { Phone.album-menu(self.item, parent.index); }
                 }
             }
         }
@@ -46,14 +46,23 @@ component Rows inherits Rectangle {
             height: 64px;
             padding-left: 10px;
             padding-right: 10px;
-            MediaRow {
-                art-size: 48px;
-                fill: transparent;
+            Row {
                 item: item;
                 show-plays: !App.list-is-groups;
                 current: !App.list-is-groups && App.has-track && item.id == App.now.id;
                 clicked => {
-                    if App.list-is-groups { App.open-group(i); } else { App.play(TrackList.page, i); }
+                    if App.list-is-groups {
+                        App.open-group(i);
+                    } else if Selection.count > 0 {
+                        Selection.toggle(TrackList.page, i);
+                    } else {
+                        App.play(TrackList.page, i);
+                    }
+                }
+                held => {
+                    if !App.list-is-groups {
+                        if Selection.count > 0 { Selection.toggle(TrackList.page, i); } else { Phone.track-menu(item, i); }
+                    }
                 }
             }
         }

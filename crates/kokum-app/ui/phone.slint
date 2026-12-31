@@ -1,37 +1,44 @@
 // The window on a phone. Colors, icons, state and most parts are the same as on the desktop.
 
-import { App, Equalizer, Find, History, Lyrics, Offline, Page, Selection, Sleep, Smart, Sound, SourceItem, Sources, Stats, Theme } from "state.slint";
+import { App, Dialog, Equalizer, Find, History, Item, Lyrics, Offline, Page, Selection, Sleep, Smart, Sound, SourceItem, Sources, Stats, Theme } from "state.slint";
 import { Art, IconButton, Label } from "widgets.slint";
+import { PhoneDialog } from "phone/dialog.slint";
 import { FindPage } from "phone/find.slint";
 import { HomePage } from "phone/home.slint";
 import { LibraryChoices, PageList } from "phone/lists.slint";
-import { NowPlaying, SleepSheet } from "phone/now-playing.slint";
+import { NowPlaying } from "phone/now-playing.slint";
 import { LinkButton, PlayButton, TabButton } from "phone/parts.slint";
 import { PlaylistsPage } from "phone/playlists.slint";
+import { Sheets } from "phone/sheets.slint";
 import { SignIn } from "phone/sign-in.slint";
-import { Phone, PlayerView, Tab } from "phone/state.slint";
+import { Phone, PlayerView, SheetKind, Tab } from "phone/state.slint";
 
 export { App, Equalizer, Find, History, Lyrics, Offline, Phone, Selection, Sleep, Smart, Sound, Sources, Stats, Theme }
 
 component MiniPlayer inherits Rectangle {
+    // Before anything has played, the queue may wait for its first track.
+    property <Item> track: App.has-track ? App.now : App.queue[0];
     border-radius: 14px;
     background: Theme.raised;
     clip: true;
-    TouchArea { clicked => { App.player-open = true; } }
+    TouchArea {
+        enabled: App.has-track;
+        clicked => { App.player-open = true; }
+    }
     HorizontalLayout {
         padding: 8px;
         spacing: 12px;
         Art {
             width: 48px;
             radius: 8px;
-            item: App.now;
+            item: root.track;
         }
         VerticalLayout {
             alignment: center;
             spacing: 2px;
-            Label { text: App.now.title; }
+            Label { text: root.track.title; }
             Label {
-                text: App.now.subtitle;
+                text: root.track.subtitle;
                 font-size: 11px;
                 color: Theme.text-dim;
             }
@@ -52,6 +59,37 @@ component MiniPlayer inherits Rectangle {
     }
 }
 
+// Takes the small player's place while tracks are selected.
+component SelectionBar inherits Rectangle {
+    border-radius: 14px;
+    background: Theme.raised;
+    TouchArea { }
+    HorizontalLayout {
+        padding: 8px;
+        spacing: 4px;
+        IconButton {
+            width: 48px;
+            fill: transparent;
+            icon: @image-url("icons/close.svg");
+            label: "End the selection";
+            clicked => { Selection.clear(); }
+        }
+        Label {
+            horizontal-stretch: 1;
+            text: Selection.count + " selected";
+        }
+        LinkButton {
+            text: "All";
+            label: "Select all";
+            clicked => { Selection.all(); }
+        }
+        LinkButton {
+            text: "Actions";
+            clicked => { Phone.selection-menu(); }
+        }
+    }
+}
+
 export component MainWindow inherits Window {
     property <float> openness: App.player-open ? 1 : 0;
     animate openness { duration: 280ms; easing: cubic-bezier(0.3, 0, 0.1, 1); }
@@ -62,6 +100,7 @@ export component MainWindow inherits Window {
     property <length> page-width: root.width - root.rail - (root.wide ? root.safe.right : 0px);
     property <length> tabs-height: root.wide ? 0px : 56px + root.safe.bottom;
     property <length> mini-height: 64px;
+    property <bool> has-player: App.has-track || App.queue.length > 0;
     property <SourceItem> source: Sources.items[0];
     // Nothing is found because there is nothing.
     property <bool> bare: Sources.items.length > 0 && App.library-empty;
@@ -80,7 +119,14 @@ export component MainWindow inherits Window {
     property <bool> signed-out: Sources.none;
     property <Tab> tab: Phone.tab;
     property <bool> deep: Phone.deep;
-    changed page => { keys.focus(); }
+    property <string> list-title: App.list-title;
+    property <Dialog> dialog: App.dialog;
+    changed page => {
+        keys.focus();
+        Selection.clear();
+    }
+    changed list-title => { Selection.clear(); }
+    changed dialog => { if root.dialog == Dialog.none { keys.focus(); } }
     changed tab => { keys.focus(); }
     changed deep => { keys.focus(); }
     changed signed-out => { keys.focus(); }
@@ -95,7 +141,7 @@ export component MainWindow inherits Window {
     changed player-open => {
         if !root.player-open {
             Phone.player-view = PlayerView.cover;
-            Phone.sleep-open = false;
+            Phone.sheet = SheetKind.none;
         }
     }
     // The demo's names for these.
@@ -123,12 +169,16 @@ export component MainWindow inherits Window {
         // Around everything: the back gesture closes what is open first.
         key-pressed(event) => {
             if event.text == Key.Back {
-                if Phone.sleep-open {
-                    Phone.sleep-open = false;
+                if App.dialog != Dialog.none {
+                    App.dialog = Dialog.none;
+                } else if Phone.sheet != SheetKind.none {
+                    Phone.sheet = SheetKind.none;
                 } else if App.player-open && Phone.player-view != PlayerView.cover {
                     Phone.player-view = PlayerView.cover;
                 } else if App.player-open {
                     App.player-open = false;
+                } else if Selection.count > 0 {
+                    Selection.clear();
                 } else {
                     Phone.back();
                 }
@@ -141,7 +191,7 @@ export component MainWindow inherits Window {
             x: root.rail;
             y: root.safe.top;
             width: root.page-width;
-            height: root.height - self.y - root.tabs-height - (App.has-track ? root.mini-height + 8px : 0px) - (root.wide ? root.safe.bottom : 0px);
+            height: root.height - self.y - root.tabs-height - (root.has-player || Selection.count > 0 ? root.mini-height + 8px : 0px) - (root.wide ? root.safe.bottom : 0px);
             VerticalLayout {
                 HorizontalLayout {
                     height: root.wide ? 48px : 60px;
@@ -163,6 +213,17 @@ export component MainWindow inherits Window {
                         text: Phone.deep ? App.list-title : root.tabs[Phone.tab == Tab.home ? 0 : Phone.tab == Tab.library ? 1 : Phone.tab == Tab.search ? 2 : 3].label;
                         font-size: 24px;
                         font-weight: 700;
+                    }
+                    if !Phone.deep && Phone.tab == Tab.playlists: VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            width: 48px;
+                            icon-size: 18px;
+                            fill: transparent;
+                            icon: @image-url("icons/plus.svg");
+                            label: "Add a playlist or station";
+                            clicked => { Phone.sheet = SheetKind.add; }
+                        }
                     }
                     // Until there are settings.
                     if !Phone.deep && Phone.tab == Tab.library && Sources.items.length > 0: VerticalLayout {
@@ -199,7 +260,14 @@ export component MainWindow inherits Window {
             }
         }
 
-        if App.has-track: MiniPlayer {
+        if root.has-player && Selection.count == 0: MiniPlayer {
+            x: root.rail + 8px;
+            y: root.height - root.tabs-height - (root.wide ? root.safe.bottom : 0px) - self.height - 4px;
+            width: root.page-width - 16px;
+            height: root.mini-height;
+        }
+
+        if Selection.count > 0: SelectionBar {
             x: root.rail + 8px;
             y: root.height - root.tabs-height - (root.wide ? root.safe.bottom : 0px) - self.height - 4px;
             width: root.page-width - 16px;
@@ -233,7 +301,8 @@ export component MainWindow inherits Window {
             safe: root.safe;
             close => { App.player-open = false; }
         }
-        if Phone.sleep-open: SleepSheet { safe: root.safe; }
+        if Phone.sheet != SheetKind.none: Sheets { safe: root.safe; }
+        if App.dialog != Dialog.none: PhoneDialog { safe: root.safe; }
         if Sources.none: SignIn { safe: root.safe; }
     }
     init => { keys.focus(); }

@@ -2,7 +2,29 @@
 
 import { LoadingRing } from "../loading.slint";
 import { Item, Theme } from "../state.slint";
-import { Art, IconButton, Label } from "../widgets.slint";
+import { Art, IconButton, Label, MediaRow } from "../widgets.slint";
+
+// Tells a short touch from a long one. Goes over what is touched.
+export component HoldArea inherits TouchArea {
+    callback tapped();
+    callback held();
+    // The finger is still there, but it has had its effect.
+    property <bool> done;
+    pointer-event(event) => {
+        if event.kind == PointerEventKind.down { root.done = false; }
+    }
+    clicked => {
+        if !root.done { root.tapped(); }
+    }
+    Timer {
+        interval: 450ms;
+        running: root.pressed && !root.done;
+        triggered => {
+            root.done = true;
+            root.held();
+        }
+    }
+}
 
 export component TabButton inherits Rectangle {
     in property <image> icon;
@@ -40,10 +62,12 @@ export component TabButton inherits Rectangle {
 
 export component AlbumTile inherits Rectangle {
     in property <Item> item;
-    callback clicked <=> area.clicked;
+    callback clicked <=> area.tapped;
+    callback held <=> area.held;
     accessible-role: button;
     accessible-label: root.item.title;
-    area := TouchArea { }
+    accessible-action-default => { root.clicked(); }
+    area := HoldArea { }
     VerticalLayout {
         padding: 6px;
         spacing: 2px;
@@ -182,6 +206,7 @@ export component SwitchButton inherits IconButton {
 // Rises from the bottom, over everything. A touch beside it closes it.
 export component Sheet inherits Rectangle {
     in property <string> title;
+    in property <string> subtitle;
     in property <Edges> safe;
     callback close();
     background: #00000080;
@@ -203,9 +228,18 @@ export component Sheet inherits Rectangle {
                 alignment: start;
                 padding-top: 12px;
                 padding-bottom: root.safe.bottom + 12px;
-                HorizontalLayout {
+                VerticalLayout {
                     padding-left: 24px;
-                    Heading { text: root.title; }
+                    padding-right: 24px;
+                    Heading {
+                        height: root.subtitle == "" ? 48px : 28px;
+                        text: root.title;
+                    }
+                    if root.subtitle != "": Label {
+                        height: 28px;
+                        text: root.subtitle;
+                        color: Theme.text-dim;
+                    }
                 }
                 @children
             }
@@ -233,4 +267,23 @@ export component SheetRow inherits Rectangle {
         }
     }
     area := TouchArea { enabled: root.enabled; }
+}
+
+// A track or anything else in a list.
+export component Row inherits Rectangle {
+    in property <Item> item <=> row.item;
+    in property <bool> current <=> row.current;
+    in property <bool> show-plays <=> row.show-plays;
+    in property <bool> show-detail <=> row.show-detail;
+    callback clicked();
+    callback held <=> area.held;
+    height: 64px;
+    row := MediaRow {
+        height: 100%;
+        art-size: 48px;
+        fill: transparent;
+        // From a screen reader.
+        clicked => { root.clicked(); }
+    }
+    area := HoldArea { tapped => { root.clicked(); } }
 }

@@ -1,9 +1,14 @@
 // What only the phone's window and Rust share.
 
+import { Entry, Item, OfflineState } from "../state.slint";
+
 export enum Tab { home, library, search, playlists }
 
 // What Now Playing shows above the controls.
 export enum PlayerView { cover, queue, lyrics }
+
+// What has risen from the bottom.
+export enum SheetKind { none, sleep, track, album, entry, playlists, add }
 
 export global Phone {
     in property <Tab> tab;
@@ -19,6 +24,40 @@ export global Phone {
     in property <length> scroll-to;
 
     in-out property <PlayerView> player-view;
-    // The sleep timer's choices are shown.
-    in-out property <bool> sleep-open;
+
+    in-out property <SheetKind> sheet;
+    // What the sheet is for.
+    in-out property <Item> item;
+    in-out property <Entry> entry;
+    // Its place in the page's list; -1 if it isn't there.
+    in-out property <int> row;
+    // Instead of one track, all that are selected.
+    in-out property <bool> many;
+
+    public function track-menu(item: Item, row: int) {
+        // Radio stations are no tracks.
+        if item.id > 0 {
+            self.item = item;
+            self.row = row;
+            self.many = false;
+            self.sheet = SheetKind.track;
+        }
+    }
+    public function selection-menu() {
+        self.many = true;
+        self.sheet = SheetKind.track;
+    }
+    public function album-menu(item: Item, row: int) {
+        // There is nothing to choose for music that is here anyway.
+        if item.offline != OfflineState.local {
+            self.item = item;
+            self.row = row;
+            self.sheet = SheetKind.album;
+        }
+    }
+    public function entry-menu(entry: Entry, item: Item) {
+        self.entry = entry;
+        self.item = item;
+        self.sheet = SheetKind.entry;
+    }
 }

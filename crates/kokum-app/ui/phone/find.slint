@@ -1,6 +1,7 @@
 import { Find, Theme } from "../state.slint";
-import { Label, MediaRow, TextField } from "../widgets.slint";
-import { RowsHeading } from "parts.slint";
+import { Label, TextField } from "../widgets.slint";
+import { Row, RowsHeading } from "parts.slint";
+import { Phone } from "state.slint";
 
 // One search for everything.
 export component FindPage inherits VerticalLayout {
@@ -42,14 +43,15 @@ export component FindPage inherits VerticalLayout {
             }
             for section in Find.sections: VerticalLayout {
                 RowsHeading { text: section.title; }
-                for item[i] in section.items: MediaRow {
-                    height: 64px;
-                    art-size: 48px;
-                    fill: transparent;
+                for item[i] in section.items: Row {
                     item: item;
                     clicked => {
                         root.done();
                         Find.open(section.first + i);
+                    }
+                    held => {
+                        root.done();
+                        if section.tracks { Phone.track-menu(item, -1); }
                     }
                 }
             }

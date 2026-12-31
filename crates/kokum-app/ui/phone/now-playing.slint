@@ -1,9 +1,9 @@
 import { ListView } from "std-widgets.slint";
-import { App, Item, RepeatMode, Sleep, SleepUntil, Theme, TrackList } from "../state.slint";
+import { App, Item, RepeatMode, Sleep, Theme, TrackList } from "../state.slint";
 import { LyricsText } from "../lyrics.slint";
-import { Art, IconButton, Label, MediaRow, Slider, TrackLinks } from "../widgets.slint";
-import { PlayButton, Sheet, SheetRow, SwitchButton } from "parts.slint";
-import { Phone, PlayerView } from "state.slint";
+import { Art, IconButton, Label, Slider, TrackLinks } from "../widgets.slint";
+import { HoldArea, PlayButton, Row, SwitchButton } from "parts.slint";
+import { Phone, PlayerView, SheetKind } from "state.slint";
 
 component SkipButton inherits VerticalLayout {
     in property <image> icon;
@@ -32,13 +32,12 @@ component Queue inherits VerticalLayout {
             height: 64px;
             padding-left: 10px;
             padding-right: 10px;
-            MediaRow {
-                art-size: 48px;
-                fill: transparent;
+            Row {
                 item: item;
                 // The queue begins with what is playing.
                 current: App.has-track && i == 0;
                 clicked => { App.play(TrackList.queue, i); }
+                held => { Phone.track-menu(item, -1); }
             }
         }
     }
@@ -137,41 +136,6 @@ component Controls inherits VerticalLayout {
     }
 }
 
-export component SleepSheet inherits Sheet {
-    title: Sleep.text == "" ? "Sleep timer" : "Sleep timer: " + Sleep.text;
-    close => { Phone.sleep-open = false; }
-    if Sleep.text != "": SheetRow {
-        text: "Turn off";
-        clicked => {
-            Sleep.until(SleepUntil.off);
-            root.close();
-        }
-    }
-    for minutes in [15, 30, 45, 60]: SheetRow {
-        text: "In " + minutes + " minutes";
-        clicked => {
-            Sleep.after-minutes(minutes);
-            root.close();
-        }
-    }
-    SheetRow {
-        text: "At the end of the track";
-        enabled: App.has-track && !App.live;
-        clicked => {
-            Sleep.until(SleepUntil.track);
-            root.close();
-        }
-    }
-    SheetRow {
-        text: "At the end of the album";
-        enabled: App.has-track && !App.live && App.now.album != "";
-        clicked => {
-            Sleep.until(SleepUntil.album);
-            root.close();
-        }
-    }
-}
-
 export component NowPlaying inherits Rectangle {
     property <Item> track: App.now;
     in property <bool> wide;
@@ -205,6 +169,7 @@ export component NowPlaying inherits Rectangle {
                 height: self.width;
                 radius: 20px;
                 item: root.track;
+                HoldArea { held => { Phone.track-menu(root.track, -1); } }
             }
             if Phone.player-view == PlayerView.queue: Queue { }
             if Phone.player-view == PlayerView.lyrics: LyricsText { }
@@ -239,7 +204,7 @@ export component NowPlaying inherits Rectangle {
             icon: @image-url("../icons/moon.svg");
             on: Sleep.text != "";
             label: self.on ? "Sleep timer: " + Sleep.text : "Sleep timer";
-            clicked => { Phone.sleep-open = true; }
+            clicked => { Phone.sheet = SheetKind.sleep; }
         }
     }
 }

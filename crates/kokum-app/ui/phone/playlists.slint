@@ -1,12 +1,7 @@
-import { App, Smart, Theme } from "../state.slint";
-import { Label, MediaRow } from "../widgets.slint";
-import { RowsHeading } from "parts.slint";
-
-component EntryRow inherits MediaRow {
-    height: 64px;
-    art-size: 48px;
-    fill: transparent;
-}
+import { App, Entry, Smart, Theme } from "../state.slint";
+import { Label } from "../widgets.slint";
+import { Row, RowsHeading } from "parts.slint";
+import { Phone } from "state.slint";
 
 // Playlists, those made of rules, and radio stations.
 export component PlaylistsPage inherits Flickable {
@@ -17,20 +12,23 @@ export component PlaylistsPage inherits Flickable {
         padding-left: 10px;
         padding-right: 10px;
         padding-bottom: 8px;
-        for item in App.playlists: EntryRow {
+        for item in App.playlists: Row {
             item: item;
             clicked => { App.open-playlist(item.id); }
+            held => { Phone.entry-menu(Entry.playlist, item); }
         }
         if Smart.playlists.length > 0: RowsHeading { text: "Smart Playlists"; }
-        for item in Smart.playlists: EntryRow {
+        for item in Smart.playlists: Row {
             item: item;
             clicked => { Smart.open(item.id); }
+            held => { Phone.entry-menu(Entry.smart, item); }
         }
         if App.stations.length > 0: RowsHeading { text: "Radio Stations"; }
-        for item[i] in App.stations: EntryRow {
+        for item[i] in App.stations: Row {
             item: item;
             current: App.has-track && App.now.id == item.id;
             clicked => { App.play-station(i); }
+            held => { Phone.entry-menu(Entry.station, item); }
         }
         if App.playlists.length + Smart.playlists.length + App.stations.length == 0: Label {
             height: 64px;

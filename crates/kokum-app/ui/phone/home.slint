@@ -1,6 +1,6 @@
 import { App } from "../state.slint";
-import { MediaRow } from "../widgets.slint";
-import { AlbumTile, Heading, LinkButton } from "parts.slint";
+import { AlbumTile, Heading, LinkButton, Row } from "parts.slint";
+import { Phone } from "state.slint";
 
 // Recent albums side by side, and a few tracks of each section.
 export component HomePage inherits Flickable {
@@ -44,15 +44,13 @@ export component HomePage inherits Flickable {
                     clicked => { App.see-all(s); }
                 }
             }
-            for i in min(section.items.length, 4): MediaRow {
-                height: 64px;
-                art-size: 48px;
-                fill: transparent;
+            for i in min(section.items.length, 4): Row {
                 item: section.items[i];
                 show-plays: section.show-plays;
                 show-detail: !section.show-plays;
                 current: App.has-track && self.item.id == App.now.id;
                 clicked => { App.play-in-section(s, i); }
+                held => { Phone.track-menu(self.item, -1); }
             }
         }
     }

@@ -1,0 +1,210 @@
+// What a long press, a button or the sleep timer offers.
+
+import {
+    App, Entry, EntryAction, Item, Offline, OfflineState, Page, Selection, Sleep, SleepUntil, TrackAction, TrackList
+} from "../state.slint";
+import { Sheet, SheetRow } from "parts.slint";
+import { Phone, SheetKind } from "state.slint";
+
+component SleepSheet inherits Sheet {
+    title: Sleep.text == "" ? "Sleep timer" : "Sleep timer: " + Sleep.text;
+    if Sleep.text != "": SheetRow {
+        text: "Turn off";
+        clicked => {
+            Sleep.until(SleepUntil.off);
+            root.close();
+        }
+    }
+    for minutes in [15, 30, 45, 60]: SheetRow {
+        text: "In " + minutes + " minutes";
+        clicked => {
+            Sleep.after-minutes(minutes);
+            root.close();
+        }
+    }
+    SheetRow {
+        text: "At the end of the track";
+        enabled: App.has-track && !App.live;
+        clicked => {
+            Sleep.until(SleepUntil.track);
+            root.close();
+        }
+    }
+    SheetRow {
+        text: "At the end of the album";
+        enabled: App.has-track && !App.live && App.now.album != "";
+        clicked => {
+            Sleep.until(SleepUntil.album);
+            root.close();
+        }
+    }
+}
+
+// For one track, or for all that are selected.
+component TrackSheet inherits Sheet {
+    property <Item> item: Phone.item;
+    property <bool> many: Phone.many;
+    property <bool> favorite: root.many ? Selection.all-favorites : root.item.favorite;
+    property <bool> kept: root.many ? Selection.all-kept
+        : root.item.offline == OfflineState.kept || root.item.offline == OfflineState.marked;
+    function act(action: TrackAction) {
+        if root.many {
+            Selection.act(action);
+            Selection.clear();
+        } else {
+            App.track-action(action, root.item.id);
+        }
+        root.close();
+    }
+    title: root.many ? Selection.count + " selected" : root.item.title;
+    subtitle: root.many ? "" : root.item.subtitle;
+    SheetRow {
+        text: "Play next";
+        clicked => { root.act(TrackAction.play-next); }
+    }
+    SheetRow {
+        text: "Play last";
+        clicked => { root.act(TrackAction.play-last); }
+    }
+    SheetRow {
+        text: "Add to playlist\u{2026}";
+        clicked => { Phone.sheet = SheetKind.playlists; }
+    }
+    SheetRow {
+        text: root.favorite ? "Remove from favorites" : "Add to favorites";
+        clicked => { root.act(TrackAction.favorite); }
+    }
+    if root.many || root.item.offline != OfflineState.local: SheetRow {
+        text: !root.many && root.item.offline == OfflineState.copied ? "Kept offline with its album or playlist"
+            : root.kept ? "Stop keeping offline" : "Keep offline";
+        enabled: root.many || root.item.offline != OfflineState.copied;
+        clicked => { root.act(TrackAction.keep-offline); }
+    }
+    if !root.many && root.item.album != "": SheetRow {
+        text: "Go to album";
+        clicked => {
+            root.close();
+            App.open-album-of(root.item.id);
+        }
+    }
+    for name in root.many ? [] : root.item.artists: SheetRow {
+        text: root.item.artists.length > 1 ? "Go to " + name : "Go to artist";
+        clicked => {
+            root.close();
+            App.open-artist(name);
+        }
+    }
+    if App.page == Page.playlist && (root.many || Phone.row >= 0): SheetRow {
+        text: "Remove from this playlist";
+        clicked => { root.act(TrackAction.remove-from-playlist); }
+    }
+    if !root.many && Phone.row >= 0: SheetRow {
+        text: "Select";
+        clicked => {
+            root.close();
+            Selection.toggle(TrackList.page, Phone.row);
+        }
+    }
+}
+
+// Where the track or the selected ones go.
+component PlaylistsSheet inherits Sheet {
+    title: "Add to playlist";
+    SheetRow {
+        text: "New playlist\u{2026}";
+        clicked => {
+            root.close();
+            if Phone.many {
+                Selection.new-playlist();
+                Selection.clear();
+            } else {
+                App.new-playlist-with(Phone.item.id);
+            }
+        }
+    }
+    for playlist in App.playlists: SheetRow {
+        text: playlist.title;
+        clicked => {
+            root.close();
+            if Phone.many {
+                Selection.add-to-playlist(playlist.id);
+                Selection.clear();
+            } else {
+                App.add-to-playlist(Phone.item.id, playlist.id);
+            }
+        }
+    }
+}
+
+component AlbumSheet inherits Sheet {
+    title: Phone.item.title;
+    subtitle: Phone.item.subtitle;
+    SheetRow {
+        text: Phone.item.offline == OfflineState.kept ? "Stop keeping offline" : "Keep offline";
+        clicked => {
+            Offline.keep-group(Phone.row);
+            root.close();
+        }
+    }
+}
+
+// For a playlist, one made of rules, or a station.
+component EntrySheet inherits Sheet {
+    property <Entry> kind: Phone.entry;
+    function act(action: EntryAction) {
+        root.close();
+        App.edit(root.kind, Phone.item.id, action);
+    }
+    title: Phone.item.title;
+    subtitle: Phone.item.subtitle;
+    // Rules are edited on a computer.
+    if root.kind != Entry.smart: SheetRow {
+        text: root.kind == Entry.playlist ? "Rename\u{2026}" : "Edit\u{2026}";
+        clicked => { root.act(EntryAction.edit); }
+    }
+    if root.kind == Entry.smart: SheetRow {
+        text: "Save as playlist";
+        clicked => { root.act(EntryAction.copy); }
+    }
+    if root.kind == Entry.playlist && Phone.item.offline != OfflineState.local: SheetRow {
+        text: Phone.item.offline == OfflineState.kept ? "Stop keeping offline" : "Keep offline";
+        clicked => {
+            Offline.keep-playlist(Phone.item.id);
+            root.close();
+        }
+    }
+    SheetRow {
+        text: "Remove\u{2026}";
+        clicked => { root.act(EntryAction.remove); }
+    }
+}
+
+component AddSheet inherits Sheet {
+    title: "Add";
+    SheetRow {
+        text: "New playlist\u{2026}";
+        clicked => {
+            root.close();
+            App.new-playlist();
+        }
+    }
+    SheetRow {
+        text: "Radio station\u{2026}";
+        clicked => {
+            root.close();
+            App.new-station();
+        }
+    }
+}
+
+// The one that is open.
+export component Sheets inherits Rectangle {
+    in property <Edges> safe;
+    function close() { Phone.sheet = SheetKind.none; }
+    if Phone.sheet == SheetKind.sleep: SleepSheet { safe: root.safe; close => { root.close(); } }
+    if Phone.sheet == SheetKind.track: TrackSheet { safe: root.safe; close => { root.close(); } }
+    if Phone.sheet == SheetKind.playlists: PlaylistsSheet { safe: root.safe; close => { root.close(); } }
+    if Phone.sheet == SheetKind.album: AlbumSheet { safe: root.safe; close => { root.close(); } }
+    if Phone.sheet == SheetKind.entry: EntrySheet { safe: root.safe; close => { root.close(); } }
+    if Phone.sheet == SheetKind.add: AddSheet { safe: root.safe; close => { root.close(); } }
+}
