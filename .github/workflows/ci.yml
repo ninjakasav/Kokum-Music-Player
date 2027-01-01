@@ -44,7 +44,7 @@ jobs:
         run: |
           desktop-file-validate packaging/kokum.desktop
           appstreamcli validate --no-net packaging/flatpak/*.metainfo.xml
-          shellcheck scripts/*.sh packaging/install.sh packaging/appimage/build.sh packaging/windows/build.sh
+          shellcheck -x scripts/*.sh scripts/android/*.sh packaging/install.sh packaging/appimage/build.sh packaging/windows/build.sh
 
   windows:
     name: Linter and tests on Windows
@@ -117,6 +117,36 @@ jobs:
           name: windows-pictures
           path: pictures
           if-no-files-found: error
+
+  android:
+    name: Linter and package for Android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install tools
+        run: |
+          scripts/android/tools.sh
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy,rustfmt \
+            --target aarch64-linux-android
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: android -> ../target/android/build
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: mpv
+        with:
+          path: target/android/mpv
+          key: android-mpv-${{ hashFiles('scripts/android/mpv.sh', 'scripts/android/versions.sh', 'packaging/appimage/build.sh') }}
+      - if: steps.mpv.outputs.cache-hit != 'true'
+        run: scripts/android/mpv.sh aarch64
+      - run: cargo fmt --manifest-path android/Cargo.toml --check
+      - name: Linter
+        run: |
+          export CARGO_TARGET_DIR=$PWD/target/android/build
+          scripts/android/cargo.sh aarch64 clippy --release --locked --manifest-path "$PWD/android/Cargo.toml" -- -D warnings
+      - run: scripts/android/apk.sh aarch64
 
   oldest-rust:
     name: Oldest supported Rust

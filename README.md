@@ -5,7 +5,7 @@
 <h1 align="center">Kokum</h1>
 
 <p align="center">
-  A light, fast desktop music player for your own music:<br>
+  A light, fast music player for your own music:<br>
   local folders, network folders, Navidrome, Subsonic and Jellyfin, all in one library.
 </p>
 
@@ -13,7 +13,7 @@
 
 Kokum is a native program written in Rust, with [Slint](https://slint.dev) for the interface and
 [mpv](https://mpv.io)'s library for playback. There is no web view inside. It runs on Linux, and
-on Windows as a preview; see [Platforms](#platforms).
+on Windows and Android as a preview; see [Platforms](#platforms).
 
 **Contents:** [Features](#features) · [Install](#install) · [First steps](#first-steps) ·
 [Keyboard](#keyboard) · [Your data](#your-data) · [Platforms](#platforms) ·
@@ -42,6 +42,7 @@ on Windows as a preview; see [Platforms](#platforms).
 - One playlist can have tracks from all your sources. Each Navidrome or Subsonic server gets its own
   version, with only its tracks, and you choose for each server how playlists sync.
 - Navidrome and Subsonic can send a lower bitrate for slow connections.
+- A server with a certificate of its own works, too: Kokum shows the certificate's fingerprint, and you allow it once.
 
 ### Playback
 
@@ -93,7 +94,7 @@ on Windows as a preview; see [Platforms](#platforms).
 Get the files from the [Releases](https://github.com/ninjakasav/Kokum-Music-Player/releases) page, or
 [build them yourself](#build-from-source).
 
-They are for 64-bit Intel and AMD computers. Pick the one for your system:
+The ones for computers are for 64-bit Intel and AMD. Pick the one for your system:
 
 | System | File | Tested on |
 |---|---|---|
@@ -104,6 +105,7 @@ They are for 64-bit Intel and AMD computers. Pick the one for your system:
 | Any system with Flatpak | `.flatpak` | Arch Linux |
 | Any other Linux | `.tar.gz` | |
 | Windows 10 (1809) or newer, as a preview | `-setup.exe`, or `.zip` | Only by automated tests |
+| Android 8 or newer, as a preview | `-android-aarch64.apk` | A phone with Android 16, and the emulator with Android 17 |
 
 > [!NOTE]
 > The `.deb`, `.rpm` and `.tar.gz` need glibc 2.39 and **mpv 0.38**, or newer. Debian 12 and Ubuntu
@@ -202,6 +204,25 @@ The files aren't signed, so Windows warns that it doesn't know the publisher: ch
 Kokum draws its window with OpenGL. If it doesn't open, such as in a virtual machine, set the environment
 variable `SLINT_BACKEND` to `winit-software`.
 
+### Android (preview)
+
+Kokum for Android comes with 0.10.0. It plays from Navidrome, Subsonic and Jellyfin, needs a 64-bit ARM
+processor, which nearly every phone has, and has pages of its own, made for a phone.
+
+1. Download `kokum-…-android-aarch64.apk` on your phone and open it.
+2. Android asks whether your browser or file manager may install apps. Allow it, and go back.
+3. Open Kokum and enter your server's address, user name and password.
+
+- Google is beginning to let phones install only apps whose developers have registered with it: since
+  September 2026 in Brazil, Indonesia, Singapore and Thailand, and in 2027 everywhere. Kokum isn't registered.
+  Where that applies, Android's developer options have a way to install such apps, which takes a day once. From a
+  computer, `adb install` works without it.
+- Kokum doesn't look for updates there. Open the newer file to update; your library and settings stay.
+- If your server is in your home network, Android 17 asks whether Kokum may connect to nearby devices. Kokum
+  explains that first, and looks for nothing but your server.
+
+To remove it, uninstall it as any other app. That deletes its library, settings and offline copies, too.
+
 ### Optional
 
 - A keychain such as GNOME Keyring or KWallet, to remember the passwords of your servers
@@ -229,7 +250,8 @@ The results are in `dist/`: the archive with its installer, and the packages tha
 tools for (`makepkg`, `dpkg-dev` or `rpmbuild`). Install them as above.
 
 Two more scripts download all they need and build in a container or sandbox: `scripts/appimage.sh` (needs
-podman) and `scripts/flatpak.sh` (needs flatpak and flatpak-builder). The files for Windows are built there, by
+podman) and `scripts/flatpak.sh` (needs flatpak and flatpak-builder). For Android, run `scripts/android/mpv.sh aarch64`
+and then `scripts/android/apk.sh aarch64`; both say what they need. The files for Windows are built there, by
 `packaging/windows/build.sh`, which says what it needs.
 
 ## First steps
@@ -335,7 +357,8 @@ sync. If you delete a playlist on a server, only that server's tracks leave the 
 
 - Kokum has no account, no ads and no telemetry. It connects only to the servers and radio stations you
   add, and to GitHub if you let it look for updates.
-- Passwords are kept in your system's keychain, never in Kokum's files.
+- Passwords are kept in your system's keychain, never in Kokum's files. On Android they are encrypted with a key
+  from Android's keystore, which never leaves the phone.
 - Kokum never changes your music files.
 - Kokum remembers when you played each track. This history stays on your computer, and you can delete it
   in Settings, under General. Radio isn't in it.
@@ -397,6 +420,7 @@ The export is a JSON file for programs that correct the lyrics themselves:
 | Linux | Works. Developed and used on Arch Linux with KDE Plasma on Wayland. |
 | GNOME | Not tested. The tray icon needs an extension there. |
 | Windows | Preview. Built, installed and tested automatically, but nobody has reported using it yet. |
+| Android | Preview. Used every day on one phone with a Navidrome server, and tried in the emulator with Jellyfin. |
 | macOS | Never built or tested. The code is meant to support it, but there are no packages. |
 
 Kokum has been used with a real Navidrome library of over 14,000 tracks. On real servers, Subsonic was
@@ -413,6 +437,13 @@ automated tests. Reports about either are welcome in the
 - Jellyfin converts to at most 256 kbit/s in stereo, also for offline copies of up to 320.
 - Jellyfin's dashboard doesn't show what Kokum is playing: Jellyfin would count that as another play.
 - Playlists come from Jellyfin to Kokum, but not back: what you change about them stays in Kokum.
+
+On Android:
+
+- TalkBack can't read Kokum's pages, because Slint can't describe them to Android yet.
+- Folders on the phone can't be a source. Smart playlists can't be made there, and there is no mini player and no
+  visualizer.
+- It is made for phones, and wasn't tried on tablets.
 
 The full list of features and their state is in [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 
@@ -433,8 +464,9 @@ isn't affected.
 | `kokum-core` | Provider interface and registry, the five providers, the SQLite index, syncing |
 | `kokum-player` | Queue and gapless playback on libmpv |
 | `kokum-app` | The Slint interface (`ui/`), the controller, artwork, keychain and media keys |
+| `android/` | What only Android needs: its screen, service and permissions. A workspace of its own. |
 
-After changing a dependency, run `scripts/notices.py`. It updates `THIRD-PARTY-LICENSES.txt`, and says so
+After changing a dependency, run `scripts/notices.py`. It updates both `THIRD-PARTY-LICENSES.txt`, and says so
 if a library comes without a license text.
 
 `crates/kokum-core/tests/servers.rs` tests Kokum with a real Jellyfin and Navidrome. Those tests are only run by
@@ -448,7 +480,12 @@ GitHub checks every push, and builds all packages when something about packaging
    and add the version to the Flatpak's `metainfo.xml` in `packaging/flatpak`.
 2. Commit, then push a tag with the same version: `git tag -a v0.9.0 -m "Kokum 0.9.0"` and
    `git push origin main v0.9.0`.
-3. GitHub builds the packages and makes a **draft** release. Write its notes and publish it.
+3. GitHub builds the packages and makes a **draft** release.
+4. Run `scripts/android/sign.sh v0.9.0`. It signs the app for Android with your key and adds it to the draft.
+5. Write the release's notes and publish it.
+
+The key for Android is made once, with `scripts/android/sign.sh key`. Keep copies of it in two safe places:
+without it, nobody who has Kokum on a phone can ever update it.
 
 ### Adding a provider
 

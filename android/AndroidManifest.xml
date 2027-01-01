@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.ninjakasav.kokum.trial">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.ninjakasav.kokum">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Since Android 17, for servers at home. The user is asked. -->
@@ -13,7 +13,7 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <!-- Slint gets the back gesture as a key, which newer apps don't by default. -->
     <application
-        android:label="Kokum trial"
+        android:label="@string/name"
         android:icon="@mipmap/icon"
         android:allowBackup="false"
         android:theme="@android:style/Theme.Material.NoActionBar"
@@ -29,6 +29,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".LicensesActivity"
+            android:exported="false"
+            android:label="@string/licenses"
+            android:theme="@android:style/Theme.Material" />
         <service
             android:name=".PlaybackService"
             android:exported="false"

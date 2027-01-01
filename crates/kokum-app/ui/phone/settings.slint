@@ -221,11 +221,21 @@ export component SettingsPage inherits Flickable {
                 font-size: Theme.font(15px);
             }
             Text {
-                text: "Free software under the GNU General Public License, version 3, without any warranty.\ngithub.com/ninjakasav/Kokum-Music-Player";
+                text: "Free software under the GNU General Public License, version 3, without any warranty.";
                 font-size: Theme.font(12px);
                 wrap: word-wrap;
                 color: Theme.text-dim;
             }
+        }
+        SettingRow {
+            title: "Website";
+            value: "New versions, help and the source code: github.com/ninjakasav/Kokum-Music-Player";
+            clicked => { Phone.open-website(); }
+        }
+        SettingRow {
+            title: "Licenses";
+            value: "Of Kokum and of the software in it.";
+            clicked => { Phone.show-licenses(); }
         }
     }
 }

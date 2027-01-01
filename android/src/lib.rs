@@ -2,6 +2,7 @@
 
 #![cfg(target_os = "android")]
 
+mod about;
 mod background;
 mod bars;
 mod certificates;
@@ -16,6 +17,7 @@ mod session;
 
 use std::time::Instant;
 
+use kokum_app::phone::Wish;
 use slint::android::AndroidApp;
 
 /// Android calls this on a new thread for every new screen, possibly several times in a process.
@@ -47,7 +49,11 @@ fn run(app: &AndroidApp, started: Instant) -> anyhow::Result<()> {
     })?;
     java::begin(app);
     let session = session::open(&folder)?;
-    kokum_app::phone::on_ask_for_local_network(permission::ask_for_local_network);
+    kokum_app::phone::on_wish(|wish| match wish {
+        Wish::LocalNetwork { in_settings } => permission::ask_for_local_network(in_settings),
+        Wish::Licenses => about::show_licenses(),
+        Wish::Website => about::open_website(),
+    });
     let (playback, copier) = (session.playback.clone(), session.copier.clone());
     kokum_app::phone::run_screen(playback, copier, session.covers.clone(), |window| {
         frames::measure(window, started);

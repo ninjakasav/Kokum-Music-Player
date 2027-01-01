@@ -1,4 +1,4 @@
-package io.github.ninjakasav.kokum.trial;
+package io.github.ninjakasav.kokum;
 
 import android.app.ForegroundServiceStartNotAllowedException;
 import android.content.BroadcastReceiver;

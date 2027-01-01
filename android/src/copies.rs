@@ -8,7 +8,7 @@ use kokum_core::CopyEnd;
 use crate::java::{self, in_java, own_class};
 use crate::session;
 
-const CLASS: &str = "io.github.ninjakasav.kokum.trial.CopyService";
+const CLASS: &str = "io.github.ninjakasav.kokum.CopyService";
 
 /// Passes on what matters to Android.
 pub fn follow(news: &News) {
@@ -48,7 +48,7 @@ fn ended(again: bool) {
 }
 
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_github_ninjakasav_kokum_trial_CopyService_begin<'a>(
+extern "system" fn Java_io_github_ninjakasav_kokum_CopyService_begin<'a>(
     env: EnvUnowned<'a>,
     _: JClass<'a>,
     context: JObject<'a>,
@@ -61,7 +61,7 @@ extern "system" fn Java_io_github_ninjakasav_kokum_trial_CopyService_begin<'a>(
 }
 
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_github_ninjakasav_kokum_trial_CopyService_stop(_: EnvUnowned, _: JClass) {
+extern "system" fn Java_io_github_ninjakasav_kokum_CopyService_stop(_: EnvUnowned, _: JClass) {
     log::info!("the user stops the copying");
     // The library may be busy.
     std::thread::spawn(|| {

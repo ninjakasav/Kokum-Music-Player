@@ -15,7 +15,7 @@ use kokum_player::Event;
 use crate::java::{self, Object, in_java};
 use crate::session::{self, Session};
 
-const SERVICE: &str = "io.github.ninjakasav.kokum.trial.PlaybackService";
+const SERVICE: &str = "io.github.ninjakasav.kokum.PlaybackService";
 /// Android moves the position on by itself; it is only told when that has gone wrong.
 const TOLERANCE_MS: u64 = 1500;
 /// For the service to come up.
@@ -204,7 +204,7 @@ fn player(act: impl FnOnce(&Session)) {
 }
 
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_github_ninjakasav_kokum_trial_PlaybackService_created<'a>(
+extern "system" fn Java_io_github_ninjakasav_kokum_PlaybackService_created<'a>(
     mut env: EnvUnowned<'a>,
     _: JObject<'a>,
     service: JObject<'a>,
@@ -220,10 +220,7 @@ extern "system" fn Java_io_github_ninjakasav_kokum_trial_PlaybackService_created
 }
 
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_github_ninjakasav_kokum_trial_PlaybackService_destroyed(
-    _: EnvUnowned,
-    _: JObject,
-) {
+extern "system" fn Java_io_github_ninjakasav_kokum_PlaybackService_destroyed(_: EnvUnowned, _: JObject) {
     log::info!("the playback service is gone");
     with(|b| {
         b.service = None;
@@ -234,7 +231,7 @@ extern "system" fn Java_io_github_ninjakasav_kokum_trial_PlaybackService_destroy
 }
 
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_github_ninjakasav_kokum_trial_PlaybackService_resume<'a>(
+extern "system" fn Java_io_github_ninjakasav_kokum_PlaybackService_resume<'a>(
     env: EnvUnowned<'a>,
     _: JClass<'a>,
     context: JObject<'a>,
@@ -258,27 +255,27 @@ fn end() {
 }
 
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_github_ninjakasav_kokum_trial_PlaybackService_play(_: EnvUnowned, _: JObject) {
+extern "system" fn Java_io_github_ninjakasav_kokum_PlaybackService_play(_: EnvUnowned, _: JObject) {
     player(|s| s.playback.player().set_paused(false));
 }
 
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_github_ninjakasav_kokum_trial_PlaybackService_pause(_: EnvUnowned, _: JObject) {
+extern "system" fn Java_io_github_ninjakasav_kokum_PlaybackService_pause(_: EnvUnowned, _: JObject) {
     player(|s| s.playback.player().set_paused(true));
 }
 
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_github_ninjakasav_kokum_trial_PlaybackService_next(_: EnvUnowned, _: JObject) {
+extern "system" fn Java_io_github_ninjakasav_kokum_PlaybackService_next(_: EnvUnowned, _: JObject) {
     player(|s| s.playback.player().next());
 }
 
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_github_ninjakasav_kokum_trial_PlaybackService_previous(_: EnvUnowned, _: JObject) {
+extern "system" fn Java_io_github_ninjakasav_kokum_PlaybackService_previous(_: EnvUnowned, _: JObject) {
     player(|s| s.playback.player().previous());
 }
 
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_github_ninjakasav_kokum_trial_PlaybackService_seek(
+extern "system" fn Java_io_github_ninjakasav_kokum_PlaybackService_seek(
     _: EnvUnowned,
     _: JObject,
     ms: jlong,

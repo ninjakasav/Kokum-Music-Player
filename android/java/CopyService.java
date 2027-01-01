@@ -1,4 +1,4 @@
-package io.github.ninjakasav.kokum.trial;
+package io.github.ninjakasav.kokum;
 
 import android.app.Notification;
 import android.app.NotificationChannel;

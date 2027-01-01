@@ -25,7 +25,18 @@ pub const RETRIES_COPIES: bool = false;
 /// Screens come and go, and each would sync. In seconds.
 const SYNC_EVERY: i64 = 60 * 60;
 
-type Ask = Arc<dyn Fn(bool) + Send + Sync>;
+/// What only Android can do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wish {
+    /// Let the user allow the local network, or change that in Android's settings.
+    LocalNetwork { in_settings: bool },
+    /// Show the licenses of everything in Kokum.
+    Licenses,
+    /// Open Kokum's page in a browser.
+    Website,
+}
+
+type Ask = Arc<dyn Fn(Wish) + Send + Sync>;
 
 static ASK: Mutex<Option<Ask>> = Mutex::new(None);
 /// Android hasn't allowed the local network.
@@ -47,14 +58,18 @@ pub fn set_local_network(allowed: bool) {
 
 /// Lets the system ask the user, or opens its settings if it doesn't ask any more.
 pub fn ask_for_local_network(in_settings: bool) {
+    ask(Wish::LocalNetwork { in_settings });
+}
+
+pub fn ask(wish: Wish) {
     let ask = locked(&ASK).clone();
     if let Some(ask) = ask {
-        ask(in_settings);
+        ask(wish);
     }
 }
 
-/// `ask` is for [`ask_for_local_network`].
-pub fn on_ask_for_local_network(ask: impl Fn(bool) + Send + Sync + 'static) {
+/// `ask` does what Kokum wishes.
+pub fn on_wish(ask: impl Fn(Wish) + Send + Sync + 'static) {
     *locked(&ASK) = Some(Arc::new(ask));
 }
 

@@ -11,7 +11,7 @@ use crate::java::{in_java, own_class};
 /// Lets Android ask the user, or opens its settings. The answer comes later.
 pub fn ask_for_local_network(in_settings: bool) {
     in_java(|env| {
-        let class = own_class(env, "io.github.ninjakasav.kokum.trial.MainActivity")?;
+        let class = own_class(env, "io.github.ninjakasav.kokum.MainActivity")?;
         let method = jni_str!("askForLocalNetwork");
         env.call_static_method(&class, method, jni_sig!("(Z)V"), &[JValue::Bool(in_settings)])?;
         Ok(())
@@ -19,7 +19,7 @@ pub fn ask_for_local_network(in_settings: bool) {
 }
 
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_github_ninjakasav_kokum_trial_MainActivity_localNetwork<'a>(
+extern "system" fn Java_io_github_ninjakasav_kokum_MainActivity_localNetwork<'a>(
     _: EnvUnowned<'a>,
     _: JClass<'a>,
     allowed: jboolean,
@@ -28,7 +28,7 @@ extern "system" fn Java_io_github_ninjakasav_kokum_trial_MainActivity_localNetwo
 }
 
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_github_ninjakasav_kokum_trial_MainActivity_localNetworkAnswered<'a>(
+extern "system" fn Java_io_github_ninjakasav_kokum_MainActivity_localNetworkAnswered<'a>(
     _: EnvUnowned<'a>,
     _: JClass<'a>,
     allowed: jboolean,

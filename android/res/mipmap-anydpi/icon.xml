@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android cuts it into the shape that the phone's maker likes. The foreground comes from packaging/kokum.svg. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/icon" />
+    <foreground android:drawable="@drawable/icon_foreground" />
+    <monochrome android:drawable="@drawable/icon_monochrome" />
+</adaptive-icon>

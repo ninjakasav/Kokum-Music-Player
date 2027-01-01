@@ -15,7 +15,7 @@ use kokum_core::{Error, Result, Settings};
 
 use crate::java::{in_java, own_class};
 
-const CLASS: &str = "io.github.ninjakasav.kokum.trial.Secrets";
+const CLASS: &str = "io.github.ninjakasav.kokum.Secrets";
 const FILE: &str = "passwords.json";
 /// Where the first trials kept them as plain text.
 const PLAIN: &str = "secrets.json";

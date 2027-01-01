@@ -1,6 +1,7 @@
-package io.github.ninjakasav.kokum.trial;
+package io.github.ninjakasav.kokum;
 
 import android.app.NativeActivity;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Insets;
@@ -12,6 +13,9 @@ import android.os.Looper;
 import android.provider.Settings;
 import android.view.WindowInsets;
 import android.view.WindowManager.LayoutParams;
+import android.widget.Toast;
+
+import java.util.function.Consumer;
 
 /** Kokum's screen. What it shows comes from Rust. */
 public class MainActivity extends NativeActivity {
@@ -38,15 +42,38 @@ public class MainActivity extends NativeActivity {
 
     /** From Rust: lets Android ask about the local network, or opens its settings for Kokum. */
     static void askForLocalNetwork(boolean inSettings) {
-        new Handler(Looper.getMainLooper()).post(() -> {
-            if (shown == null) {
-                return;
-            }
+        onScreen(screen -> {
             if (inSettings) {
-                shown.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.fromParts("package", shown.getPackageName(), null)));
+                screen.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", screen.getPackageName(), null)));
             } else {
-                shown.requestPermissions(new String[] {LOCAL_NETWORK}, ABOUT_LOCAL_NETWORK);
+                screen.requestPermissions(new String[] {LOCAL_NETWORK}, ABOUT_LOCAL_NETWORK);
+            }
+        });
+    }
+
+    /** On the main thread, if the user sees Kokum. */
+    private static void onScreen(Consumer<MainActivity> act) {
+        new Handler(Looper.getMainLooper()).post(() -> {
+            if (shown != null) {
+                act.accept(shown);
+            }
+        });
+    }
+
+    /** From Rust. */
+    static void showLicenses() {
+        onScreen(screen -> screen.startActivity(new Intent(screen, LicensesActivity.class)));
+    }
+
+    /** From Rust: in the user's browser. */
+    static void openWebsite() {
+        Uri page = Uri.parse("https://github.com/ninjakasav/Kokum-Music-Player");
+        onScreen(screen -> {
+            try {
+                screen.startActivity(new Intent(Intent.ACTION_VIEW, page));
+            } catch (ActivityNotFoundException e) {
+                Toast.makeText(screen, "There is no browser.", Toast.LENGTH_LONG).show();
             }
         });
     }

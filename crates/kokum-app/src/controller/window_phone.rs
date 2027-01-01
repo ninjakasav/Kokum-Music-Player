@@ -8,7 +8,7 @@ use kokum_core::Library;
 use slint::{ComponentHandle, Model};
 
 use super::Controller;
-use crate::phone::Answer;
+use crate::phone::{Answer, Wish};
 use crate::{MainWindow, NetworkStep, Page, Phone, Sources, Tab, Theme, platform};
 
 /// Opens a page again.
@@ -117,6 +117,8 @@ impl Controller {
         let phone = ui.global::<Phone>();
         connect!(self, phone.on_open, |c, tab| c.open_tab(tab));
         connect!(self, phone.on_back, |c| c.go_back());
+        phone.on_show_licenses(|| platform::ask(Wish::Licenses));
+        phone.on_open_website(|| platform::ask(Wish::Website));
     }
 
     fn with_phone<T>(&self, f: impl FnOnce(Phone) -> T) -> Option<T> {

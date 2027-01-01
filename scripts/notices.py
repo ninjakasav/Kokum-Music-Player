@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Collects the license notices of everything that is compiled into Kokum.
 
-    scripts/notices.py            writes THIRD-PARTY-LICENSES.txt
-    scripts/notices.py --check    fails if that file is out of date
+    scripts/notices.py            writes THIRD-PARTY-LICENSES.txt, and android/THIRD-PARTY-LICENSES.txt
+    scripts/notices.py --check    fails if one of them is out of date
 
-Run it after changing Cargo.lock. It fails when a library comes without a license text: look the text
+Run it after changing Cargo.lock or android/Cargo.lock. It fails when a library comes without a license text: look the text
 up at the library's source then, and add it to MISSING.
 """
 
@@ -15,10 +15,23 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-OUTPUT = ROOT / "THIRD-PARTY-LICENSES.txt"
 NOTICES = ROOT / "packaging/notices"
-# Everything the packages are for.
-TARGETS = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
+# The file is beside the Cargo.lock that it is for. The targets are everything the packages are for.
+DESKTOP = (
+    ROOT,
+    "kokum-app",
+    ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-pc-windows-msvc"],
+    [
+        "License, version 3; see LICENSE. Libraries of your system, such as libmpv, aren't",
+        "part of Kokum. Some of these are only in Kokum for Linux, or only for Windows.",
+    ],
+)
+ANDROID = (
+    ROOT / "android",
+    "kokum-android",
+    ["aarch64-linux-android"],
+    ["License, version 3. What libmpv contains comes after this list."],
+)
 LICENSE_FILE = re.compile(r"^(un)?licen[sc]e|^copying|^notice|^copyright", re.I)
 # Not compiled in, or not a license Kokum uses.
 SKIP = re.compile(r"(^|/)(tests?|examples|benches|vendor/dbus|LICENSES)/|\.(rs|py|go|html)$")
@@ -56,6 +69,8 @@ ACCESSKIT = [
 ]
 LOFTY = [mit("Copyright (c) 2020 Serial <69764315+Serial-ATA@users.noreply.github.com>")]
 LYON = [mit("Copyright (c) 2013 Nicolas Silva")]
+NDK = [mit("Copyright (c) The Rust Mobile contributors")]
+SKIA = [mit("Copyright (c) 2019 LongYinan & Armin Sander", "Copyright (c) 2019 rust-skia Contributors")]
 SLINT = "Copyright © SixtyFPS GmbH <info@slint.dev>"
 # Libraries whose packages lack the license text. These are from their repositories.
 MISSING = {
@@ -75,6 +90,12 @@ MISSING = {
     "lyon_extra": LYON,
     "lyon_geom": LYON,
     "lyon_path": LYON,
+    "jni": [mit("Copyright (c) 2016 Prevoty, Inc. and jni-rs contributors")],
+    "ndk": NDK,
+    "ndk-context": [mit("Copyright (c) The Rust Windowing contributors")],
+    "ndk-sys": NDK,
+    "skia-bindings": [*SKIA, stored("skia.txt")],
+    "skia-safe": SKIA,
     "rspolib": [mit("Copyright (c) 2023-2025 Álvaro Mondéjar Rubio")],
     "taffy": [mit("Copyright (c) 2018 Visly Inc.", "Copyright (c) 2026 Taffy Authors")],
 }
@@ -98,15 +119,15 @@ EXTRA = {
 }
 
 
-def cargo(*args):
-    return subprocess.run(["cargo", *args, "--locked"], cwd=ROOT, check=True, capture_output=True, text=True).stdout
+def cargo(folder, *args):
+    return subprocess.run(["cargo", *args, "--locked"], cwd=folder, check=True, capture_output=True, text=True).stdout
 
 
-def linked():
+def linked(folder, program, targets):
     """The name and version of every library in the program, without build tools and macros."""
     found = set()
-    for target in TARGETS:
-        tree = cargo("tree", "-p", "kokum-app", "-e", "normal,no-proc-macro", "--target", target, "--prefix", "none")
+    for target in targets:
+        tree = cargo(folder, "tree", "-p", program, "-e", "normal,no-proc-macro", "--target", target, "--prefix", "none")
         found |= {tuple(line.split()[:2]) for line in tree.splitlines() if line}
     return sorted((name, version.lstrip("v")) for name, version in found if not name.startswith("kokum-"))
 
@@ -120,10 +141,11 @@ def tidy(text):
     return "\n".join(line.rstrip() for line in text.replace("\r", "").replace("\f", "").strip().splitlines())
 
 
-def build():
-    packages = {(p["name"], p["version"]): p for p in json.loads(cargo("metadata", "--format-version", "1"))["packages"]}
+def build(folder, program, targets, about):
+    metadata = json.loads(cargo(folder, "metadata", "--format-version", "1"))
+    packages = {(p["name"], p["version"]): p for p in metadata["packages"]}
     parts, without = [], []
-    for name, version in linked():
+    for name, version in linked(folder, program, targets):
         package = packages[name, version]
         found = texts(Path(package["manifest_path"]).parent)
         license = package["license"] or "see the text"
@@ -136,7 +158,11 @@ def build():
         parts.append((f"{name} {version}", license, found))
     if without:
         sys.exit("No license text for:\n  " + "\n  ".join(without))
-    parts += [(name, license, found) for name, (license, found) in EXTRA.items()]
+    names = [name for name, _, _ in parts]
+    for name, (license, found) in EXTRA.items():
+        library = re.search(r"\(in (.*)\)", name)
+        if not library or any(part.startswith(library[1] + " ") for part in names):
+            parts.append((name, license, found))
 
     # Most of the texts are the same: each is written once, with everything it applies to.
     users, shown = {}, {}
@@ -153,8 +179,7 @@ def build():
     line = "=" * 80
     out = [
         "Kokum contains the software below. Kokum itself is under the GNU General Public",
-        "License, version 3; see LICENSE. Libraries of your system, such as libmpv, aren't",
-        "part of Kokum. Some of these are only in Kokum for Linux, or only for Windows.",
+        *about,
         "The source code of each library is at https://crates.io/crates/NAME.",
         "This file is made by scripts/notices.py.",
         "",
@@ -168,8 +193,9 @@ def build():
 if __name__ == "__main__":
     if sys.argv[1:] not in ([], ["--check"]):
         sys.exit(__doc__.strip())
-    text = build()
-    if not sys.argv[1:]:
-        OUTPUT.write_text(text)
-    elif not OUTPUT.exists() or OUTPUT.read_text() != text:
-        sys.exit("THIRD-PARTY-LICENSES.txt is out of date: run scripts/notices.py")
+    for kind in (DESKTOP, ANDROID):
+        text, output = build(*kind), kind[0] / "THIRD-PARTY-LICENSES.txt"
+        if not sys.argv[1:]:
+            output.write_text(text)
+        elif not output.exists() or output.read_text() != text:
+            sys.exit(f"{output.relative_to(ROOT)} is out of date: run scripts/notices.py")

@@ -20,6 +20,9 @@ export global Phone {
     callback open(Tab);
     // To the page before, to Home, or out of the app.
     callback back();
+    callback show-licenses();
+    // Kokum's own, in a browser.
+    callback open-website();
 
     // What the system's bars cover, also while they are hidden.
     in property <length> bar-top;

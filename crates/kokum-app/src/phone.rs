@@ -7,7 +7,7 @@ use slint::{ComponentHandle, Window};
 
 pub use crate::controller::{show, show_copying};
 pub use crate::copying::{Copier, News};
-pub use crate::platform::on_ask_for_local_network;
+pub use crate::platform::{Wish, on_wish};
 pub use crate::playback::{Notice, Playback};
 use crate::{MainWindow, art, controller, platform};
 
@@ -56,7 +56,7 @@ pub fn set_local_network(allowed: bool) {
     controller::post(|c| c.local_network_changed());
 }
 
-/// For what [`on_ask_for_local_network`] has asked.
+/// After [`Wish::LocalNetwork`].
 pub fn answer_local_network(answer: Answer) {
     platform::set_local_network(answer == Answer::Yes);
     controller::post(move |c| {
