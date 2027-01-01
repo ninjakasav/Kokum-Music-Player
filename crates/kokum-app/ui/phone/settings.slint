@@ -83,6 +83,12 @@ export component SettingsPage inherits Flickable {
             enabled: !root.source.syncing;
             clicked => { Sources.sync(root.source.id); }
         }
+        if Sources.network-missing && root.source.failed: SettingRow {
+            title: Sources.network-in-settings ? "Open Android\u{2019}s settings" : "Allow nearby devices";
+            value: Sources.network-note;
+            failed: true;
+            clicked => { Sources.allow-network(); }
+        }
         SettingRow {
             title: "Address and password";
             value: Sources.password-missing ? "The password is missing." : "Also if the server has a new certificate.";

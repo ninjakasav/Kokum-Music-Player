@@ -145,6 +145,8 @@ pub struct Controller {
     volume_timer: slint::Timer,
     accent: AccentChoice,
     form: RefCell<Settings>,
+    /// The form has said why it needs the local network.
+    explained_network: Cell<bool>,
     syncing: RefCell<HashSet<i64>>,
     folders: Folders,
     /// Sources whose playlists are being synced, once per request.
@@ -236,6 +238,7 @@ pub fn start(
         showing: Cell::default(),
         volume_timer: slint::Timer::default(),
         form: RefCell::default(),
+        explained_network: Cell::default(),
         syncing: RefCell::default(),
         folders: Folders::default(),
         playlist_syncs: RefCell::default(),

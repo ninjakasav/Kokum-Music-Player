@@ -36,8 +36,12 @@ pub fn is_due(_: Option<i64>) -> bool {
     true
 }
 
-/// Before Kokum first talks to a source. May wait for the user.
-pub fn before_connecting() {}
+/// Whether the system lets Kokum reach servers in the local network.
+pub fn may_use_local_network() -> bool {
+    true
+}
+
+pub fn ask_for_local_network(_in_settings: bool) {}
 
 /// Before the first window.
 pub fn begin() {

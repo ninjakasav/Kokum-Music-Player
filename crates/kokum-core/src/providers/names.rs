@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::io;
-use std::net::{SocketAddr, ToSocketAddrs};
+use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -93,6 +93,32 @@ impl Names {
     }
 }
 
+/// Whether a server's address leads to the local network, such as the one at home. Android asks the user
+/// before an app may go there. May take a while, as the name has to be looked up.
+pub fn in_local_network(url: &str) -> bool {
+    let Ok(uri) = url.trim().parse::<Uri>() else { return false };
+    let (Some(scheme), Some(authority)) = (uri.scheme(), uri.authority()) else { return false };
+    // Only the local network itself knows these names, and Android doesn't look them up without asking.
+    if authority.host().trim_end_matches('.').to_ascii_lowercase().ends_with(".local") {
+        return true;
+    }
+    DefaultResolver::host_and_port(scheme, authority)
+        .and_then(|host| NAMES.get(&host, LIMIT).ok())
+        .is_some_and(|addresses| addresses.iter().any(|a| is_local(a.ip())))
+}
+
+/// The ranges that no server on the internet has, other than this device itself.
+fn is_local(address: IpAddr) -> bool {
+    match address.to_canonical() {
+        IpAddr::V4(v4) => {
+            let [a, b, ..] = v4.octets();
+            // The last one is for networks behind a provider's or a VPN's shared address.
+            v4.is_private() || v4.is_link_local() || (a == 100 && (64..128).contains(&b))
+        }
+        IpAddr::V6(v6) => v6.is_unique_local() || v6.is_unicast_link_local(),
+    }
+}
+
 #[derive(Debug)]
 pub struct Remembering;
 
@@ -161,6 +187,31 @@ mod tests {
         assert_eq!(names.get("a:80", LONG).unwrap()[0].to_string(), "10.0.0.0:80");
         std::thread::sleep(Duration::from_millis(100));
         assert_eq!(names.get("a:80", LONG).unwrap()[0].to_string(), "10.0.0.1:80");
+    }
+
+    #[test]
+    fn local_servers_are_told_from_others() {
+        for url in [
+            "http://192.168.1.5:4533",
+            "https://10.0.2.2",
+            "http://172.31.0.1/music",
+            "http://100.100.1.1",
+            "http://[fd00::5]:4533",
+            "http://[fe80::1]",
+            "https://Music.local:4533",
+        ] {
+            assert!(in_local_network(url), "{url}");
+        }
+        for url in [
+            "https://1.1.1.1",
+            "http://172.32.0.1",
+            "http://[2606:4700::1111]",
+            "http://127.0.0.1:80",
+            "nonsense",
+            "",
+        ] {
+            assert!(!in_local_network(url), "{url}");
+        }
     }
 
     #[test]

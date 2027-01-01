@@ -361,6 +361,17 @@ export global App {
 }
 
 // Library sources, and the form to add or edit one.
+// A phone may have to ask the user before Kokum can reach a server in the local network.
+export enum NetworkStep {
+    none,
+    // Kokum says why, and then Android asks.
+    why,
+    // The server wasn't reached, and this may be the reason.
+    missing,
+    // The form can be sent again.
+    allowed,
+}
+
 export global Sources {
     in property <[SourceItem]> items;
     // Not before it is known.
@@ -378,6 +389,17 @@ export global Sources {
     out property <string> fingerprint-note: "A server at home often has a certificate of its own, and another one after it was renewed. Compare its SHA-256 fingerprint with the one on your server. If it is the same, allow it, and Kokum accepts only this one. If it isn\u{2019}t, somebody else may be answering.";
     // For the next try.
     callback allow-certificate();
+    // For the form.
+    in property <NetworkStep> network;
+    // Android hasn't allowed it.
+    in property <bool> network-missing;
+    // It doesn't ask any more, but its settings have a switch.
+    in property <bool> network-in-settings;
+    out property <string> network-note: root.network == NetworkStep.why
+        ? "Your server is in your local network. Next, Android asks whether Kokum may connect to nearby devices. Kokum needs that to reach your server, and doesn\u{2019}t look for anything else."
+        : "Android doesn\u{2019}t let Kokum connect to nearby devices. If your server is in your local network, Kokum can\u{2019}t reach it."
+            + (root.network-in-settings ? " In Android\u{2019}s settings for Kokum, it is under Permissions, Nearby devices." : "");
+    callback allow-network();
     // Trying the settings.
     in property <bool> working;
 

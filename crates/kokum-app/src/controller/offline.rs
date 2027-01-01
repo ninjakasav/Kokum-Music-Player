@@ -16,7 +16,7 @@ use super::texts::{
 use super::{Controller, post};
 use crate::copying::{Copier, News};
 use crate::model::{self, Reach};
-use crate::platform::DEVICE;
+use crate::platform::{self, DEVICE};
 use crate::{Dialog, Item, MainWindow, Offline};
 
 /// In bytes; `None` is no limit.
@@ -287,7 +287,12 @@ impl Controller {
                 |library| library.db().sources(),
                 move |c, sources| {
                     let names = sources.into_iter().filter(|s| new.contains(&s.id)).map(|s| s.name);
-                    c.message(&away_note(&names.collect::<Vec<_>>()));
+                    let note = away_note(&names.collect::<Vec<_>>());
+                    c.message(&if platform::may_use_local_network() {
+                        note
+                    } else {
+                        format!("{note}. Android may be keeping Kokum from it: see the settings")
+                    });
                 },
             );
         }

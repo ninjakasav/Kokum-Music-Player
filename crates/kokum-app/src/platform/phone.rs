@@ -3,6 +3,7 @@
 
 use std::future::{Ready, ready};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 
 use anyhow::bail;
@@ -24,26 +25,37 @@ pub const RETRIES_COPIES: bool = false;
 /// Screens come and go, and each would sync. In seconds.
 const SYNC_EVERY: i64 = 60 * 60;
 
-type Wait = Arc<dyn Fn() + Send + Sync>;
+type Ask = Arc<dyn Fn(bool) + Send + Sync>;
 
-static WAIT: Mutex<Option<Wait>> = Mutex::new(None);
+static ASK: Mutex<Option<Ask>> = Mutex::new(None);
+/// Android hasn't allowed the local network.
+static MISSING: AtomicBool = AtomicBool::new(false);
 
 /// Whether to sync a source with a new screen that was last synced then.
 pub fn is_due(synced_at: Option<i64>) -> bool {
     synced_at.is_none_or(|at| !(0..SYNC_EVERY).contains(&(now() - at)))
 }
 
-/// Before Kokum first talks to a source. May wait for the user.
-pub fn before_connecting() {
-    let wait = locked(&WAIT).clone();
-    if let Some(wait) = wait {
-        wait();
+/// Whether the system lets Kokum reach servers in the local network.
+pub fn may_use_local_network() -> bool {
+    !MISSING.load(Relaxed)
+}
+
+pub fn set_local_network(allowed: bool) {
+    MISSING.store(!allowed, Relaxed);
+}
+
+/// Lets the system ask the user, or opens its settings if it doesn't ask any more.
+pub fn ask_for_local_network(in_settings: bool) {
+    let ask = locked(&ASK).clone();
+    if let Some(ask) = ask {
+        ask(in_settings);
     }
 }
 
-/// Calls `wait` before Kokum first talks to a source.
-pub fn on_connecting(wait: impl Fn() + Send + Sync + 'static) {
-    *locked(&WAIT) = Some(Arc::new(wait));
+/// `ask` is for [`ask_for_local_network`].
+pub fn on_ask_for_local_network(ask: impl Fn(bool) + Send + Sync + 'static) {
+    *locked(&ASK) = Some(Arc::new(ask));
 }
 
 pub fn has_tray() -> bool {

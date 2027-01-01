@@ -1,10 +1,15 @@
 package io.github.ninjakasav.kokum.trial;
 
 import android.app.NativeActivity;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Insets;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
 import android.view.WindowInsets;
 import android.view.WindowManager.LayoutParams;
 
@@ -28,10 +33,50 @@ public class MainActivity extends NativeActivity {
         shown.requestPermissions(new String[] {permission}, 2);
     }
 
+    private static final String LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK";
+    private static final int ABOUT_LOCAL_NETWORK = 1;
+
+    /** From Rust: lets Android ask about the local network, or opens its settings for Kokum. */
+    static void askForLocalNetwork(boolean inSettings) {
+        new Handler(Looper.getMainLooper()).post(() -> {
+            if (shown == null) {
+                return;
+            }
+            if (inSettings) {
+                shown.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", shown.getPackageName(), null)));
+            } else {
+                shown.requestPermissions(new String[] {LOCAL_NETWORK}, ABOUT_LOCAL_NETWORK);
+            }
+        });
+    }
+
+    /** Since Android 17, an app may only talk to servers in the local network once the user allows it. */
+    private boolean mayUseLocalNetwork() {
+        return Build.VERSION.SDK_INT < 37 || checkSelfPermission(LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private static native void localNetwork(boolean allowed);
+
+    /** After a question; `again` is whether Android would ask once more. */
+    private static native void localNetworkAnswered(boolean allowed, boolean again);
+
+    @Override
+    public void onRequestPermissionsResult(int about, String[] permissions, int[] answers) {
+        super.onRequestPermissionsResult(about, permissions, answers);
+        if (about == ABOUT_LOCAL_NETWORK) {
+            // Without an answer, it was interrupted.
+            boolean again = answers.length == 0 || shouldShowRequestPermissionRationale(LOCAL_NETWORK);
+            localNetworkAnswered(mayUseLocalNetwork(), again);
+        }
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
         shown = this;
+        // The user may come from Android's settings.
+        localNetwork(mayUseLocalNetwork());
     }
 
     @Override
@@ -44,6 +89,7 @@ public class MainActivity extends NativeActivity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         Network.watch(getApplicationContext());
+        localNetwork(mayUseLocalNetwork());
         // NativeActivity has just replaced what the manifest says, and then the keyboard may open at once.
         getWindow().setSoftInputMode(
                 LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN | LayoutParams.SOFT_INPUT_ADJUST_RESIZE);

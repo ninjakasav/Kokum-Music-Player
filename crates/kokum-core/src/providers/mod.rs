@@ -4,7 +4,7 @@
 mod folder;
 pub(crate) mod http;
 mod jellyfin;
-mod names;
+pub(crate) mod names;
 mod relay;
 mod subsonic;
 mod tls;

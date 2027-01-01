@@ -5,10 +5,11 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use kokum_core::Library;
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Model};
 
 use super::Controller;
-use crate::{MainWindow, Page, Phone, Sources, Tab, Theme};
+use crate::phone::Answer;
+use crate::{MainWindow, NetworkStep, Page, Phone, Sources, Tab, Theme, platform};
 
 /// Opens a page again.
 type Again = Rc<dyn Fn(&Rc<Controller>)>;
@@ -80,6 +81,36 @@ impl Controller {
         phone.set_bar_left(left);
         phone.set_bar_bottom(bottom);
         phone.set_bar_right(right);
+    }
+
+    /// What was waiting for it goes on.
+    pub fn local_network_changed(&self) {
+        let missing = !platform::may_use_local_network();
+        let Some(ui) = self.ui.upgrade() else { return };
+        let sources = ui.global::<Sources>();
+        let was_missing = sources.get_network_missing();
+        sources.set_network_missing(missing);
+        if missing || !was_missing {
+            return;
+        }
+        if matches!(sources.get_network(), NetworkStep::Why | NetworkStep::Missing) {
+            // The form is sent again.
+            sources.set_network(NetworkStep::Allowed);
+        }
+        // It may have failed before this screen was there.
+        for source in sources.get_items().iter().filter(|source| source.failed) {
+            self.sync(source.id.into());
+        }
+        self.library.away().into_iter().for_each(|source| self.look_for(source));
+    }
+
+    pub fn local_network_refused(&self, answer: Answer) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let sources = ui.global::<Sources>();
+        sources.set_network_in_settings(answer == Answer::Never);
+        if answer != Answer::Yes && sources.get_network() == NetworkStep::Why {
+            sources.set_network(NetworkStep::Missing);
+        }
     }
 
     pub(super) fn connect_window(self: &Rc<Self>, ui: &MainWindow) {

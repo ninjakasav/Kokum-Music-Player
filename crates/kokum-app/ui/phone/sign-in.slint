@@ -1,4 +1,4 @@
-import { Sources, Theme } from "../state.slint";
+import { NetworkStep, Sources, Theme } from "../state.slint";
 import { Caption, Label, TextField } from "../widgets.slint";
 import { Choice } from "parts.slint";
 
@@ -46,6 +46,12 @@ export component SignIn inherits Rectangle {
         } else {
             Sources.add(root.kinds[root.kind].kind);
         }
+    }
+
+    // It is allowed now.
+    property <NetworkStep> network: Sources.network;
+    changed network => {
+        if root.network == NetworkStep.allowed { root.go(); }
     }
 
     background: #171320;
@@ -108,11 +114,25 @@ export component SignIn inherits Rectangle {
                 text: Sources.password-missing ? "Not now" : "Cancel";
                 clicked => { Sources.close-form(); }
             }
-            Label {
+            if Sources.error != "": Label {
                 text: Sources.error;
                 color: Theme.danger;
                 wrap: word-wrap;
                 overflow: clip;
+            }
+            if Sources.network == NetworkStep.why || Sources.network == NetworkStep.missing: VerticalLayout {
+                spacing: 12px;
+                Label {
+                    text: Sources.network-note;
+                    color: Theme.text-dim;
+                    wrap: word-wrap;
+                    overflow: clip;
+                }
+                Choice {
+                    height: 48px;
+                    text: Sources.network == NetworkStep.why ? "Go on" : Sources.network-in-settings ? "Open Android\u{2019}s settings" : "Allow nearby devices";
+                    clicked => { Sources.allow-network(); }
+                }
             }
             if Sources.fingerprint != "": VerticalLayout {
                 spacing: 12px;
