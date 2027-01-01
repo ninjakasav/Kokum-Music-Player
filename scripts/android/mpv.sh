@@ -154,6 +154,9 @@ sed -i 's/^Libs:.*/& -lc++_static -lc++abi/' "$libraries/lib/pkgconfig/libplaceb
 # Programs see mpv's functions, and the one that kokum-player quiets FFmpeg with.
 echo '{ global: mpv_*; av_log_set_level; local: *; };' >"$work/exports"
 folder=$(checkout https://github.com/mpv-player/mpv.git "$(pin mpv)" "$(pin mpv_commit)")
+# Without it, some phones show no progress after a jump or the first track.
+patch=$root/scripts/android/mpv-position.patch
+git -C "$folder" apply --reverse --check "$patch" 2>/dev/null || git -C "$folder" apply "$patch"
 logged mpv meson_install "$folder" --default-library=shared --sysconfdir=/etc -Dcplayer=false -Dlibmpv=true -Dbuild-date=false \
     -Dgl=disabled -Daaudio=enabled -Dopensles=enabled -Diconv=disabled -Dzlib=enabled \
     -Dc_link_args="-Wl,-Bsymbolic,--gc-sections,--version-script=$work/exports,--undefined-version,-z,max-page-size=16384"
@@ -177,7 +180,7 @@ license() { # NAME LICENSE FILE…
     echo "libmpv in Kokum for Android contains the software below. These are its sources, which"
     echo "scripts/android/mpv.sh in https://github.com/ninjakasav/Kokum-Music-Player puts together:"
     echo
-    echo "https://github.com/mpv-player/mpv, $(pin mpv)"
+    echo "https://github.com/mpv-player/mpv, $(pin mpv), changed by scripts/android/mpv-position.patch"
     echo "https://ffmpeg.org/releases/ffmpeg-$(pin ffmpeg).tar.xz"
     echo "https://github.com/haasn/libplacebo, $(pin libplacebo)"
     echo "https://github.com/libass/libass, $libass"

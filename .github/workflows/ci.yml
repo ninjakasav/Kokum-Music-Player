@@ -138,7 +138,7 @@ jobs:
         id: mpv
         with:
           path: target/android/mpv
-          key: android-mpv-${{ hashFiles('scripts/android/mpv.sh', 'scripts/android/versions.sh', 'packaging/appimage/build.sh') }}
+          key: android-mpv-${{ hashFiles('scripts/android/mpv.sh', 'scripts/android/*.patch', 'scripts/android/versions.sh', 'packaging/appimage/build.sh') }}
       - if: steps.mpv.outputs.cache-hit != 'true'
         run: scripts/android/mpv.sh aarch64
       - run: cargo fmt --manifest-path android/Cargo.toml --check

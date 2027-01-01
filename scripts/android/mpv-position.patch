@@ -1,0 +1,48 @@
+diff --git a/audio/out/ao_aaudio.c b/audio/out/ao_aaudio.c
+index ef21762..a00307c 100644
+--- a/audio/out/ao_aaudio.c
++++ b/audio/out/ao_aaudio.c
+@@ -44,6 +44,7 @@ struct priv {
+ 
+     int64_t presented;
+     int64_t discarded;
++    int64_t latency;
+ 
+     int device_api;
+     void *lib_handle;
+@@ -234,18 +235,25 @@ static aaudio_data_callback_result_t data_callback(AAudioStream *stream, void *c
+     aaudio_result_t result;
+     int64_t presented, present_time;
+     int64_t written = p->AAudioStream_getFramesWritten(stream);
++    int64_t read = p->AAudioStream_getFramesRead(stream);
++    int64_t delay;
+ 
+     if ((result = p->AAudioStream_getTimestamp(stream, CLOCK_MONOTONIC, &presented, &present_time)) < 0) {
+         MP_TRACE(ao, "AAudioStream_getTimestamp() returned %s\n",
+                  p->AAudio_convertResultToText(result));
+-        presented = p->presented;
++        // Some devices never have a timestamp again after a flush. What was
++        // read includes what was flushed.
++        p->presented = read - p->latency;
++        delay = written - p->presented;
+     } else {
+         p->presented = presented;
++        delay = written - (presented + p->discarded);
++        p->latency = MPMAX(0, delay - (written - read));
+     }
+ 
+     int64_t end_time = mp_time_ns();
+     end_time += MP_TIME_S_TO_NS(nframes) / ao->samplerate;
+-    end_time += MP_TIME_S_TO_NS(written - (presented + p->discarded)) / ao->samplerate;
++    end_time += MP_TIME_S_TO_NS(delay) / ao->samplerate;
+ 
+     ao_read_data(ao, &data, nframes, end_time, NULL, true, true);
+ 
+@@ -486,6 +494,7 @@ const struct ao_driver audio_out_aaudio = {
+         .performance_mode = AAUDIO_PERFORMANCE_MODE_NONE,
+         .presented = 0,
+         .discarded = 0,
++        .latency = 0,
+         .stream = NULL,
+         .lib_handle = NULL
+     },
