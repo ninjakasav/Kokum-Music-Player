@@ -6,11 +6,12 @@
 
 mod resume;
 mod sleep;
+pub mod sound;
 #[cfg(test)]
 mod tests;
 
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, Once, Weak};
 use std::time::Instant;
 
 use kokum_core::{Library, LibraryTrack, Move, PlaybackReport, locked, now};
@@ -49,6 +50,8 @@ struct Shared {
     state: Mutex<State>,
     /// What the library has of it. Locked while it is written there, so that the newest comes last.
     saved: Mutex<Saved>,
+    /// What was before the restart is back.
+    restored: Once,
     save: Sender<()>,
     inputs: Sender<Input>,
     tell: Box<dyn Fn(Notice) + Send + Sync>,
@@ -76,6 +79,8 @@ struct State {
     snapshot: Option<Snapshot>,
     /// What was before the restart is back, or on its way.
     begun: bool,
+    /// The player has got something from before the restart.
+    found: bool,
     /// The user has played something since the start.
     chosen: bool,
     sleep: Sleep,
@@ -104,6 +109,7 @@ impl Playback {
             player,
             state: Mutex::default(),
             saved: Mutex::default(),
+            restored: Once::new(),
             save,
             inputs,
             tell: Box::new(tell),
@@ -172,6 +178,10 @@ impl Playback {
     pub fn add(&self, tracks: Vec<LibraryTrack>, next: bool) {
         self.state(|s| {
             s.chosen = true;
+            if s.queue.is_empty() {
+                // They begin a new queue, and it goes on after them.
+                s.autoplay.restart(true);
+            }
             if !next && s.repeat == Repeat::Off {
                 // They come before those of Autoplay that nobody has heard yet, and others follow.
                 let waiting = s.autoplay.waiting(&s.queue);

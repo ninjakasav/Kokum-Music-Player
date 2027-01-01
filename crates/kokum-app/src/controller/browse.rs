@@ -64,6 +64,7 @@ impl Controller {
             app.set_page(page);
             app.set_playlist(-1);
         });
+        self.at_page(page);
         match page {
             Page::Home => {
                 self.title("Home");
@@ -205,6 +206,7 @@ impl Controller {
                         app.set_playlist(id);
                         app.set_playlist_row(row as i32);
                     });
+                    c.opened(move |c| c.open_playlist(id));
                     c.show_tracks(&playlist.name, TrackQuery::Playlist(playlist.id));
                 }
             },
@@ -246,6 +248,8 @@ impl Controller {
             app.set_search_text("".into());
             app.set_playlist(-1);
         });
+        let again = (title.to_owned(), query.clone());
+        self.opened(move |c| c.show_page(&again.0, again.1.clone()));
         self.show_tracks(title, query);
     }
 

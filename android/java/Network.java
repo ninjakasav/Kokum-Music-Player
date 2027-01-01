@@ -1,10 +1,10 @@
-package io.github.ninjakasav.kokum.trial;
+package io.github.ninjakasav.kokum;
 
 import android.content.Context;
 import android.net.ConnectivityManager;
 import android.net.NetworkCapabilities;
 
-/** Tells Rust whether the network's data is dear. */
+/** Tells Rust whether there is a network, and whether its data is dear. */
 class Network extends ConnectivityManager.NetworkCallback {
     static {
         System.loadLibrary("kokum_android");
@@ -16,7 +16,12 @@ class Network extends ConnectivityManager.NetworkCallback {
     static void watch(Context app) {
         if (watching == null) {
             watching = new Network();
-            app.getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(watching);
+            ConnectivityManager networks = app.getSystemService(ConnectivityManager.class);
+            if (networks.getActiveNetwork() != null) {
+                // The first news may come too late for the first track.
+                changed(networks.isActiveNetworkMetered());
+            }
+            networks.registerDefaultNetworkCallback(watching);
         }
     }
 
@@ -25,5 +30,12 @@ class Network extends ConnectivityManager.NetworkCallback {
         changed(!can.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED));
     }
 
+    @Override
+    public void onLost(android.net.Network network) {
+        lost();
+    }
+
     private static native void changed(boolean metered);
+
+    private static native void lost();
 }

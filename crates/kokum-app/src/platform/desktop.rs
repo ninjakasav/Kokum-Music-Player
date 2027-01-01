@@ -21,17 +21,27 @@ pub use tray::available as has_tray;
 
 use crate::Page;
 
+/// What Kokum runs on, in sentences.
+pub const DEVICE: &str = "computer";
+/// Until the user changes it.
+pub const FIRST_VOLUME: f32 = 0.65;
 pub const FIRST_PAGE: Page = Page::Home;
 /// The visualizer needs to know how loud the music is.
 pub const DRAWS_LEVELS: bool = true;
+/// Whether Kokum tries by itself to make copies that failed.
+pub const RETRIES_COPIES: bool = true;
 
 /// Whether to sync a source at the start that was last synced then.
 pub fn is_due(_: Option<i64>) -> bool {
     true
 }
 
-/// Before Kokum first talks to a source. May wait for the user.
-pub fn before_connecting() {}
+/// Whether the system lets Kokum reach servers in the local network.
+pub fn may_use_local_network() -> bool {
+    true
+}
+
+pub fn ask_for_local_network(_in_settings: bool) {}
 
 /// Before the first window.
 pub fn begin() {

@@ -1,0 +1,10 @@
+<!-- The cut fruit of packaging/kokum.svg in one color, for phones that give all icons the same. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="432" android:viewportHeight="432">
+    <group android:translateX="88" android:translateY="74">
+        <path android:fillColor="#ffffffff" android:fillType="evenOdd"
+            android:pathData="M22,142a106,106 0,1 0,212 0a106,106 0,1 0,-212 0zM42,142a86,86 0,1 0,172 0a86,86 0,1 0,-172 0z" />
+        <path android:fillColor="#ffffffff"
+            android:pathData="M74 121C83 121 83.5 132.6 83.5 142C83.5 151.4 83 163 74 163C65 163 64.5 151.4 64.5 142C64.5 132.6 65 121 74 121ZM101 102C110 102 110.5 124 110.5 142C110.5 160 110 182 101 182C92 182 91.5 160 91.5 142C91.5 124 92 102 101 102ZM128 85C137 85 137.5 116.3 137.5 142C137.5 167.7 137 199 128 199C119 199 118.5 167.7 118.5 142C118.5 116.3 119 85 128 85ZM155 108C164 108 164.5 126.7 164.5 142C164.5 157.3 164 176 155 176C146 176 145.5 157.3 145.5 142C145.5 126.7 146 108 155 108ZM182 124C191 124 191.5 133.9 191.5 142C191.5 150.1 191 160 182 160C173 160 172.5 150.1 172.5 142C172.5 133.9 173 124 182 124Z" />
+    </group>
+</vector>

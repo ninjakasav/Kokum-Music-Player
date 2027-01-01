@@ -1,59 +1,42 @@
-//! Since Android 17, an app may only talk to servers in the local network once the user allows it.
-//! Without that, connections just time out.
+//! Since Android 17, an app may only talk to servers in the local network once the user allows it. Without
+//! that, connections just time out. `MainActivity.java` asks, and says what Android allows.
 
-use std::time::{Duration, Instant};
+use jni::objects::{JClass, JValue};
+use jni::sys::jboolean;
+use jni::{EnvUnowned, jni_sig, jni_str};
+use kokum_app::phone::{self, Answer};
 
-use jni::objects::{JObject, JObjectArray, JString};
-use jni::sys::jint;
-use jni::{Env, JavaVM, bind_java_type, jni_str};
-use slint::android::AndroidApp;
+use crate::java::{in_java, own_class};
 
-const FIRST_VERSION: i32 = 37;
-const GRANTED: jint = 0;
-/// For the user's answer. Android doesn't tell a native app about a refusal.
-const PATIENCE: Duration = Duration::from_secs(20);
-
-bind_java_type! {
-    Activity => "android.app.Activity",
-    methods {
-        fn check_self_permission(permission: JString) -> jint,
-        fn request_permissions(permissions: JString[], code: jint) -> (),
-    },
+/// Lets Android ask the user, or opens its settings. The answer comes later.
+pub fn ask_for_local_network(in_settings: bool) {
+    in_java(|env| {
+        let class = own_class(env, "io.github.ninjakasav.kokum.MainActivity")?;
+        let method = jni_str!("askForLocalNetwork");
+        env.call_static_method(&class, method, jni_sig!("(Z)V"), &[JValue::Bool(in_settings)])?;
+        Ok(())
+    });
 }
 
-/// Asks for the permission if it is needed, and waits for the answer. Not for the screen's thread.
-pub fn wait_for_local_network(app: &AndroidApp) {
-    if AndroidApp::sdk_version() < FIRST_VERSION {
-        return;
-    }
-    let begin = Instant::now();
-    let mut asked = false;
-    while begin.elapsed() < PATIENCE {
-        match granted(app, !asked) {
-            Ok(true) => return,
-            Ok(false) => asked = true,
-            Err(e) => {
-                log::warn!("the permission for the local network: {e}");
-                return;
-            }
-        }
-        std::thread::sleep(Duration::from_millis(200));
-    }
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_ninjakasav_kokum_MainActivity_localNetwork<'a>(
+    _: EnvUnowned<'a>,
+    _: JClass<'a>,
+    allowed: jboolean,
+) {
+    phone::set_local_network(allowed);
 }
 
-fn granted(app: &AndroidApp, ask: bool) -> jni::errors::Result<bool> {
-    JavaVM::singleton()?.attach_current_thread(|env: &mut Env| {
-        // SAFETY: the activity is a global reference that `app` keeps.
-        let activity = unsafe { JObject::from_raw(env, app.activity_as_ptr().cast()) };
-        let activity = env.as_cast::<Activity>(&activity)?;
-        let name = JString::from_jni_str(env, jni_str!("android.permission.ACCESS_LOCAL_NETWORK"))?;
-        if activity.check_self_permission(env, &name)? == GRANTED {
-            return Ok(true);
-        }
-        if ask {
-            let names = JObjectArray::<JString>::new(env, 1, &name)?;
-            activity.request_permissions(env, &names, 1)?;
-        }
-        Ok(false)
-    })
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_ninjakasav_kokum_MainActivity_localNetworkAnswered<'a>(
+    _: EnvUnowned<'a>,
+    _: JClass<'a>,
+    allowed: jboolean,
+    again: jboolean,
+) {
+    phone::answer_local_network(match (allowed, again) {
+        (true, _) => Answer::Yes,
+        (false, true) => Answer::No,
+        (false, false) => Answer::Never,
+    });
 }

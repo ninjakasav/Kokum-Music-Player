@@ -5,23 +5,21 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use jni::objects::{Global, JObject, JString, JValue};
+use jni::objects::{JClass, JObject, JString, JValue};
 use jni::sys::jlong;
-use jni::{Env, EnvUnowned, JavaVM, jni_sig, jni_str};
+use jni::{Env, EnvUnowned, jni_sig, jni_str};
 use kokum_app::phone::{self, Notice};
 use kokum_core::{LibraryTrack, locked};
 use kokum_player::Event;
-use slint::android::AndroidApp;
 
+use crate::java::{self, Object, in_java};
 use crate::session::{self, Session};
 
-const SERVICE: &str = "io.github.ninjakasav.kokum.trial.PlaybackService";
+const SERVICE: &str = "io.github.ninjakasav.kokum.PlaybackService";
 /// Android moves the position on by itself; it is only told when that has gone wrong.
 const TOLERANCE_MS: u64 = 1500;
 /// For the service to come up.
 const PATIENCE: Duration = Duration::from_secs(5);
-
-type Object = Global<JObject<'static>>;
 
 /// What plays, as far as the service has to know.
 #[derive(Debug, Clone, Default)]
@@ -38,8 +36,6 @@ static STATE: Mutex<Option<State>> = Mutex::new(None);
 
 #[derive(Default)]
 struct Background {
-    /// The app's context, which outlives its screens.
-    context: Option<Object>,
     asked: Option<Instant>,
     service: Option<Object>,
     told: Option<Told>,
@@ -79,29 +75,16 @@ enum Step {
 
 /// What to do about a new state.
 fn step(background: &Background, state: &State, at: Instant) -> Step {
+    if state.track.is_none() {
+        // The service may be there first, and then waits for one.
+        return Step::Nothing;
+    }
     if background.service.is_some() {
         let known = background.told.as_ref().is_some_and(|told| told.covers(state, at));
         return if known { Step::Nothing } else { Step::Update };
     }
     let coming = background.asked.is_some_and(|asked| at - asked < PATIENCE);
     if state.playing && !coming { Step::Start } else { Step::Nothing }
-}
-
-/// Call this with every screen; the first one counts.
-pub fn begin(app: &AndroidApp) {
-    let context = in_java(|env| {
-        // SAFETY: the activity is a global reference that `app` keeps.
-        let activity = unsafe { JObject::from_raw(env, app.activity_as_ptr().cast()) };
-        let method = jni_str!("getApplicationContext");
-        let context =
-            env.call_method(&activity, method, jni_sig!("()Landroid/content/Context;"), &[])?.l()?;
-        env.new_global_ref(context)
-    });
-    if let Some(context) = context {
-        with(|b| {
-            b.context.get_or_insert(context);
-        });
-    }
 }
 
 /// Passes on what matters in the notification and on the lock screen.
@@ -151,13 +134,13 @@ fn change(how: impl FnOnce(&mut State)) {
 fn tell(state: &State) {
     let now = Instant::now();
     // Java may call back at once, so nothing is locked while it is called.
-    let (step, object) = with(|b| {
+    let (step, service) = with(|b| {
         let step = step(b, state, now);
         let object = match step {
             Step::Nothing => return (step, None),
             Step::Start => {
                 b.asked = Some(now);
-                &b.context
+                return (step, None);
             }
             Step::Update => {
                 b.told = Some(Told { state: state.clone(), at: now });
@@ -166,11 +149,10 @@ fn tell(state: &State) {
         };
         (step, object.as_ref().and_then(|object| in_java(|env| env.new_global_ref(object))))
     });
-    let Some(object) = object else { return };
-    match step {
-        Step::Nothing => {}
-        Step::Start => drop(in_java(|env| start(env, &object))),
-        Step::Update => drop(in_java(|env| update(env, &object, state))),
+    match (step, service) {
+        (Step::Start, _) => drop(in_java(|env| start(env, java::context()?))),
+        (Step::Update, Some(service)) => drop(in_java(|env| update(env, &service, state))),
+        _ => {}
     }
 }
 
@@ -215,21 +197,6 @@ fn update(env: &mut Env, service: &Object, state: &State) -> jni::errors::Result
     Ok(())
 }
 
-/// `None` if it failed, which the log then says.
-fn in_java<T>(act: impl FnOnce(&mut Env) -> jni::errors::Result<T>) -> Option<T> {
-    let result = JavaVM::singleton().and_then(|vm| {
-        vm.attach_current_thread(|env: &mut Env| {
-            let result = act(env);
-            if env.exception_check() {
-                env.exception_describe();
-                env.exception_clear();
-            }
-            result
-        })
-    });
-    result.inspect_err(|e| log::warn!("Java: {e}")).ok()
-}
-
 fn player(act: impl FnOnce(&Session)) {
     if let Some(session) = session::current() {
         act(session);
@@ -237,7 +204,7 @@ fn player(act: impl FnOnce(&Session)) {
 }
 
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_github_ninjakasav_kokum_trial_PlaybackService_created<'a>(
+extern "system" fn Java_io_github_ninjakasav_kokum_PlaybackService_created<'a>(
     mut env: EnvUnowned<'a>,
     _: JObject<'a>,
     service: JObject<'a>,
@@ -253,10 +220,7 @@ extern "system" fn Java_io_github_ninjakasav_kokum_trial_PlaybackService_created
 }
 
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_github_ninjakasav_kokum_trial_PlaybackService_destroyed(
-    _: EnvUnowned,
-    _: JObject,
-) {
+extern "system" fn Java_io_github_ninjakasav_kokum_PlaybackService_destroyed(_: EnvUnowned, _: JObject) {
     log::info!("the playback service is gone");
     with(|b| {
         b.service = None;
@@ -267,27 +231,51 @@ extern "system" fn Java_io_github_ninjakasav_kokum_trial_PlaybackService_destroy
 }
 
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_github_ninjakasav_kokum_trial_PlaybackService_play(_: EnvUnowned, _: JObject) {
+extern "system" fn Java_io_github_ninjakasav_kokum_PlaybackService_resume<'a>(
+    env: EnvUnowned<'a>,
+    _: JClass<'a>,
+    context: JObject<'a>,
+    folder: JString<'a>,
+) {
+    session::with_opened(env, &context, &folder, |session| {
+        if !session.is_some_and(|session| session.playback.resume()) {
+            log::info!("there is nothing to play");
+            end();
+        }
+    });
+}
+
+/// The service isn't needed, as there is nothing to play.
+fn end() {
+    let service = with(|b| b.service.as_ref().and_then(|s| in_java(|env| env.new_global_ref(s))));
+    if let Some(service) = service {
+        // Without a title, it ends.
+        in_java(|env| update(env, &service, &State::default()));
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_ninjakasav_kokum_PlaybackService_play(_: EnvUnowned, _: JObject) {
     player(|s| s.playback.player().set_paused(false));
 }
 
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_github_ninjakasav_kokum_trial_PlaybackService_pause(_: EnvUnowned, _: JObject) {
+extern "system" fn Java_io_github_ninjakasav_kokum_PlaybackService_pause(_: EnvUnowned, _: JObject) {
     player(|s| s.playback.player().set_paused(true));
 }
 
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_github_ninjakasav_kokum_trial_PlaybackService_next(_: EnvUnowned, _: JObject) {
+extern "system" fn Java_io_github_ninjakasav_kokum_PlaybackService_next(_: EnvUnowned, _: JObject) {
     player(|s| s.playback.player().next());
 }
 
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_github_ninjakasav_kokum_trial_PlaybackService_previous(_: EnvUnowned, _: JObject) {
+extern "system" fn Java_io_github_ninjakasav_kokum_PlaybackService_previous(_: EnvUnowned, _: JObject) {
     player(|s| s.playback.player().previous());
 }
 
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_github_ninjakasav_kokum_trial_PlaybackService_seek(
+extern "system" fn Java_io_github_ninjakasav_kokum_PlaybackService_seek(
     _: EnvUnowned,
     _: JObject,
     ms: jlong,

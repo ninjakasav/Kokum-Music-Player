@@ -61,6 +61,32 @@ component SourceForm inherits HorizontalLayout {
             font-size: 12px;
             wrap: word-wrap;
         }
+        if Sources.fingerprint != "": VerticalLayout {
+            spacing: 8px;
+            Text {
+                text: Sources.fingerprint-note;
+                color: Theme.text-dim;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+            Text {
+                text: Sources.fingerprint;
+                color: Theme.text;
+                font-family: "monospace";
+                font-size: 12px;
+                wrap: char-wrap;
+            }
+            HorizontalLayout {
+                alignment: start;
+                PillButton {
+                    text: "It is the same, allow it";
+                    clicked => {
+                        Sources.allow-certificate();
+                        root.submit();
+                    }
+                }
+            }
+        }
         HorizontalLayout {
             alignment: start;
             spacing: 8px;

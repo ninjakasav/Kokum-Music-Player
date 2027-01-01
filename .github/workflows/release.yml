@@ -1,5 +1,6 @@
 # A tag such as v0.2.0 builds all packages and puts them into a draft release. Nobody sees the draft
-# until it is published by hand on GitHub.
+# until it is published by hand on GitHub. The app for Android isn't in it: scripts/android/sign.sh signs it
+# and adds it, on the computer of whoever has the key.
 name: Release
 
 on:

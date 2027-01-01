@@ -1178,6 +1178,16 @@ fn an_edited_server_keeps_its_library() {
     assert!(edit("Home", &moved, "me", "new").unwrap());
     assert_eq!(now(), state("Home", &moved, "new"));
 
+    // Without its password, it has to be entered again. Everything else stays.
+    assert_eq!(library.source_without_password().unwrap(), None);
+    secrets.delete(&key).unwrap();
+    assert_eq!(library.source_without_password().unwrap(), Some(id));
+    assert!(edit("Home", &moved, "me", "").unwrap_err().to_string().contains("Password"));
+    assert!(edit("Home", &moved, "me", "newer").unwrap());
+    assert_eq!(library.source_without_password().unwrap(), None);
+    assert_eq!(now(), state("Home", &moved, "newer"));
+    assert_eq!(in_kokum(&library), pairs(&[("Mix", "xa xb"), ("Theirs", "xc")]));
+
     // Without playlist sync, no playlist is in danger.
     library.db().set_playlist_sync(id, PlaylistSync::Off).unwrap();
     moved_lists.lock().unwrap().clear();

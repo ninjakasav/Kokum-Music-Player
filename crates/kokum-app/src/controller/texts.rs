@@ -4,6 +4,7 @@ use kokum_core::db::Source;
 use kokum_core::{CopyEnd, Error, LibraryTrack, PlaylistServers, PlaylistSync, now};
 
 use crate::model::count;
+use crate::platform::DEVICE;
 
 /// The title of a track, or how many there are; and whether it is one.
 fn subject(tracks: &[LibraryTrack]) -> (String, bool) {
@@ -116,13 +117,14 @@ pub(super) fn size(bytes: u64) -> String {
 pub(super) fn copies_note(copies: u32, bytes: u64) -> String {
     match copies {
         0 => "There are no copies yet.".into(),
-        copies => format!("{} with {} on this computer.", count(copies as usize), size(bytes)),
+        copies => format!("{} with {} on this {DEVICE}.", count(copies as usize), size(bytes)),
     }
 }
 
 /// While a track is copied; `left` counts it, too.
-pub(super) fn copying_status(title: &str, left: usize) -> String {
-    let more = if left > 1 { format!(", then {}", count(left - 1)) } else { String::new() };
+/// `more` tracks come after this one.
+pub(super) fn copying_status(title: &str, more: usize) -> String {
+    let more = if more > 0 { format!(", then {}", count(more)) } else { String::new() };
     format!("Copying \u{201c}{title}\u{201d}{more}.")
 }
 
@@ -131,6 +133,7 @@ pub(super) fn copy_status(end: &CopyEnd) -> String {
         CopyEnd::Done => String::new(),
         CopyEnd::NoRoom => "The space for copies is full. Some tracks have to wait.".into(),
         CopyEnd::DiskFull => "The disk is full. Some tracks have to wait.".into(),
+        CopyEnd::Stopped(left) => format!("Copying is stopped, {} still missing.", count(*left)),
         CopyEnd::Later(left, reason) => {
             let verb = if *left == 1 { "is" } else { "are" };
             format!("{} {verb} still missing: {reason}. Kokum tries again by itself.", count(*left))
@@ -143,7 +146,7 @@ pub(super) fn remove_copies_note(copies: i32) -> String {
     let what = if copies == 1 { "The copy".into() } else { format!("All {copies} copies") };
     let verb = if copies == 1 { "is" } else { "are" };
     format!(
-        "{what} on this computer {verb} deleted, and nothing is kept offline any more. The music itself stays where it is."
+        "{what} on this {DEVICE} {verb} deleted, and nothing is kept offline any more. The music itself stays where it is."
     )
 }
 
@@ -171,7 +174,10 @@ fn ago(seconds: i64) -> String {
 }
 
 pub(super) fn sentence(error: &Error) -> String {
-    let text = error.to_string();
+    capitalized(&error.to_string())
+}
+
+pub(super) fn capitalized(text: &str) -> String {
     let mut chars = text.chars();
     chars.next().map_or(String::new(), |first| first.to_uppercase().chain(chars).collect())
 }
@@ -202,17 +208,18 @@ mod tests {
             [900, 1_500_000, 48_300_000, 1_000_000_000, 1_240_000_000, 20_000_000_000].map(size),
             ["0.9 kB", "1.5 MB", "48 MB", "1 GB", "1.2 GB", "20 GB"]
         );
-        assert_eq!(copies_note(1, 5_000_000), "1 track with 5 MB on this computer.");
-        let copying = [1, 3].map(|left| copying_status("Tide", left).replace(['\u{201c}', '\u{201d}'], "'"));
+        assert_eq!(copies_note(1, 5_000_000), format!("1 track with 5 MB on this {DEVICE}."));
+        let copying = [0, 2].map(|more| copying_status("Tide", more).replace(['\u{201c}', '\u{201d}'], "'"));
         assert_eq!(copying, ["Copying 'Tide'.", "Copying 'Tide', then 2 tracks."]);
         assert!(
             copy_status(&CopyEnd::Later(1, "no answer".into())).starts_with("1 track is still missing: no")
         );
         assert_eq!(copy_status(&CopyEnd::Done), "");
+        assert_eq!(copy_status(&CopyEnd::Stopped(2)), "Copying is stopped, 2 tracks still missing.");
         let track = LibraryTrack::default();
         assert_eq!(keep_note(&[track.clone(), track], false), "2 tracks aren\u{2019}t kept offline any more");
         assert!(keep_whole_note("Low", true).contains("Low"));
-        assert!(remove_copies_note(1).starts_with("The copy on this computer is deleted"));
+        assert!(remove_copies_note(1).starts_with(&format!("The copy on this {DEVICE} is deleted")));
         let away = |names: &[&str]| away_note(&names.iter().map(ToString::to_string).collect::<Vec<_>>());
         assert!(away(&["Home"]).contains("its tracks") && away(&["A", "B"]).starts_with("A and B can"));
     }

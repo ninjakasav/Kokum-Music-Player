@@ -1,0 +1,60 @@
+import { Find, Theme } from "../state.slint";
+import { Label, TextField } from "../widgets.slint";
+import { Row, RowsHeading } from "parts.slint";
+import { Phone } from "state.slint";
+
+// One search for everything.
+export component FindPage inherits VerticalLayout {
+    // The keyboard isn't needed any more.
+    callback done();
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-bottom: 8px;
+        TextField {
+            height: 48px;
+            border-radius: 24px;
+            placeholder: "Artists, albums, tracks and more";
+            exact: true;
+            has-icon: true;
+            icon: @image-url("../icons/search.svg");
+            text <=> Find.text;
+            edited(text) => {
+                results.content-y = 0;
+                Find.search(text);
+            }
+            accepted => { root.done(); }
+        }
+    }
+    results := Flickable {
+        vertical-stretch: 1;
+        content-height: max(self.height, content.preferred-height);
+        content := VerticalLayout {
+            width: results.width;
+            alignment: start;
+            padding-left: 10px;
+            padding-right: 10px;
+            padding-bottom: 8px;
+            if Find.nothing || Find.text == "": Label {
+                height: 64px;
+                text: Find.nothing ? "Nothing found." : "Search all your music.";
+                horizontal-alignment: center;
+                color: Theme.text-dim;
+            }
+            for section in Find.sections: VerticalLayout {
+                RowsHeading { text: section.title; }
+                for item[i] in section.items: Row {
+                    item: item;
+                    clicked => {
+                        root.done();
+                        Find.open(section.first + i);
+                    }
+                    held => {
+                        root.done();
+                        if section.tracks { Phone.track-menu(item, -1); }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,57 @@
+import { App } from "../state.slint";
+import { AlbumTile, Heading, LinkButton, Row } from "parts.slint";
+import { Phone } from "state.slint";
+
+// Recent albums side by side, and a few tracks of each section.
+export component HomePage inherits Flickable {
+    property <length> tile: 148px;
+    content-height: max(root.height, content.preferred-height);
+    content := VerticalLayout {
+        width: root.width;
+        alignment: start;
+        padding-bottom: 8px;
+        if App.recent-albums.length > 0: VerticalLayout {
+            HorizontalLayout {
+                padding-left: 16px;
+                Heading { text: "Recent Albums"; }
+            }
+            Flickable {
+                height: root.tile + Phone.tile-text;
+                content-width: App.recent-albums.length * root.tile + 20px;
+                content-height: self.height;
+                for album[i] in App.recent-albums: AlbumTile {
+                    x: 10px + i * root.tile;
+                    y: 0;
+                    width: root.tile;
+                    height: root.tile + Phone.tile-text;
+                    item: album;
+                    clicked => { App.open-recent-album(i); }
+                }
+            }
+        }
+        for section[s] in App.sections: VerticalLayout {
+            padding-left: 10px;
+            padding-right: 10px;
+            HorizontalLayout {
+                padding-left: 6px;
+                Heading {
+                    text: section.title;
+                    horizontal-stretch: 1;
+                }
+                LinkButton {
+                    text: "See all";
+                    label: "See all: " + section.title;
+                    clicked => { App.see-all(s); }
+                }
+            }
+            for i in min(section.items.length, 4): Row {
+                item: section.items[i];
+                show-plays: section.show-plays;
+                show-detail: !section.show-plays;
+                current: App.has-track && self.item.id == App.now.id;
+                clicked => { App.play-in-section(s, i); }
+                held => { Phone.track-menu(self.item, -1); }
+            }
+        }
+    }
+}

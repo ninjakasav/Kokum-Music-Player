@@ -2,7 +2,29 @@
 
 import { LoadingRing } from "../loading.slint";
 import { Item, Theme } from "../state.slint";
-import { Art, Label } from "../widgets.slint";
+import { Art, IconButton, Label, MediaRow } from "../widgets.slint";
+
+// Tells a short touch from a long one. Goes over what is touched.
+export component HoldArea inherits TouchArea {
+    callback tapped();
+    callback held();
+    // The finger is still there, but it has had its effect.
+    property <bool> done;
+    pointer-event(event) => {
+        if event.kind == PointerEventKind.down { root.done = false; }
+    }
+    clicked => {
+        if !root.done { root.tapped(); }
+    }
+    Timer {
+        interval: 450ms;
+        running: root.pressed && !root.done;
+        triggered => {
+            root.done = true;
+            root.held();
+        }
+    }
+}
 
 export component TabButton inherits Rectangle {
     in property <image> icon;
@@ -30,7 +52,8 @@ export component TabButton inherits Rectangle {
         }
         Label {
             text: root.label;
-            font-size: 11px;
+            // Four of them share the width.
+            font-size: min(Theme.font(11px), 14px);
             horizontal-alignment: center;
             color: root.current ? Theme.accent : Theme.text-dim;
         }
@@ -40,10 +63,12 @@ export component TabButton inherits Rectangle {
 
 export component AlbumTile inherits Rectangle {
     in property <Item> item;
-    callback clicked <=> area.clicked;
+    callback clicked <=> area.tapped;
+    callback held <=> area.held;
     accessible-role: button;
     accessible-label: root.item.title;
-    area := TouchArea { }
+    accessible-action-default => { root.clicked(); }
+    area := HoldArea { }
     VerticalLayout {
         padding: 6px;
         spacing: 2px;
@@ -56,7 +81,7 @@ export component AlbumTile inherits Rectangle {
         Label { text: root.item.title; }
         Label {
             text: root.item.subtitle;
-            font-size: 11px;
+            font-size: Theme.font(11px);
             color: Theme.text-faint;
         }
     }
@@ -100,8 +125,8 @@ export component Choice inherits Rectangle {
     in property <string> text;
     in property <bool> chosen;
     callback clicked <=> area.clicked;
-    height: 44px;
-    border-radius: 22px;
+    height: 48px;
+    border-radius: 24px;
     background: root.chosen ? Theme.accent-soft : Theme.surface-2;
     border-width: root.chosen ? 1px : 0px;
     border-color: Theme.accent;
@@ -109,12 +134,228 @@ export component Choice inherits Rectangle {
     accessible-label: root.text;
     accessible-checked: root.chosen;
     accessible-action-default => { area.clicked(); }
-    Label {
-        width: 100%;
-        height: 100%;
-        horizontal-alignment: center;
-        text: root.text;
-        color: root.chosen ? Theme.accent : Theme.text;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        Label {
+            horizontal-alignment: center;
+            text: root.text;
+            color: root.chosen ? Theme.accent : Theme.text;
+        }
     }
     area := TouchArea { }
+}
+
+// Choices in a row, which can be moved sideways if there is no room for all.
+export component Choices inherits Flickable {
+    height: 56px;
+    content-width: max(self.width, row.preferred-width);
+    content-height: self.height;
+    row := HorizontalLayout {
+        x: 0;
+        height: 48px;
+        alignment: start;
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 8px;
+        @children
+    }
+}
+
+export component Heading inherits Label {
+    height: 48px;
+    font-size: Theme.font(16px);
+    font-weight: 600;
+}
+
+// Above rows, in line with their artwork.
+export component RowsHeading inherits HorizontalLayout {
+    in property <string> text;
+    padding-left: 6px;
+    Heading { text: root.text; }
+}
+
+// Text that opens something.
+export component LinkButton inherits TouchArea {
+    in property <string> text;
+    in property <string> label: root.text;
+    in property <bool> centered;
+    height: 48px;
+    horizontal-stretch: 0;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { self.clicked(); }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 6px;
+        Label {
+            text: root.text;
+            overflow: clip;
+            horizontal-alignment: root.centered ? center : left;
+            color: root.enabled ? Theme.accent : Theme.text-dim;
+        }
+    }
+}
+
+// Something that is on or off.
+export component SwitchButton inherits IconButton {
+    in property <bool> on;
+    width: 48px;
+    icon-size: 20px;
+    fill: root.on ? Theme.accent-soft : transparent;
+    tint: root.on ? Theme.accent : Theme.text-dim;
+}
+
+// Rises from the bottom, over everything. A touch beside it closes it.
+export component Sheet inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    // More than fits in a line.
+    in property <string> note;
+    in property <Edges> safe;
+    callback close();
+    background: #00000080;
+    TouchArea { clicked => { root.close(); } }
+    Rectangle {
+        y: root.height - self.height;
+        width: min(root.width, 480px);
+        height: min(content.preferred-height, root.height - root.safe.top - 24px);
+        border-top-left-radius: 24px;
+        border-top-right-radius: 24px;
+        background: Theme.raised;
+        accessible-role: groupbox;
+        accessible-label: root.title;
+        TouchArea { }
+        Flickable {
+            content-height: content.preferred-height;
+            content := VerticalLayout {
+                width: parent.width;
+                alignment: start;
+                padding-top: 12px;
+                padding-bottom: root.safe.bottom + 12px;
+                VerticalLayout {
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    Heading {
+                        height: root.subtitle == "" ? 48px : 28px * max(1, Theme.zoom);
+                        text: root.title;
+                    }
+                    if root.subtitle != "": Label {
+                        min-height: 28px;
+                        text: root.subtitle;
+                        color: Theme.text-dim;
+                    }
+                    if root.note != "": Text {
+                        text: root.note;
+                        font-size: Theme.font(13px);
+                        wrap: word-wrap;
+                        color: Theme.text-dim;
+                    }
+                }
+                @children
+            }
+        }
+    }
+}
+
+// Shows whether something is on.
+export component Toggle inherits Rectangle {
+    in property <bool> on;
+    width: 44px;
+    height: 26px;
+    border-radius: 13px;
+    background: root.on ? Theme.accent-fill : Theme.surface-5;
+    Rectangle {
+        x: root.on ? root.width - self.width - 3px : 3px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: root.on ? Theme.on-accent : Theme.text-dim;
+        animate x { enabled: !Theme.calm; duration: 120ms; }
+    }
+}
+
+export component SheetRow inherits Rectangle {
+    in property <string> text;
+    in property <string> label: root.text;
+    in property <bool> enabled: true;
+    // Shown at the end of the one that is chosen.
+    in property <image> mark;
+    in property <bool> chosen;
+    // It is on or off, and a touch changes that.
+    in property <bool> switches;
+    in property <bool> on;
+    // A color that is shown before the text.
+    in property <color> dot;
+    callback clicked <=> area.clicked;
+    height: 52px;
+    background: area.pressed ? Theme.surface-3 : transparent;
+    opacity: root.enabled ? 1 : 0.4;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { area.clicked(); }
+    HorizontalLayout {
+        padding-left: 24px;
+        padding-right: 24px;
+        spacing: 12px;
+        if root.dot.alpha > 0: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 24px;
+                height: 24px;
+                border-radius: 12px;
+                background: root.dot;
+            }
+        }
+        Label {
+            horizontal-stretch: 1;
+            text: root.text;
+            font-size: Theme.font(15px);
+            color: root.chosen ? Theme.accent : Theme.text;
+        }
+        if root.chosen: Image {
+            width: 16px;
+            image-fit: contain;
+            source: root.mark;
+            colorize: Theme.accent;
+        }
+        if root.switches: VerticalLayout {
+            alignment: center;
+            Toggle { on: root.on; }
+        }
+    }
+    area := TouchArea { enabled: root.enabled; }
+}
+
+// A track or anything else in a list.
+export component Row inherits Rectangle {
+    in property <Item> item <=> row.item;
+    in property <bool> current <=> row.current;
+    in property <bool> show-plays;
+    in property <bool> show-detail <=> row.show-detail;
+    // It can be moved; `Handles` does it.
+    in property <bool> handle;
+    callback clicked();
+    callback held <=> area.held;
+    height: 64px;
+    row := MediaRow {
+        x: 0;
+        width: root.width - (root.handle ? 40px : 0px);
+        height: 100%;
+        art-size: 48px;
+        fill: transparent;
+        // Large text needs the room for the title.
+        show-plays: root.show-plays && Theme.zoom < 1.4;
+        // From a screen reader.
+        clicked => { root.clicked(); }
+    }
+    if root.handle: Image {
+        x: root.width - 31px;
+        width: 16px;
+        height: 16px;
+        source: @image-url("../icons/handle.svg");
+        colorize: Theme.text-faint;
+    }
+    area := HoldArea { tapped => { root.clicked(); } }
 }

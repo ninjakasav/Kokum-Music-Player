@@ -1,0 +1,81 @@
+// What only the phone's window and Rust share.
+
+import { Entry, Item, OfflineState, Theme } from "../state.slint";
+
+export enum Tab { home, library, search, playlists }
+
+// What Now Playing shows above the controls.
+export enum PlayerView { cover, queue, lyrics }
+
+// What has risen from the bottom.
+export enum SheetKind {
+    none, sleep, track, album, entry, playlists, add, sort, sign-out, server-playlists, mobile-quality,
+    equalizer, gain, space, copy-quality, accent, sections
+}
+
+export global Phone {
+    in property <Tab> tab;
+    // Something is open that was reached from the tab's own page.
+    in property <bool> deep;
+    callback open(Tab);
+    // To the page before, to Home, or out of the app.
+    callback back();
+    callback show-licenses();
+    // Kokum's own, in a browser.
+    callback open-website();
+
+    // What the system's bars cover, also while they are hidden.
+    in property <length> bar-top;
+    in property <length> bar-left;
+    in property <length> bar-bottom;
+    in property <length> bar-right;
+
+    // How far the page's list is scrolled.
+    in-out property <length> scrolled;
+    // Where the next list begins: not at its top after going back.
+    in property <length> scroll-to;
+
+    // Changes when the list has another order, which is looked at from its top.
+    in-out property <int> reordered;
+
+    // Below an album's cover, for two lines of text.
+    out property <length> tile-text: 42px + 30px * max(0, Theme.zoom - 1);
+
+    in-out property <PlayerView> player-view;
+
+    in-out property <SheetKind> sheet;
+    // What the sheet is for.
+    in-out property <Item> item;
+    in-out property <Entry> entry;
+    // Its place in the page's list; -1 if it isn't there.
+    in-out property <int> row;
+    // Instead of one track, all that are selected.
+    in-out property <bool> many;
+
+    public function track-menu(item: Item, row: int) {
+        // Radio stations are no tracks.
+        if item.id > 0 {
+            self.item = item;
+            self.row = row;
+            self.many = false;
+            self.sheet = SheetKind.track;
+        }
+    }
+    public function selection-menu() {
+        self.many = true;
+        self.sheet = SheetKind.track;
+    }
+    public function album-menu(item: Item, row: int) {
+        // There is nothing to choose for music that is here anyway.
+        if item.offline != OfflineState.local {
+            self.item = item;
+            self.row = row;
+            self.sheet = SheetKind.album;
+        }
+    }
+    public function entry-menu(entry: Entry, item: Item) {
+        self.entry = entry;
+        self.item = item;
+        self.sheet = SheetKind.entry;
+    }
+}

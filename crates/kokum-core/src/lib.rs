@@ -34,6 +34,7 @@ pub use moves::Move;
 pub use offline::Want;
 pub use provider::*;
 pub use providers::http::encode;
+pub use providers::names::in_local_network;
 pub use watch::{FolderNews, FolderWatch, Timing};
 
 /// In Unix seconds.

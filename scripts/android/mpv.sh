@@ -21,9 +21,9 @@ fribidi=1.0.18 fribidi_sha256=1de5e8073d035388b71d0b2d452b1da1f8caeea8a7702997b4
 harfbuzz=15.2.0 harfbuzz_sha256=e2ec49090744383cdbe7df808c1cedaafba06a97be8dc4211fe546ba585f12cb
 libass=0.17.5 libass_sha256=2dca25c0e0c837ddf00b52011b3f82cac1e4ddd3ad018227806b0c2288864acc
 
-export ANDROID_HOME=${ANDROID_HOME:-$HOME/Android/Sdk}
-ndk=${ANDROID_NDK_HOME:-$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 | sort -V | tail -1)}
-bin=$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin
+# shellcheck source=scripts/android/versions.sh
+source "$root/scripts/android/versions.sh"
+bin=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin
 # Android 8, whose AAudio mpv plays through.
 clang=$bin/$arch-linux-android26-clang
 
@@ -36,6 +36,7 @@ flags="-O2 -fPIC -ffunction-sections -fdata-sections -fvisibility=hidden -ffile-
 export PKG_CONFIG_LIBDIR=$libraries/lib/pkgconfig
 unset PKG_CONFIG_PATH CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
 
+# shellcheck disable=SC2086 # Each flag is a word of its own.
 cat >"$work/cross.ini" <<END
 [binaries]
 c = '$clang'
@@ -57,7 +58,7 @@ unpack() { # URL SHA256; prints the folder
     local file=$sources/${1##*/}
     [[ -f $file ]] || curl --proto '=https' -sSfL "$1" -o "$file"
     sha256sum --check --quiet <<<"$2  $file" >&2
-    rm -rf "$work/${file##*/}"
+    rm -rf "${work:?}/${file##*/}"
     mkdir "$work/${file##*/}"
     tar -xf "$file" --no-same-owner --strip-components=1 -C "$work/${file##*/}"
     echo "$work/${file##*/}"
@@ -93,7 +94,7 @@ build_mbedtls() {
     make -C "$1/library" -j"$(nproc)" static CC="$clang" AR="$bin/llvm-ar" CFLAGS="$flags"
     cp "$1"/library/*.a "$libraries/lib"
     mkdir -p "$libraries/include"
-    cp -r "$1/include/." "$libraries/include"
+    cp -R "$1/include/." "$libraries/include"
     cat >"$libraries/lib/pkgconfig/mbedtls.pc" <<END
 Name: mbedtls
 Description: Secure connections
@@ -164,4 +165,33 @@ if grep -qaF "$HOME" "$files/libmpv.so"; then
     echo "This computer's folders are in libmpv" >&2
     exit 1
 fi
-ls -l "$files/libmpv.so"
+
+license() { # NAME LICENSE FILE…
+    local line
+    line=$(printf '=%.0s' {1..80})
+    printf '\n%s\n\n%s: %s\n\n%s\n\n' "$line" "$1" "$2" "$line"
+    shift 2
+    cat "$@"
+}
+{
+    echo "libmpv in Kokum for Android contains the software below. These are its sources, which"
+    echo "scripts/android/mpv.sh in https://github.com/ninjakasav/Kokum-Music-Player puts together:"
+    echo
+    echo "https://github.com/mpv-player/mpv, $(pin mpv)"
+    echo "https://ffmpeg.org/releases/ffmpeg-$(pin ffmpeg).tar.xz"
+    echo "https://github.com/haasn/libplacebo, $(pin libplacebo)"
+    echo "https://github.com/libass/libass, $libass"
+    echo "https://github.com/harfbuzz/harfbuzz, $harfbuzz"
+    echo "https://github.com/fribidi/fribidi, $fribidi"
+    echo "https://freetype.org, $freetype"
+    echo "https://github.com/Mbed-TLS/mbedtls, $mbedtls"
+    license mpv "GPL-2.0-or-later" "$sources/mpv.git/Copyright" "$sources/mpv.git/LICENSE.GPL"
+    license FFmpeg "LGPL-3.0-or-later" "$work/ffmpeg-$(pin ffmpeg).tar.xz/COPYING.LGPLv3"
+    license libplacebo "LGPL-2.1-or-later" "$sources/libplacebo.git/LICENSE"
+    license libass ISC "$work/libass-$libass.tar.xz/COPYING"
+    license HarfBuzz "MIT" "$work/harfbuzz-$harfbuzz.tar.xz/COPYING"
+    license FriBidi "LGPL-2.1-or-later" "$work/fribidi-$fribidi.tar.xz/COPYING"
+    license FreeType "FreeType License" "$work/freetype-$freetype.tar.xz/docs/FTL.TXT"
+    license "Mbed TLS" "Apache-2.0 OR GPL-2.0-or-later; the first is in the list of Kokum's other libraries"
+} >"$files/licenses.txt" </dev/null
+ls -l "$files"

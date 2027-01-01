@@ -1,0 +1,129 @@
+// The page's list, as rows or as covers.
+
+import { ListView } from "std-widgets.slint";
+import { App, ArtistTab, Item, Page, Selection, Theme, TrackList } from "../state.slint";
+import { Handles } from "handles.slint";
+import { AlbumTile, Choice, Choices, Row } from "parts.slint";
+import { Phone } from "state.slint";
+
+// Lets a list begin at its top, or where it was left. The list itself has to be a `ListView`.
+component Placing {
+    in-out property <length> content-y;
+    property <[Item]> items: App.list;
+    property <string> title: App.list-title;
+    init => { self.content-y = Phone.scroll-to; }
+    changed title => { self.content-y = 0; }
+    property <int> reordered: Phone.reordered;
+    changed reordered => { self.content-y = 0; }
+    changed items => {
+        if Phone.scroll-to < 0 { self.content-y = Phone.scroll-to; }
+    }
+    changed content-y => { Phone.scrolled = self.content-y; }
+}
+
+component Covers inherits Rectangle {
+    property <int> columns: max(2, floor(root.width / 170px));
+    property <length> tile: (root.width - 20px) / root.columns;
+    Placing { content-y <=> list.content-y; }
+    list := ListView {
+        for row in ceil(App.list.length / root.columns): Rectangle {
+            height: root.tile + Phone.tile-text;
+            for column in root.columns: Rectangle {
+                property <int> index: row * root.columns + column;
+                x: 10px + column * root.tile;
+                width: root.tile;
+                if self.index < App.list.length: AlbumTile {
+                    item: App.list[parent.index];
+                    clicked => { App.open-group(parent.index); }
+                    held => { Phone.album-menu(self.item, parent.index); }
+                }
+            }
+        }
+    }
+}
+
+component Rows inherits Rectangle {
+    // Only a playlist has an order of its own.
+    property <bool> movable: App.page == Page.playlist && !App.list-is-groups && App.search-text == "";
+    Placing { content-y <=> list.content-y; }
+    list := ListView {
+        for item[i] in App.list: HorizontalLayout {
+            height: 64px;
+            padding-left: 10px;
+            padding-right: 10px;
+            Row {
+                item: item;
+                handle: root.movable;
+                opacity: handles.dragged == i ? 0.3 : 1;
+                show-plays: !App.list-is-groups;
+                current: !App.list-is-groups && App.has-track && item.id == App.now.id;
+                clicked => {
+                    if App.list-is-groups {
+                        App.open-group(i);
+                    } else if Selection.count > 0 {
+                        Selection.toggle(TrackList.page, i);
+                    } else {
+                        App.play(TrackList.page, i);
+                    }
+                }
+                held => {
+                    if !App.list-is-groups {
+                        if Selection.count > 0 { Selection.toggle(TrackList.page, i); } else { Phone.track-menu(item, i); }
+                    }
+                }
+            }
+        }
+    }
+    handles := Handles {
+        visible: root.movable;
+        items: App.list;
+        content-y <=> list.content-y;
+        moved(track, from, gap) => { App.move-track(TrackList.page, track, from, gap); }
+    }
+}
+
+export component PageList inherits VerticalLayout {
+    // Artists and genres have no covers of their own.
+    property <bool> covers: App.list-is-groups && App.page != Page.artists && App.page != Page.genres;
+    if App.page == Page.artist: Choices {
+        Choice {
+            text: "Tracks";
+            chosen: App.artist-tab == ArtistTab.tracks;
+            clicked => { App.show-artist(ArtistTab.tracks); }
+        }
+        Choice {
+            text: "Albums";
+            chosen: App.artist-tab == ArtistTab.albums;
+            clicked => { App.show-artist(ArtistTab.albums); }
+        }
+    }
+    if App.list.length == 0: Text {
+        vertical-stretch: 1;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+        font-size: Theme.font(13px);
+        color: Theme.text-dim;
+        text: App.page == Page.playlist ? "No tracks yet. Hold a track anywhere to add it."
+            : App.page == Page.smart ? "No track matches the rules now."
+            : App.page == Page.favorites ? "No favorites yet. Hold a track anywhere to add it."
+            : "Nothing here yet.";
+    }
+    if App.list.length > 0 && root.covers: Covers { }
+    if App.list.length > 0 && !root.covers: Rows { }
+}
+
+// All there is, by kind.
+export component LibraryChoices inherits Choices {
+    for entry in [
+        { text: "Albums", page: Page.albums },
+        { text: "Artists", page: Page.artists },
+        { text: "Tracks", page: Page.tracks },
+        { text: "Favorites", page: Page.favorites },
+        { text: "Genres", page: Page.genres },
+    ]: Choice {
+        text: entry.text;
+        chosen: App.page == entry.page;
+        clicked => { App.navigate(entry.page); }
+    }
+}

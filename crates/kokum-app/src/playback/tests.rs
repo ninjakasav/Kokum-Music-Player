@@ -133,6 +133,26 @@ fn autoplay_goes_on_from_one_track() {
 }
 
 #[test]
+fn autoplay_goes_on_from_what_was_added_to_an_empty_queue() {
+    let folder = tempfile::tempdir().unwrap();
+    let library = library(folder.path(), 8, 60_000);
+    let list = tracks(&library);
+    let (playback, notices) = start(&library);
+    playback.add(vec![list[2].clone()], true);
+    wait(&notices, |n| {
+        matches!(n, Notice::Player(Event::Queue { upcoming }) if upcoming.len() == 1).then_some(())
+    });
+    // It waits for the user to begin.
+    assert_eq!(playback.autoplayed(), 0);
+    playback.player().toggle();
+    assert_eq!(wait_for_start(&notices), list[2].id);
+    wait(&notices, |n| {
+        matches!(n, Notice::Player(Event::Queue { upcoming }) if upcoming.len() > 1).then_some(())
+    });
+    assert_eq!(playback.queue()[0].id, list[2].id);
+}
+
+#[test]
 fn the_queue_comes_back_after_a_restart() {
     let folder = tempfile::tempdir().unwrap();
     let library = library(folder.path(), 3, 60_000);
@@ -157,6 +177,37 @@ fn the_queue_comes_back_after_a_restart() {
     assert!((30_000..35_000).contains(&ms), "{ms}");
     assert_eq!(playback.position_ms(), ms);
     assert_eq!(ids(&playback.queue()), [list[1].id, list[2].id]);
+}
+
+#[test]
+fn music_goes_on_without_a_window() {
+    let folder = tempfile::tempdir().unwrap();
+    let library = library(folder.path(), 2, 60_000);
+    let list = tracks(&library);
+    let (playback, notices) = start(&library);
+    assert!(!playback.resume(), "there is nothing yet");
+    playback.play(list.clone(), 1, true);
+    wait_for_start(&notices);
+    playback.player().seek(30_000);
+    wait(&notices, |n| matches!(n, Notice::Player(Event::Position { ms: 30_000.., .. })).then_some(()));
+    playback.save_now();
+    drop(playback);
+
+    let (playback, notices) = start(&library);
+    // A window may come at the same time.
+    playback.restore();
+    assert!(playback.resume());
+    let ms = wait(&notices, |n| match n {
+        Notice::Player(Event::Position { ms, .. }) => Some(*ms),
+        _ => None,
+    });
+    assert!((30_000..35_000).contains(&ms), "{ms}");
+    assert_eq!(playback.track().map(|t| t.id), Some(list[1].id));
+
+    playback.player().set_paused(true);
+    wait(&notices, |n| matches!(n, Notice::Player(Event::Paused(true))).then_some(()));
+    assert!(playback.resume());
+    wait(&notices, |n| matches!(n, Notice::Player(Event::Paused(false))).then_some(()));
 }
 
 #[test]

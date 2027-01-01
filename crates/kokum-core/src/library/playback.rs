@@ -37,6 +37,11 @@ impl Library {
         if !self.is_metered() {
             return Ok(Quality::Original);
         }
+        self.metered_quality()
+    }
+
+    /// What plays where data is dear.
+    pub fn metered_quality(&self) -> Result<Quality> {
         let saved = self.db().preference(METERED_QUALITY)?;
         Ok(saved.map_or(DEFAULT_METERED, |q| Quality::named(&q)))
     }
@@ -120,5 +125,6 @@ impl Library {
 
 /// Whether the server is there and only refused this one play. Something in front of it may answer, too.
 fn answers(provider: &dyn LibraryProvider, e: &Error) -> bool {
-    !matches!(e, Error::Offline(_) | Error::Auth(_) | Error::Secrets(_)) && provider.check().is_ok()
+    !matches!(e, Error::Offline(_) | Error::Auth(_) | Error::Secrets(_) | Error::Certificate { .. })
+        && provider.check().is_ok()
 }

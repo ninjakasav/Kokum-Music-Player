@@ -9,8 +9,9 @@ use kokum_core::Library;
 use kokum_player::Options;
 use slint::{ComponentHandle, LogicalSize};
 
+use crate::copying::Copier;
 use crate::playback::Playback;
-use crate::{MainWindow, controller, demo, platform};
+use crate::{MainWindow, Theme, controller, demo, platform};
 
 const HELP: &str = "Kokum, a music player
 
@@ -19,6 +20,7 @@ Usage: kokum [OPTIONS]
   --demo               Try it with sample data; nothing is saved
   --screenshot <FILE>  Save a picture of the demo and quit
   --size <SIZE>        The demo's window, such as 700x640
+  --text-size <SIZE>   The demo's text as a phone's settings would have it, such as 1.3
   --page <PAGE>        Open the demo at home, albums, tracks, sources or mini
   --help               Show this text";
 
@@ -28,6 +30,7 @@ struct Args {
     screenshot: Option<PathBuf>,
     page: Option<String>,
     size: Option<LogicalSize>,
+    text_size: Option<f32>,
 }
 
 fn parse_args() -> anyhow::Result<Args> {
@@ -46,6 +49,10 @@ fn parse_args() -> anyhow::Result<Args> {
                     Some(LogicalSize::new(width.parse().ok()?, height.parse().ok()?))
                 });
                 args.size = Some(size.context("--size needs a size, such as 700x640")?);
+            }
+            "--text-size" => {
+                let size = rest.next().and_then(|size| size.parse().ok()).filter(|size| *size > 0.0);
+                args.text_size = Some(size.context("--text-size needs a number, such as 1.3")?);
             }
             "--page" => args.page = Some(rest.next().context("--page needs a page")?),
             "--help" | "-h" => {
@@ -70,7 +77,9 @@ pub fn run() -> anyhow::Result<()> {
     platform::name_window()?;
     let options = Options { silent: args.demo, ..Options::default() };
     let playback = Playback::new(Arc::new(library), &options, controller::show)?;
-    controller::start(&ui, playback, covers, args.demo)?;
+    let copier = (!args.demo)
+        .then(|| Copier::new(playback.library().clone(), covers.clone(), controller::show_copying));
+    controller::start(&ui, playback, copier, covers, args.demo)?;
     if args.demo {
         present(&ui, args);
     }
@@ -101,6 +110,9 @@ fn present(ui: &MainWindow, args: Args) {
             }
             let _ = slint::quit_event_loop();
         });
+    }
+    if let Some(size) = args.text_size {
+        ui.global::<Theme>().set_zoom(size);
     }
     if let Some(size) = args.size {
         ui.window().set_size(size);

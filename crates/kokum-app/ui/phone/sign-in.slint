@@ -1,10 +1,38 @@
-import { Sources, Theme } from "../state.slint";
-import { Label, TextField } from "../widgets.slint";
+import { NetworkStep, Sources, Theme } from "../state.slint";
+import { Caption, Label, TextField } from "../widgets.slint";
 import { Choice } from "parts.slint";
 
+component FirstFields inherits VerticalLayout {
+    callback done();
+    spacing: 12px;
+    TextField {
+        height: 48px;
+        placeholder: "https://music.example.com";
+        exact: true;
+        edited(text) => { Sources.set-field("url", text); }
+        accepted => { user.focus(); }
+    }
+    user := TextField {
+        height: 48px;
+        placeholder: "User name";
+        exact: true;
+        edited(text) => { Sources.set-field("username", text); }
+        accepted => { password.focus(); }
+    }
+    password := TextField {
+        height: 48px;
+        placeholder: "Password";
+        secret: true;
+        edited(text) => { Sources.set-field("password", text); }
+        accepted => { root.done(); }
+    }
+}
+
+// For a first server, or to change how the known one is reached.
 export component SignIn inherits Rectangle {
     in property <Edges> safe;
 
+    property <bool> known: Sources.editing != 0;
     property <int> kind;
     property <[{name: string, kind: string}]> kinds: [
         { name: "Navidrome", kind: "navidrome" },
@@ -12,12 +40,18 @@ export component SignIn inherits Rectangle {
         { name: "Jellyfin", kind: "jellyfin" },
     ];
     function go() {
-        if !Sources.working {
-            Sources.set-field("url", url.text);
-            Sources.set-field("username", user.text);
-            Sources.set-field("password", password.text);
+        if Sources.working { return; }
+        if root.known {
+            Sources.save();
+        } else {
             Sources.add(root.kinds[root.kind].kind);
         }
+    }
+
+    // It is allowed now.
+    property <NetworkStep> network: Sources.network;
+    changed network => {
+        if root.network == NetworkStep.allowed { root.go(); }
     }
 
     background: #171320;
@@ -30,11 +64,37 @@ export component SignIn inherits Rectangle {
             padding: 24px;
             spacing: 12px;
             Label {
-                text: "Connect to your server";
-                font-size: 24px;
+                text: !root.known ? "Connect to your server" : Sources.password-missing ? "Sign in again" : "Your server";
+                font-size: Theme.font(24px);
+                wrap: word-wrap;
+                overflow: clip;
                 font-weight: 700;
             }
-            HorizontalLayout {
+            if root.known: Label {
+                text: Sources.password-missing ? "Kokum has no password for " + Sources.name + " on this phone. Your library and your plays are still here."
+                    : "For the same music at another address or with another password.";
+                color: Theme.text-dim;
+                wrap: word-wrap;
+                overflow: clip;
+            }
+            if root.known: VerticalLayout {
+                spacing: 12px;
+                for field in Sources.edit-fields: VerticalLayout {
+                    spacing: 4px;
+                    Caption { text: field.label; }
+                    TextField {
+                        height: 48px;
+                        placeholder: field.secret && Sources.password-missing ? "" : field.placeholder;
+                        secret: field.secret;
+                        exact: true;
+                        text: field.value;
+                        edited(text) => { Sources.set-field(field.key, text); }
+                        accepted => { root.go(); }
+                    }
+                }
+            }
+            // In more than one line if the text is large.
+            if !root.known: FlexboxLayout {
                 spacing: 8px;
                 for entry[i] in root.kinds: Choice {
                     text: entry.name;
@@ -42,34 +102,60 @@ export component SignIn inherits Rectangle {
                     clicked => { root.kind = i; }
                 }
             }
-            url := TextField {
-                height: 48px;
-                placeholder: "https://music.example.com";
-                exact: true;
-                accepted => { user.focus(); }
-            }
-            user := TextField {
-                height: 48px;
-                placeholder: "User name";
-                exact: true;
-                accepted => { password.focus(); }
-            }
-            password := TextField {
-                height: 48px;
-                placeholder: "Password";
-                secret: true;
-                accepted => { root.go(); }
-            }
+            if !root.known: FirstFields { done => { root.go(); } }
             Choice {
                 height: 48px;
                 chosen: true;
                 text: Sources.working ? "Connecting\u{2026}" : "Connect";
                 clicked => { root.go(); }
             }
-            Label {
+            if root.known: Choice {
+                height: 48px;
+                text: Sources.password-missing ? "Not now" : "Cancel";
+                clicked => { Sources.close-form(); }
+            }
+            if Sources.error != "": Label {
                 text: Sources.error;
                 color: Theme.danger;
                 wrap: word-wrap;
+                overflow: clip;
+            }
+            if Sources.network == NetworkStep.why || Sources.network == NetworkStep.missing: VerticalLayout {
+                spacing: 12px;
+                Label {
+                    text: Sources.network-note;
+                    color: Theme.text-dim;
+                    wrap: word-wrap;
+                    overflow: clip;
+                }
+                Choice {
+                    height: 48px;
+                    text: Sources.network == NetworkStep.why ? "Go on" : Sources.network-in-settings ? "Open Android\u{2019}s settings" : "Allow nearby devices";
+                    clicked => { Sources.allow-network(); }
+                }
+            }
+            if Sources.fingerprint != "": VerticalLayout {
+                spacing: 12px;
+                Label {
+                    text: Sources.fingerprint-note;
+                    color: Theme.text-dim;
+                    wrap: word-wrap;
+                    overflow: clip;
+                }
+                Label {
+                    text: Sources.fingerprint;
+                    font-family: "monospace";
+                    wrap: char-wrap;
+                    overflow: clip;
+                }
+                Choice {
+                    height: 48px;
+                    text: "It is the same, allow it";
+                    clicked => {
+                        Sources.allow-certificate();
+                        root.go();
+                    }
+                }
             }
         }
     }

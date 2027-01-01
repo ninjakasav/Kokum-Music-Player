@@ -53,7 +53,9 @@ impl Library {
         let mut new = self.prepare(&source.kind, name, &all)?;
         new.secrets.retain(|key, _| settings.get(key).is_some_and(|value| !value.is_empty()));
 
-        if new.public == source.settings && new.secrets.is_empty() {
+        // After a failure, the user may want to know whether it works now, or to allow a new certificate.
+        let same = new.public == source.settings && new.secrets.is_empty();
+        if same && source.error.is_none() {
             self.db().edit_source(id, &new.name, &new.public)?;
             return Ok(false);
         }
@@ -161,6 +163,18 @@ impl Library {
         settings.extend(secrets);
         let provider = (descriptor.build)(&settings)?;
         Ok(locked(&self.providers).entry(id).or_insert(provider).clone())
+    }
+
+    /// The first source that can't be used until its password is entered again.
+    pub fn source_without_password(&self) -> Result<Option<i64>> {
+        for source in self.db().sources()? {
+            let secrets = self.saved_secrets(&source)?;
+            let mut needed = self.registry.get(&source.kind)?.secrets().filter(|f| f.required);
+            if needed.any(|f| !secrets.contains_key(f.key)) {
+                return Ok(Some(source.id));
+            }
+        }
+        Ok(None)
     }
 
     fn prepare(&self, kind: &str, name: &str, settings: &Settings) -> Result<Prepared> {

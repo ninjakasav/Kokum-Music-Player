@@ -3,18 +3,18 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use kokum_player::{Device, ReplayGain, Speakers};
+use kokum_player::{Device, Speakers};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::Controller;
 use crate::choice::Choice;
+use crate::playback::sound::{GAIN, replay_gain};
 use crate::surround::Fills;
 use crate::{GainMode, MainWindow, Sound, outputs};
 
 /// The device's name for the player, and the one to show while it isn't there.
 const DEVICE: &str = "sound-device";
 const DEVICE_LABEL: &str = "sound-device-label";
-const GAIN: &str = "replay-gain";
 
 #[derive(Default)]
 pub(super) struct SoundState {
@@ -24,14 +24,6 @@ pub(super) struct SoundState {
     /// Those that the music comes from now, if that is known.
     pub(super) speakers: RefCell<Option<Speakers>>,
     pub(super) fills: RefCell<Fills>,
-}
-
-fn replay_gain(mode: GainMode) -> ReplayGain {
-    match mode {
-        GainMode::Track => ReplayGain::Track,
-        GainMode::Album => ReplayGain::Album,
-        GainMode::Off => ReplayGain::Off,
-    }
 }
 
 impl Controller {

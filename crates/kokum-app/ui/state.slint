@@ -361,6 +361,17 @@ export global App {
 }
 
 // Library sources, and the form to add or edit one.
+// A phone may have to ask the user before Kokum can reach a server in the local network.
+export enum NetworkStep {
+    none,
+    // Kokum says why, and then Android asks.
+    why,
+    // The server wasn't reached, and this may be the reason.
+    missing,
+    // The form can be sent again.
+    allowed,
+}
+
 export global Sources {
     in property <[SourceItem]> items;
     // Not before it is known.
@@ -369,8 +380,26 @@ export global Sources {
     // The source that the form is for; 0 for a new one.
     in property <int> editing;
     in property <[FieldItem]> edit-fields;
+    // A phone can lose what it keeps passwords with; then the form asks for it again.
+    in property <bool> password-missing;
     in-out property <string> name;
     in property <string> error;
+    // Of the server's certificate, if Kokum doesn't accept that by itself.
+    in property <string> fingerprint;
+    out property <string> fingerprint-note: "A server at home often has a certificate of its own, and another one after it was renewed. Compare its SHA-256 fingerprint with the one on your server. If it is the same, allow it, and Kokum accepts only this one. If it isn\u{2019}t, somebody else may be answering.";
+    // For the next try.
+    callback allow-certificate();
+    // For the form.
+    in property <NetworkStep> network;
+    // Android hasn't allowed it.
+    in property <bool> network-missing;
+    // It doesn't ask any more, but its settings have a switch.
+    in property <bool> network-in-settings;
+    out property <string> network-note: root.network == NetworkStep.why
+        ? "Your server is in your local network. Next, Android asks whether Kokum may connect to nearby devices. Kokum needs that to reach your server, and doesn\u{2019}t look for anything else."
+        : "Android doesn\u{2019}t let Kokum connect to nearby devices. If your server is in your local network, Kokum can\u{2019}t reach it."
+            + (root.network-in-settings ? " In Android\u{2019}s settings for Kokum, it is under Permissions, Nearby devices." : "");
+    callback allow-network();
     // Trying the settings.
     in property <bool> working;
 
@@ -584,15 +613,23 @@ export global Offline {
     // Sentences about how much there is, and what is going on.
     in property <string> used;
     in property <string> status;
+    // Copies are being made, or the user has stopped that.
+    in property <bool> copying;
+    in property <bool> stopped;
+    callback stop();
+    callback go-on();
     in property <[string]> limits;
     in property <int> limit;
     in property <[string]> qualities;
     in property <int> quality;
+    // Of what plays where data is dear, on a phone.
+    in property <int> mobile-quality;
     // Keeps an album in the page's list, or doesn't any more.
     callback keep-group(row: int);
     callback keep-playlist(id: int);
     callback set-limit(int);
     callback set-quality(int);
+    callback set-mobile-quality(int);
     callback show();
     // Asks first.
     callback remove-all();
@@ -659,6 +696,14 @@ export global Theme {
     // For filled buttons, and what is on them.
     in property <color> accent-fill: #7c6cff;
     in property <color> on-accent: white;
+    // No animations, but lists glide; only for a phone, as Slint does the rest elsewhere.
+    in property <bool> calm;
+    // How large the user wants text; only a phone's system tells.
+    in-out property <float> zoom: 1;
+    // Large text grows less, as it can be read anyway.
+    public pure function font(size: length) -> length {
+        size * (1 + (self.zoom - 1) * min(1, 14px / size))
+    }
     out property <color> accent-soft: self.accent.with-alpha(0.15);
     out property <color> panel: #12141cbf;
     // Dialogs, menus and what else lies over a page.

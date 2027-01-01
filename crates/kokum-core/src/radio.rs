@@ -88,7 +88,7 @@ fn is_playlist(url: &str) -> bool {
 
 /// Goes through playlist files to the stream, and returns its address and name.
 fn follow(url: &str) -> Result<(String, Option<String>)> {
-    let agent = http::agent();
+    let agent = http::agent(None);
     let mut url = url.to_owned();
     for _ in 0..HOPS {
         let mut response = match agent.get(&url).config().timeout_global(TIMEOUT).build().call() {

@@ -1,6 +1,6 @@
 //! An artist's page, and which names are one artist.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use kokum_core::db::{MERGE_ARTISTS, SPLIT_ARTISTS};
@@ -20,13 +20,15 @@ const MATCHES: usize = 5;
 pub(super) struct ArtistPage {
     /// Whose page was opened last.
     shown: RefCell<Option<Group>>,
+    /// The tab that is open there. One for each time a page is opened.
+    tab: RefCell<Rc<Cell<ArtistTab>>>,
     matches: RefCell<Rc<ItemModel>>,
 }
 
 impl ArtistPage {
     pub(super) fn new(artwork: &Rc<Artwork>) -> Self {
         let empty = ItemModel::new(Rows::Groups(Vec::new()), artwork);
-        Self { shown: RefCell::default(), matches: RefCell::new(empty) }
+        Self { shown: RefCell::default(), tab: RefCell::default(), matches: RefCell::new(empty) }
     }
 }
 
@@ -34,6 +36,10 @@ impl Controller {
     pub fn open_artist(&self, artist: Group) {
         // Some are only named by albums.
         let tab = if artist.track_count == 0 { ArtistTab::Albums } else { ArtistTab::Tracks };
+        self.open_artist_at(artist, tab);
+    }
+
+    fn open_artist_at(&self, artist: Group, tab: ArtistTab) {
         self.uncover_page();
         self.with_app(|app| {
             app.set_page(Page::Artist);
@@ -41,6 +47,10 @@ impl Controller {
             app.set_playlist(-1);
             app.set_artist_names_open(false);
         });
+        // The user may choose the other tab before opening something from it.
+        let (again, last) = (artist.clone(), Rc::new(Cell::new(tab)));
+        *self.artist.tab.borrow_mut() = last.clone();
+        self.opened(move |c| c.open_artist_at(again.clone(), last.get()));
         let (key, shown) = (artist.key.clone(), artist.name.clone());
         *self.artist.shown.borrow_mut() = Some(artist);
         self.show_artist(tab);
@@ -58,6 +68,7 @@ impl Controller {
 
     pub fn show_artist(&self, tab: ArtistTab) {
         let Some(artist) = self.artist.shown.borrow().clone() else { return };
+        self.artist.tab.borrow().set(tab);
         self.with_app(|app| app.set_artist_tab(tab));
         match tab {
             ArtistTab::Tracks => self.show_tracks(&artist.name, TrackQuery::Artist(artist.key)),

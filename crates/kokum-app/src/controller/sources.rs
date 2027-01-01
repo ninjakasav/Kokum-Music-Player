@@ -2,14 +2,16 @@
 
 use std::rc::Rc;
 
-use kokum_core::{Error, FieldKind, Library, PlaylistSync, ProviderDescriptor, Settings};
+use kokum_core::{
+    CERTIFICATE, Error, FieldKind, Library, PlaylistSync, ProviderDescriptor, Settings, in_local_network,
+};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
-use super::texts::{playlist_status, sentence};
+use super::texts::{capitalized, playlist_status, sentence};
 use super::{Controller, post};
 use crate::model::count;
 use crate::platform;
-use crate::{FieldItem, MainWindow, ProviderItem, SourceItem, Sources};
+use crate::{FieldItem, MainWindow, NetworkStep, ProviderItem, SourceItem, Sources};
 
 /// The fields of a form, with the values that a source has. The saved secrets aren't among them.
 fn fields(provider: &ProviderDescriptor, values: Option<&Settings>) -> ModelRc<FieldItem> {
@@ -23,7 +25,9 @@ fn fields(provider: &ProviderDescriptor, values: Option<&Settings>) -> ModelRc<F
             secret,
         }
     };
-    ModelRc::new(VecModel::from_iter(provider.fields.iter().map(field)))
+    ModelRc::new(VecModel::from_iter(
+        provider.fields.iter().filter(|f| f.kind != FieldKind::Certificate).map(field),
+    ))
 }
 
 /// Changes the rows in place while the sources are the same, so that an open form keeps what was typed.
@@ -45,6 +49,13 @@ impl Controller {
         connect!(self, sources.on_add, |c, kind| c.add_source(kind.into()));
         connect!(self, sources.on_edit, |c, id| c.edit_source(id.into()));
         connect!(self, sources.on_save, |c| c.save_source());
+        connect!(self, sources.on_allow_certificate, |c| c.allow_certificate());
+        connect!(self, sources.on_allow_network, |c| {
+            let in_settings =
+                c.ui.upgrade().is_some_and(|ui| ui.global::<Sources>().get_network_in_settings());
+            platform::ask_for_local_network(in_settings);
+        });
+        sources.set_network_missing(!platform::may_use_local_network());
         connect!(self, sources.on_close_form, |c| c.close_form());
         connect!(self, sources.on_sync, |c, id| c.sync(id.into()));
         connect!(self, sources.on_sync_playlists, |c, id| c.sync_playlists(id.into(), false));
@@ -110,7 +121,7 @@ impl Controller {
                             kind,
                             failed: s.error.is_some() && !syncing,
                             status: match s.error.filter(|_| !syncing) {
-                                Some(error) => format!("{tracks}. {error}").into(),
+                                Some(error) => format!("{tracks}. {}", capitalized(&error)).into(),
                                 None if s.track_count == 0 && s.synced_at.is_some() && !syncing => {
                                     "No music found. Check that this source has a music library you can open."
                                         .into()
@@ -136,6 +147,8 @@ impl Controller {
             s.set_editing(0);
             s.set_edit_fields(ModelRc::default());
             s.set_error("".into());
+            s.set_fingerprint("".into());
+            s.set_network(NetworkStep::None);
             s.set_name("".into());
         });
         // New rows reset the text fields.
@@ -185,6 +198,13 @@ impl Controller {
         );
     }
 
+    /// The one that is shown, for what is in the form.
+    fn allow_certificate(&self) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let fingerprint = ui.global::<Sources>().get_fingerprint();
+        self.form.borrow_mut().insert(CERTIFICATE.into(), fingerprint.into());
+    }
+
     fn edits(&self, id: i64) -> bool {
         self.ui.upgrade().is_some_and(|ui| i64::from(ui.global::<Sources>().get_editing()) == id)
     }
@@ -201,17 +221,38 @@ impl Controller {
             name = s.get_name().into();
             s.set_working(true);
             s.set_error("".into());
+            s.set_fingerprint("".into());
+            s.set_network(NetworkStep::None);
         });
+        let explained = self.explained_network.get();
         self.spawn(
             move |library| {
-                platform::before_connecting();
-                work(library, &name, &settings)
+                let why = !explained
+                    && !platform::may_use_local_network()
+                    && settings.get("url").is_some_and(|url| in_local_network(url));
+                (!why).then(|| work(library, &name, &settings))
             },
             |c, result| {
                 c.with_sources(|s| s.set_working(false));
+                let Some(result) = result else {
+                    // Whoever refuses can still try, such as through a VPN.
+                    c.explained_network.set(true);
+                    return c.with_sources(|s| s.set_network(NetworkStep::Why));
+                };
                 match result {
-                    Ok(value) => done(c, value),
-                    Err(e) => c.with_sources(|s| s.set_error(sentence(&e).into())),
+                    Ok(value) => {
+                        c.with_sources(|s| s.set_password_missing(false));
+                        done(c, value);
+                    }
+                    Err(e) => c.with_sources(|s| {
+                        s.set_error(sentence(&e).into());
+                        if matches!(e, Error::Offline(_)) && !platform::may_use_local_network() {
+                            s.set_network(NetworkStep::Missing);
+                        }
+                        if let Error::Certificate { fingerprint, .. } = e {
+                            s.set_fingerprint(fingerprint.into());
+                        }
+                    }),
                 }
             },
         );

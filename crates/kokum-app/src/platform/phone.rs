@@ -3,6 +3,7 @@
 
 use std::future::{Ready, ready};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 
 use anyhow::bail;
@@ -11,32 +12,65 @@ use slint::Window;
 
 use crate::Page;
 
-pub const FIRST_PAGE: Page = Page::Tracks;
+/// What Kokum runs on, in sentences.
+pub const DEVICE: &str = "phone";
+pub const FIRST_PAGE: Page = Page::Home;
+/// The phone has its own volume, and no page has another.
+pub const FIRST_VOLUME: f32 = 1.0;
 /// No page has the visualizer, and it would cost power.
 pub const DRAWS_LEVELS: bool = false;
+/// Whether Kokum tries by itself to make copies that failed. Android does it better, as it knows when there
+/// is a network.
+pub const RETRIES_COPIES: bool = false;
 /// Screens come and go, and each would sync. In seconds.
 const SYNC_EVERY: i64 = 60 * 60;
 
-type Wait = Arc<dyn Fn() + Send + Sync>;
+/// What only Android can do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wish {
+    /// Let the user allow the local network, or change that in Android's settings.
+    LocalNetwork { in_settings: bool },
+    /// Show the licenses of everything in Kokum.
+    Licenses,
+    /// Open Kokum's page in a browser.
+    Website,
+}
 
-static WAIT: Mutex<Option<Wait>> = Mutex::new(None);
+type Ask = Arc<dyn Fn(Wish) + Send + Sync>;
+
+static ASK: Mutex<Option<Ask>> = Mutex::new(None);
+/// Android hasn't allowed the local network.
+static MISSING: AtomicBool = AtomicBool::new(false);
 
 /// Whether to sync a source with a new screen that was last synced then.
 pub fn is_due(synced_at: Option<i64>) -> bool {
     synced_at.is_none_or(|at| !(0..SYNC_EVERY).contains(&(now() - at)))
 }
 
-/// Before Kokum first talks to a source. May wait for the user.
-pub fn before_connecting() {
-    let wait = locked(&WAIT).clone();
-    if let Some(wait) = wait {
-        wait();
+/// Whether the system lets Kokum reach servers in the local network.
+pub fn may_use_local_network() -> bool {
+    !MISSING.load(Relaxed)
+}
+
+pub fn set_local_network(allowed: bool) {
+    MISSING.store(!allowed, Relaxed);
+}
+
+/// Lets the system ask the user, or opens its settings if it doesn't ask any more.
+pub fn ask_for_local_network(in_settings: bool) {
+    ask(Wish::LocalNetwork { in_settings });
+}
+
+pub fn ask(wish: Wish) {
+    let ask = locked(&ASK).clone();
+    if let Some(ask) = ask {
+        ask(wish);
     }
 }
 
-/// Calls `wait` before Kokum first talks to a source.
-pub fn on_connecting(wait: impl Fn() + Send + Sync + 'static) {
-    *locked(&WAIT) = Some(Arc::new(wait));
+/// `ask` does what Kokum wishes.
+pub fn on_wish(ask: impl Fn(Wish) + Send + Sync + 'static) {
+    *locked(&ASK) = Some(Arc::new(ask));
 }
 
 pub fn has_tray() -> bool {

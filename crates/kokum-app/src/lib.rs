@@ -5,6 +5,7 @@ mod art;
 mod autoplay;
 mod choice;
 mod controller;
+mod copying;
 mod demo;
 mod equalizer;
 mod install;

@@ -1,0 +1,392 @@
+// What a long press, a button or the sleep timer offers.
+
+import {
+    App, Entry, EntryAction, Equalizer, GainMode, Item, Offline, OfflineState, Page, Selection, Sleep, SleepUntil, Sound,
+    SourceItem, Sources, Theme, TrackAction, TrackList
+} from "../state.slint";
+import { Label, Slider } from "../widgets.slint";
+import { Choice, Choices, Sheet, SheetRow } from "parts.slint";
+import { Phone, SheetKind } from "state.slint";
+
+component SleepSheet inherits Sheet {
+    title: Sleep.text == "" ? "Sleep timer" : "Sleep timer: " + Sleep.text;
+    if Sleep.text != "": SheetRow {
+        text: "Turn off";
+        clicked => {
+            Sleep.until(SleepUntil.off);
+            root.close();
+        }
+    }
+    for minutes in [15, 30, 45, 60]: SheetRow {
+        text: "In " + minutes + " minutes";
+        clicked => {
+            Sleep.after-minutes(minutes);
+            root.close();
+        }
+    }
+    SheetRow {
+        text: "At the end of the track";
+        enabled: App.has-track && !App.live;
+        clicked => {
+            Sleep.until(SleepUntil.track);
+            root.close();
+        }
+    }
+    SheetRow {
+        text: "At the end of the album";
+        enabled: App.has-track && !App.live && App.now.album != "";
+        clicked => {
+            Sleep.until(SleepUntil.album);
+            root.close();
+        }
+    }
+}
+
+// For one track, or for all that are selected.
+component TrackSheet inherits Sheet {
+    property <Item> item: Phone.item;
+    property <bool> many: Phone.many;
+    property <bool> favorite: root.many ? Selection.all-favorites : root.item.favorite;
+    property <bool> kept: root.many ? Selection.all-kept
+        : root.item.offline == OfflineState.kept || root.item.offline == OfflineState.marked;
+    function act(action: TrackAction) {
+        if root.many {
+            Selection.act(action);
+            Selection.clear();
+        } else {
+            App.track-action(action, root.item.id);
+        }
+        root.close();
+    }
+    title: root.many ? Selection.count + " selected" : root.item.title;
+    subtitle: root.many ? "" : root.item.subtitle;
+    SheetRow {
+        text: "Play next";
+        clicked => { root.act(TrackAction.play-next); }
+    }
+    SheetRow {
+        text: "Play last";
+        clicked => { root.act(TrackAction.play-last); }
+    }
+    SheetRow {
+        text: "Add to playlist\u{2026}";
+        clicked => { Phone.sheet = SheetKind.playlists; }
+    }
+    SheetRow {
+        text: root.favorite ? "Remove from favorites" : "Add to favorites";
+        clicked => { root.act(TrackAction.favorite); }
+    }
+    if root.many || root.item.offline != OfflineState.local: SheetRow {
+        text: !root.many && root.item.offline == OfflineState.copied ? "Kept offline with its album or playlist"
+            : root.kept ? "Stop keeping offline" : "Keep offline";
+        enabled: root.many || root.item.offline != OfflineState.copied;
+        clicked => { root.act(TrackAction.keep-offline); }
+    }
+    if !root.many && root.item.album != "": SheetRow {
+        text: "Go to album";
+        clicked => {
+            root.close();
+            App.open-album-of(root.item.id);
+        }
+    }
+    for name in root.many ? [] : root.item.artists: SheetRow {
+        text: root.item.artists.length > 1 ? "Go to " + name : "Go to artist";
+        clicked => {
+            root.close();
+            App.open-artist(name);
+        }
+    }
+    if App.page == Page.playlist && (root.many || Phone.row >= 0): SheetRow {
+        text: "Remove from this playlist";
+        clicked => { root.act(TrackAction.remove-from-playlist); }
+    }
+    if !root.many && Phone.row >= 0: SheetRow {
+        text: "Select";
+        clicked => {
+            root.close();
+            Selection.toggle(TrackList.page, Phone.row);
+        }
+    }
+}
+
+// Where the track or the selected ones go.
+component PlaylistsSheet inherits Sheet {
+    title: "Add to playlist";
+    SheetRow {
+        text: "New playlist\u{2026}";
+        clicked => {
+            root.close();
+            if Phone.many {
+                Selection.new-playlist();
+                Selection.clear();
+            } else {
+                App.new-playlist-with(Phone.item.id);
+            }
+        }
+    }
+    for playlist in App.playlists: SheetRow {
+        text: playlist.title;
+        clicked => {
+            root.close();
+            if Phone.many {
+                Selection.add-to-playlist(playlist.id);
+                Selection.clear();
+            } else {
+                App.add-to-playlist(Phone.item.id, playlist.id);
+            }
+        }
+    }
+}
+
+component AlbumSheet inherits Sheet {
+    title: Phone.item.title;
+    subtitle: Phone.item.subtitle;
+    SheetRow {
+        text: Phone.item.offline == OfflineState.kept ? "Stop keeping offline" : "Keep offline";
+        clicked => {
+            Offline.keep-group(Phone.row);
+            root.close();
+        }
+    }
+}
+
+// For a playlist, one made of rules, or a station.
+component EntrySheet inherits Sheet {
+    property <Entry> kind: Phone.entry;
+    function act(action: EntryAction) {
+        root.close();
+        App.edit(root.kind, Phone.item.id, action);
+    }
+    title: Phone.item.title;
+    subtitle: Phone.item.subtitle;
+    // Rules are edited on a computer.
+    if root.kind != Entry.smart: SheetRow {
+        text: root.kind == Entry.playlist ? "Rename\u{2026}" : "Edit\u{2026}";
+        clicked => { root.act(EntryAction.edit); }
+    }
+    if root.kind == Entry.smart: SheetRow {
+        text: "Save as playlist";
+        clicked => { root.act(EntryAction.copy); }
+    }
+    if root.kind == Entry.playlist && Phone.item.offline != OfflineState.local: SheetRow {
+        text: Phone.item.offline == OfflineState.kept ? "Stop keeping offline" : "Keep offline";
+        clicked => {
+            Offline.keep-playlist(Phone.item.id);
+            root.close();
+        }
+    }
+    SheetRow {
+        text: "Remove\u{2026}";
+        clicked => { root.act(EntryAction.remove); }
+    }
+}
+
+component AddSheet inherits Sheet {
+    title: "Add";
+    SheetRow {
+        text: "New playlist\u{2026}";
+        clicked => {
+            root.close();
+            App.new-playlist();
+        }
+    }
+    SheetRow {
+        text: "Radio station\u{2026}";
+        clicked => {
+            root.close();
+            App.new-station();
+        }
+    }
+}
+
+// What the page's list is sorted by. Choosing the same again turns it around.
+component SortSheet inherits Sheet {
+    title: "Sort by";
+    for option[i] in App.sort-options: SheetRow {
+        text: option.name;
+        label: option.name + (option.descending ? ", descending" : ", ascending");
+        chosen: option.chosen && !App.shuffled;
+        mark: option.descending ? @image-url("../icons/arrow-down.svg") : @image-url("../icons/arrow-up.svg");
+        clicked => {
+            App.sort-list(i);
+            Phone.reordered += 1;
+            root.close();
+        }
+    }
+}
+
+// One of several answers to a setting.
+component ChoiceSheet inherits Sheet {
+    in property <[string]> options;
+    in property <int> current;
+    callback picked(int);
+    for option[i] in root.options: SheetRow {
+        text: option;
+        chosen: i == root.current;
+        mark: @image-url("../icons/check.svg");
+        clicked => {
+            root.picked(i);
+            root.close();
+        }
+    }
+}
+
+component SignOutSheet inherits Sheet {
+    property <SourceItem> source: Sources.items[0];
+    title: "Sign out of " + root.source.name + "?";
+    note: "Its music, your play history and all copies leave this phone. The server keeps what it has.";
+    SheetRow {
+        text: "Sign out";
+        clicked => {
+            root.close();
+            Sources.remove(root.source.id);
+        }
+    }
+    SheetRow {
+        text: "Cancel";
+        clicked => { root.close(); }
+    }
+}
+
+component AccentSheet inherits Sheet {
+    title: "Accent color";
+    SheetRow {
+        text: "From the cover";
+        chosen: App.accent-auto;
+        mark: @image-url("../icons/check.svg");
+        clicked => {
+            App.set-auto-accent();
+            root.close();
+        }
+    }
+    for preset in App.accents: SheetRow {
+        text: preset.name;
+        dot: preset.shade;
+        chosen: !App.accent-auto && preset.code == App.accent-code;
+        mark: @image-url("../icons/check.svg");
+        clicked => {
+            App.set-accent(preset.code);
+            root.close();
+        }
+    }
+}
+
+// Stays open, because one may want to change several.
+component SectionsSheet inherits Sheet {
+    title: "Sections on Home";
+    for section[i] in App.section-choices: SheetRow {
+        text: section.title;
+        label: section.title + (section.shown ? ", shown" : ", hidden");
+        chosen: section.shown;
+        mark: @image-url("../icons/check.svg");
+        clicked => { App.toggle-section(i); }
+    }
+}
+
+component EqualizerSheet inherits Sheet {
+    title: "Equalizer";
+    SheetRow {
+        text: "Use the equalizer";
+        label: Equalizer.on ? "Equalizer on" : "Equalizer off";
+        switches: true;
+        on: Equalizer.on;
+        clicked => { Equalizer.switch(!Equalizer.on); }
+    }
+    Choices {
+        for preset[i] in Equalizer.presets: Choice {
+            text: preset;
+            chosen: i == Equalizer.preset;
+            clicked => { Equalizer.choose(i); }
+        }
+    }
+    for band[i] in Equalizer.bands: HorizontalLayout {
+        height: 48px;
+        padding-left: 24px;
+        padding-right: 24px;
+        spacing: 12px;
+        opacity: Equalizer.on ? 1 : 0.45;
+        Label {
+            width: 36px * max(1, Theme.zoom);
+            text: band.name;
+            color: Theme.text-dim;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            // Not live: scrolling may begin on it.
+            Slider {
+                label: band.name + " hertz";
+                reach: 48px;
+                enabled: Equalizer.on;
+                value: (band.gain / Equalizer.range + 1) / 2;
+                moved(to) => { Equalizer.set-band(i, (to * 2 - 1) * Equalizer.range); }
+            }
+        }
+        Label {
+            width: 36px * max(1, Theme.zoom);
+            horizontal-alignment: right;
+            text: band.gain > 0 ? "+" + band.gain : band.gain < 0 ? "\u{2212}" + -band.gain : "0";
+        }
+    }
+}
+
+// The one that is open.
+export component Sheets inherits Rectangle {
+    in property <Edges> safe;
+    function close() { Phone.sheet = SheetKind.none; }
+    if Phone.sheet == SheetKind.sleep: SleepSheet { safe: root.safe; close => { root.close(); } }
+    if Phone.sheet == SheetKind.track: TrackSheet { safe: root.safe; close => { root.close(); } }
+    if Phone.sheet == SheetKind.playlists: PlaylistsSheet { safe: root.safe; close => { root.close(); } }
+    if Phone.sheet == SheetKind.album: AlbumSheet { safe: root.safe; close => { root.close(); } }
+    if Phone.sheet == SheetKind.entry: EntrySheet { safe: root.safe; close => { root.close(); } }
+    if Phone.sheet == SheetKind.add: AddSheet { safe: root.safe; close => { root.close(); } }
+    if Phone.sheet == SheetKind.sort: SortSheet { safe: root.safe; close => { root.close(); } }
+    if Phone.sheet == SheetKind.sign-out: SignOutSheet { safe: root.safe; close => { root.close(); } }
+    if Phone.sheet == SheetKind.accent: AccentSheet { safe: root.safe; close => { root.close(); } }
+    if Phone.sheet == SheetKind.sections: SectionsSheet { safe: root.safe; close => { root.close(); } }
+    if Phone.sheet == SheetKind.equalizer: EqualizerSheet { safe: root.safe; close => { root.close(); } }
+    if Phone.sheet == SheetKind.server-playlists: ChoiceSheet {
+        title: "Sync playlists";
+        options: Sources.items[0].playlist-most == 1 ? ["Off", "From server only"] : ["Off", "From server only", "Both ways"];
+        current: Sources.items[0].playlist-mode;
+        picked(i) => { Sources.set-playlist-sync(Sources.items[0].id, i); }
+        safe: root.safe;
+        close => { root.close(); }
+    }
+    if Phone.sheet == SheetKind.mobile-quality: ChoiceSheet {
+        title: "Quality on mobile data";
+        note: "The server makes smaller files for tracks with a higher bit rate. Less of your data is used, and music starts sooner.";
+        options: Offline.qualities;
+        current: Offline.mobile-quality;
+        picked(i) => { Offline.set-mobile-quality(i); }
+        safe: root.safe;
+        close => { root.close(); }
+    }
+    if Phone.sheet == SheetKind.gain: ChoiceSheet {
+        title: "ReplayGain";
+        note: "By album, quiet tracks of an album stay quieter than its loud ones.";
+        options: ["By track", "By album", "Off"];
+        current: Sound.gain == GainMode.track ? 0 : Sound.gain == GainMode.album ? 1 : 2;
+        picked(i) => { Sound.set-gain(i == 0 ? GainMode.track : i == 1 ? GainMode.album : GainMode.off); }
+        safe: root.safe;
+        close => { root.close(); }
+    }
+    if Phone.sheet == SheetKind.space: ChoiceSheet {
+        title: "Space for copies";
+        note: "When it is full, what was marked last has to wait. With less space than before, the copies that were marked last are deleted.";
+        options: Offline.limits;
+        current: Offline.limit;
+        picked(i) => { Offline.set-limit(i); }
+        safe: root.safe;
+        close => { root.close(); }
+    }
+    if Phone.sheet == SheetKind.copy-quality: ChoiceSheet {
+        title: "Quality of new copies";
+        note: "Copies that are there stay as they are.";
+        options: Offline.qualities;
+        current: Offline.quality;
+        picked(i) => { Offline.set-quality(i); }
+        safe: root.safe;
+        close => { root.close(); }
+    }
+}

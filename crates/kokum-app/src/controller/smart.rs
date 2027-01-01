@@ -155,6 +155,7 @@ impl Controller {
                     smart.set_current(id as i32);
                     c.place_smart(&smart);
                 });
+                c.opened(move |c| c.open_smart(id));
                 c.show_smart_note(&playlist, choices);
                 c.show_tracks(&playlist.name, TrackQuery::Smart(id));
             },

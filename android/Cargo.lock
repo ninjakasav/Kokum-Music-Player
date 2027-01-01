@@ -3066,6 +3066,7 @@ version = "0.0.0"
 dependencies = [
  "android_logger",
  "anyhow",
+ "i-slint-core",
  "jni 0.22.5",
  "kokum-app",
  "kokum-core",
@@ -3112,11 +3113,14 @@ dependencies = [
  "notify",
  "rand 0.9.5",
  "rusqlite",
+ "rustls",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror 2.0.27",
  "ureq",
  "walkdir",
+ "webpki-roots",
 ]
 
 [[package]]

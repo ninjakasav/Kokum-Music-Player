@@ -1,0 +1,110 @@
+import { App, Dialog, Theme } from "../state.slint";
+import { DialogCard, Label, TextField } from "../widgets.slint";
+import { Choice, Heading } from "parts.slint";
+
+component Note inherits Text {
+    font-size: Theme.font(13px);
+    color: Theme.text-dim;
+    wrap: word-wrap;
+}
+
+// Asks for a playlist's name or a station's address, or whether to remove something. Near the top, so that
+// the keyboard has room below.
+export component PhoneDialog inherits Rectangle {
+    in property <Edges> safe;
+    property <Dialog> kind: App.dialog;
+    property <bool> station: root.kind == Dialog.new-station || root.kind == Dialog.edit-station;
+    property <bool> naming: root.kind == Dialog.new-playlist || root.kind == Dialog.rename-playlist;
+    property <bool> can-accept: !App.dialog-busy && (!root.station || App.dialog-url != "")
+        && (!root.naming || App.dialog-name != "");
+    function submit() {
+        if root.can-accept { App.accept-dialog(); }
+    }
+    background: #00000080;
+    TouchArea { clicked => { App.dialog = Dialog.none; } }
+    DialogCard {
+        y: root.safe.top + 48px;
+        width: min(420px, root.width - 32px);
+        height: min(content.preferred-height, root.height - self.y - 16px);
+        clip: true;
+        accessible-label: title.text;
+        Flickable {
+            content-height: content.preferred-height;
+            content := VerticalLayout {
+                width: parent.width;
+                padding: 20px;
+                padding-top: 8px;
+                spacing: 12px;
+                title := Heading {
+                    text: root.kind == Dialog.new-station ? "Add a radio station"
+                        : root.kind == Dialog.edit-station ? "Edit radio station"
+                        : root.kind == Dialog.new-playlist ? "New playlist"
+                        : root.kind == Dialog.rename-playlist ? "Rename playlist"
+                        : root.kind == Dialog.remove-station ? "Remove radio station?"
+                        : root.kind == Dialog.delete-history ? "Delete play history?"
+                        : root.kind == Dialog.remove-copies ? "Remove all copies?"
+                        : root.kind == Dialog.remove-smart ? "Remove smart playlist?"
+                        : "Remove playlist?";
+                }
+                if root.station: TextField {
+                    height: 48px;
+                    border-radius: 24px;
+                    placeholder: "Stream address";
+                    exact: true;
+                    text <=> App.dialog-url;
+                    init => { if root.kind == Dialog.new-station { self.focus(); } }
+                    accepted => { root.submit(); }
+                }
+                if root.station || root.naming: TextField {
+                    height: 48px;
+                    border-radius: 24px;
+                    placeholder: root.station ? "Name (optional)" : "Name";
+                    text <=> App.dialog-name;
+                    init => {
+                        if root.kind != Dialog.new-station {
+                            self.focus();
+                            self.select-all();
+                        }
+                    }
+                    accepted => { root.submit(); }
+                }
+                if root.kind == Dialog.new-playlist && App.dialog-queue > 0: FlexboxLayout {
+                    spacing: 8px;
+                    Choice {
+                        text: "Empty";
+                        chosen: !App.dialog-use-queue;
+                        clicked => { App.dialog-use-queue = false; }
+                    }
+                    Choice {
+                        text: "The queue (" + App.dialog-queue + ")";
+                        chosen: App.dialog-use-queue;
+                        clicked => { App.dialog-use-queue = true; }
+                    }
+                }
+                if App.dialog-note != "": Note { text: App.dialog-note; }
+                if App.dialog-error != "": Note {
+                    text: App.dialog-error;
+                    color: Theme.danger;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Choice {
+                        text: "Cancel";
+                        clicked => { App.dialog = Dialog.none; }
+                    }
+                    Choice {
+                        opacity: root.can-accept ? 1 : 0.5;
+                        text: App.dialog-busy ? (root.station ? "Connecting\u{2026}" : "Saving\u{2026}")
+                            : App.dialog-on-server ? "Delete everywhere"
+                            : root.kind == Dialog.delete-history ? "Delete"
+                            : root.kind == Dialog.new-station ? "Add"
+                            : root.kind == Dialog.new-playlist ? "Create"
+                            : root.station || root.naming ? "Save" : "Remove";
+                        chosen: true;
+                        clicked => { root.submit(); }
+                    }
+                }
+            }
+        }
+    }
+}
