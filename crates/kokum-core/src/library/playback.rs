@@ -125,5 +125,6 @@ impl Library {
 
 /// Whether the server is there and only refused this one play. Something in front of it may answer, too.
 fn answers(provider: &dyn LibraryProvider, e: &Error) -> bool {
-    !matches!(e, Error::Offline(_) | Error::Auth(_) | Error::Secrets(_)) && provider.check().is_ok()
+    !matches!(e, Error::Offline(_) | Error::Auth(_) | Error::Secrets(_) | Error::Certificate { .. })
+        && provider.check().is_ok()
 }

@@ -7,6 +7,7 @@ use serde_json::json;
 use ureq::Agent;
 
 use super::http::{self, PAGE};
+use super::relay::Relay;
 use crate::offline::Quality;
 use crate::provider::*;
 use crate::{
@@ -45,12 +46,15 @@ pub fn descriptor() -> ProviderDescriptor {
                 kind: FieldKind::Secret,
                 required: false,
             },
+            Field::CERTIFICATE,
         ],
         build: Arc::new(|s| {
             let base = http::base_url(s.get("url"))?;
             let username = s.get("username").cloned().unwrap_or_default();
+            let allowed = http::allowed(s)?;
             Ok(Arc::new(JellyfinProvider {
-                agent: http::agent(),
+                agent: http::agent(allowed),
+                relay: allowed.map(|allowed| Relay::to(&base, allowed)).transpose()?,
                 device: format!("{:x}", md5::compute(format!("kokum {base} {username}"))),
                 password: s.get("password").cloned().unwrap_or_default(),
                 base,
@@ -74,6 +78,8 @@ struct JellyfinProvider {
     password: String,
     device: String,
     session: Mutex<Option<Session>>,
+    /// For music, if the server has a certificate that only Kokum accepts.
+    relay: Option<Relay>,
 }
 
 type Response = ureq::http::Response<ureq::Body>;
@@ -147,6 +153,22 @@ impl JellyfinProvider {
         })?;
         let page: Page = serde_json::from_slice(&http::bytes(response)?)?;
         Ok(page.items)
+    }
+
+    fn original(&self, remote_id: &str) -> Result<StreamSource> {
+        let session = self.session()?;
+        Ok(StreamSource {
+            location: format!("{}/Audio/{}/stream?static=true", self.base, http::encode(remote_id)),
+            headers: vec![("Authorization".into(), authorization(&session))],
+            ..Default::default()
+        })
+    }
+
+    fn through(&self, source: StreamSource) -> StreamSource {
+        match &self.relay {
+            Some(relay) => relay.through(source),
+            None => source,
+        }
     }
 
     fn set_favorite(&self, remote_id: &str, favorite: bool) -> Result<()> {
@@ -306,17 +328,12 @@ impl LibraryProvider for JellyfinProvider {
     }
 
     fn stream(&self, remote_id: &str) -> Result<StreamSource> {
-        let session = self.session()?;
-        Ok(StreamSource {
-            location: format!("{}/Audio/{}/stream?static=true", self.base, http::encode(remote_id)),
-            headers: vec![("Authorization".into(), authorization(&session))],
-            ..Default::default()
-        })
+        Ok(self.through(self.original(remote_id)?))
     }
 
     fn download(&self, remote_id: &str, quality: Quality) -> Result<StreamSource> {
-        let source = self.stream(remote_id)?;
-        let Quality::Limited(kbps) = quality else { return Ok(source) };
+        let source = self.original(remote_id)?;
+        let Quality::Limited(kbps) = quality else { return Ok(self.through(source)) };
         // Gives the file as it is, unless it has a higher bit rate. Files have a bit more than their music
         // needs, so one of 320 kbit/s is above that. Jellyfin makes at most 128 kbit/s for each channel.
         let bits = u64::from(kbps) * 1000;
@@ -330,7 +347,7 @@ impl LibraryProvider for JellyfinProvider {
             http::encode(&self.device),
             bits + bits / 20
         );
-        Ok(StreamSource { location, ..source })
+        Ok(self.through(StreamSource { location, ..source }))
     }
 
     fn artwork(&self, artwork_id: &str, size: u32) -> Result<Option<Vec<u8>>> {

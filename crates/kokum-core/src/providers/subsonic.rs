@@ -8,6 +8,7 @@ use ureq::Agent;
 
 use super::best;
 use super::http::{self, PAGE};
+use super::relay::Relay;
 use crate::offline::Quality;
 use crate::provider::*;
 use crate::{Error, LibraryTrack, Lyrics, LyricsLine, PlaylistSync, RemotePlaylist, Result, Track, Traits};
@@ -29,6 +30,7 @@ const FIELDS: &[Field] = &[
         kind: FieldKind::Text,
         required: false,
     },
+    Field::CERTIFICATE,
 ];
 
 /// Album requests at a time: quick over a slow connection, and light on a small server.
@@ -86,6 +88,8 @@ struct SubsonicProvider {
     listing: Listing,
     /// Whether it can start in the middle of music that it makes smaller, once it has said so.
     parts: OnceLock<bool>,
+    /// For music, if the server has a certificate that only Kokum accepts.
+    relay: Option<Relay>,
 }
 
 impl SubsonicProvider {
@@ -99,9 +103,12 @@ impl SubsonicProvider {
             None => None,
         };
         let salt = format!("{:016x}", rand::random::<u64>());
+        let base = base.strip_suffix("/rest").unwrap_or(&base).to_owned();
+        let allowed = http::allowed(settings)?;
         Ok(Arc::new(Self {
-            agent: http::agent(),
-            base: base.strip_suffix("/rest").unwrap_or(&base).to_owned(),
+            agent: http::agent(allowed),
+            relay: allowed.map(|allowed| Relay::to(&base, allowed)).transpose()?,
+            base,
             username: get("username"),
             token: format!("{:x}", md5::compute(get("password") + &salt)),
             salt,
@@ -118,7 +125,12 @@ impl SubsonicProvider {
             Some(b) => ("maxBitRate", b.as_str()),
             None => ("format", "raw"),
         };
-        StreamSource { location: self.url("stream", &[("id", remote_id), quality]), ..Default::default() }
+        let location = self.url("stream", &[("id", remote_id), quality]);
+        let source = StreamSource { location, ..Default::default() };
+        match &self.relay {
+            Some(relay) => relay.through(source),
+            None => source,
+        }
     }
 
     /// The same to play it, for which one may want to go elsewhere in it.

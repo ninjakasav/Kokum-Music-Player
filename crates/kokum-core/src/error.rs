@@ -7,6 +7,10 @@ pub enum Error {
     Settings(String),
     #[error("sign-in failed: {0}")]
     Auth(String),
+    /// The server showed a certificate that Kokum doesn't accept by itself. The user can allow it: as the
+    /// source's setting [`CERTIFICATE`](crate::CERTIFICATE), with this fingerprint.
+    #[error("the server\u{2019}s certificate wasn\u{2019}t accepted: {reason}")]
+    Certificate { reason: String, fingerprint: String },
     #[error("offline: {0}")]
     Offline(String),
     #[error("server error: {0}")]

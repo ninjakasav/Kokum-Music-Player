@@ -174,7 +174,10 @@ fn ago(seconds: i64) -> String {
 }
 
 pub(super) fn sentence(error: &Error) -> String {
-    let text = error.to_string();
+    capitalized(&error.to_string())
+}
+
+pub(super) fn capitalized(text: &str) -> String {
     let mut chars = text.chars();
     chars.next().map_or(String::new(), |first| first.to_uppercase().chain(chars).collect())
 }

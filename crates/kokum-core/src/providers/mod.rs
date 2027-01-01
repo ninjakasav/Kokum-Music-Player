@@ -5,7 +5,9 @@ mod folder;
 pub(crate) mod http;
 mod jellyfin;
 mod names;
+mod relay;
 mod subsonic;
+mod tls;
 
 pub(crate) use folder::is_music;
 

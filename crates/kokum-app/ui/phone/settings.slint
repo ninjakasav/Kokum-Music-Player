@@ -85,7 +85,7 @@ export component SettingsPage inherits Flickable {
         }
         SettingRow {
             title: "Address and password";
-            value: Sources.password-missing ? "The password is missing." : "";
+            value: Sources.password-missing ? "The password is missing." : "Also if the server has a new certificate.";
             failed: Sources.password-missing;
             enabled: !root.source.syncing && !root.source.playlist-syncing;
             clicked => { Sources.edit(root.source.id); }

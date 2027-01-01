@@ -155,7 +155,9 @@ impl Library {
                     log::warn!("a track of source {} wasn't copied: {e}", key.source);
                     match e {
                         Error::Offline(_) => drop(self.look_for(key.source)),
-                        Error::Auth(_) | Error::Secrets(_) => drop(refused.insert(key.source)),
+                        Error::Auth(_) | Error::Secrets(_) | Error::Certificate { .. } => {
+                            refused.insert(key.source);
+                        }
                         _ => {}
                     }
                     failed.insert(key.clone(), e.to_string());

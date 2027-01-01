@@ -7,7 +7,8 @@ use ureq::config::RedirectAuthHeaders;
 use ureq::unversioned::transport::DefaultConnector;
 
 use super::names::Remembering;
-use crate::{Error, Result};
+use super::tls::{self, Fingerprint};
+use crate::{CERTIFICATE, Error, Result, Settings};
 
 pub const CLIENT: &str = "Kokum";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -21,7 +22,8 @@ pub const QUESTION_TIMEOUT: Option<Duration> = Some(Duration::from_secs(4));
 const SILENCE: Option<Duration> = Some(Duration::from_secs(60));
 const MAX_BODY: u64 = 64 * 1024 * 1024;
 
-pub fn agent() -> Agent {
+/// `allowed` is the certificate that the user has allowed.
+pub fn agent(allowed: Option<Fingerprint>) -> Agent {
     let config = Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(10)))
         .timeout_global(Some(Duration::from_secs(60)))
@@ -29,7 +31,7 @@ pub fn agent() -> Agent {
         .max_idle_connections_per_host(8)
         .user_agent(format!("{CLIENT}/{VERSION}"))
         .build();
-    Agent::with_parts(config, DefaultConnector::default(), Remembering)
+    Agent::with_parts(config, tls::connector(allowed), Remembering)
 }
 
 /// For whole tracks. Some are large and some connections slow, so there is no limit for all of it.
@@ -45,6 +47,25 @@ pub fn download_agent() -> Agent {
     Agent::with_parts(config, DefaultConnector::default(), Remembering)
 }
 
+/// For music that the player or a download asks for.
+pub fn relay_agent(allowed: Fingerprint) -> Agent {
+    let config = Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(10)))
+        .timeout_per_read(SILENCE)
+        .timeout_per_write(SILENCE)
+        .redirect_auth_headers(RedirectAuthHeaders::SameHost)
+        // They are passed on.
+        .http_status_as_error(false)
+        .user_agent(format!("{CLIENT}/{VERSION}"))
+        .build();
+    Agent::with_parts(config, tls::connector(Some(allowed)), Remembering)
+}
+
+/// The certificate that the user has allowed.
+pub fn allowed(settings: &Settings) -> Result<Option<Fingerprint>> {
+    settings.get(CERTIFICATE).map(|text| Fingerprint::parse(text)).transpose()
+}
+
 /// Checks a server address and drops its trailing slash.
 pub fn base_url(input: Option<&String>) -> Result<String> {
     let url = input.map_or("", String::as_str).trim().trim_end_matches('/');
@@ -57,6 +78,9 @@ pub fn base_url(input: Option<&String>) -> Result<String> {
 
 /// Request errors can hold the URL, and with it credentials, so only known parts are kept.
 pub fn error(e: ureq::Error) -> Error {
+    if let Some(refusal) = tls::refusal(&e) {
+        return refusal;
+    }
     match e {
         ureq::Error::StatusCode(401 | 403) => {
             Error::Auth("the server refused the user name or password".into())

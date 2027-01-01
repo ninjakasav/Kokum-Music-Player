@@ -53,7 +53,9 @@ impl Library {
         let mut new = self.prepare(&source.kind, name, &all)?;
         new.secrets.retain(|key, _| settings.get(key).is_some_and(|value| !value.is_empty()));
 
-        if new.public == source.settings && new.secrets.is_empty() {
+        // After a failure, the user may want to know whether it works now, or to allow a new certificate.
+        let same = new.public == source.settings && new.secrets.is_empty();
+        if same && source.error.is_none() {
             self.db().edit_source(id, &new.name, &new.public)?;
             return Ok(false);
         }

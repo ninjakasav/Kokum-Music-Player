@@ -7,6 +7,9 @@ use std::sync::Arc;
 use crate::offline::Quality;
 use crate::{Error, LibraryTrack, Lyrics, PlaylistSync, RemotePlaylist, Result, Track};
 
+/// The setting with the fingerprint of the one certificate that the user has allowed for a server.
+pub const CERTIFICATE: &str = "certificate";
+
 /// Values for a provider's [`Field`]s, by key.
 pub type Settings = BTreeMap<String, String>;
 
@@ -158,6 +161,8 @@ pub enum FieldKind {
     Url,
     /// Kept in the keychain.
     Secret,
+    /// A certificate's fingerprint. Not in the forms: it is there once the user has allowed one.
+    Certificate,
 }
 
 /// One setting; the forms to add and edit a source are built from these.
@@ -168,6 +173,17 @@ pub struct Field {
     pub placeholder: &'static str,
     pub kind: FieldKind,
     pub required: bool,
+}
+
+impl Field {
+    /// For servers.
+    pub const CERTIFICATE: Self = Self {
+        key: CERTIFICATE,
+        label: "Certificate",
+        placeholder: "",
+        kind: FieldKind::Certificate,
+        required: false,
+    };
 }
 
 type Build = dyn Fn(&Settings) -> Result<Arc<dyn LibraryProvider>> + Send + Sync;

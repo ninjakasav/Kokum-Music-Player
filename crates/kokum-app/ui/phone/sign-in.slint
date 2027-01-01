@@ -112,6 +112,30 @@ export component SignIn inherits Rectangle {
                 text: Sources.error;
                 color: Theme.danger;
                 wrap: word-wrap;
+                overflow: clip;
+            }
+            if Sources.fingerprint != "": VerticalLayout {
+                spacing: 12px;
+                Label {
+                    text: Sources.fingerprint-note;
+                    color: Theme.text-dim;
+                    wrap: word-wrap;
+                    overflow: clip;
+                }
+                Label {
+                    text: Sources.fingerprint;
+                    font-family: "monospace";
+                    wrap: char-wrap;
+                    overflow: clip;
+                }
+                Choice {
+                    height: 48px;
+                    text: "It is the same, allow it";
+                    clicked => {
+                        Sources.allow-certificate();
+                        root.go();
+                    }
+                }
             }
         }
     }

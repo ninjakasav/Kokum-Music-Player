@@ -373,6 +373,11 @@ export global Sources {
     in property <bool> password-missing;
     in-out property <string> name;
     in property <string> error;
+    // Of the server's certificate, if Kokum doesn't accept that by itself.
+    in property <string> fingerprint;
+    out property <string> fingerprint-note: "A server at home often has a certificate of its own, and another one after it was renewed. Compare its SHA-256 fingerprint with the one on your server. If it is the same, allow it, and Kokum accepts only this one. If it isn\u{2019}t, somebody else may be answering.";
+    // For the next try.
+    callback allow-certificate();
     // Trying the settings.
     in property <bool> working;
 

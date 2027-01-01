@@ -64,7 +64,7 @@ impl Release {
 
 /// Asks GitHub. It learns nothing but the running version.
 pub fn latest() -> Result<Release> {
-    let request = http::agent().get(LATEST).header("Accept", "application/vnd.github+json");
+    let request = http::agent(None).get(LATEST).header("Accept", "application/vnd.github+json");
     let mut response = request.config().timeout_global(TIMEOUT).build().call().map_err(|e| match e {
         // Everyone behind the same address shares a limit.
         ureq::Error::StatusCode(403 | 429) => {
