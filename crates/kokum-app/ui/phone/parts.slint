@@ -101,12 +101,11 @@ export component PlayButton inherits Rectangle {
     accessible-action-default => { area.clicked(); }
     property <length> mark: root.width * 0.36;
     if !root.playing: Image {
-        // The triangle's middle is left of its box's.
-        x: (root.width - self.width) / 2 + root.width * 0.03;
+        // Its corners are equally far from the middle of its box.
         width: root.mark;
         height: root.mark;
         image-fit: contain;
-        source: @image-url("../icons/play.svg");
+        source: @image-url("icons/play.svg");
         colorize: Theme.on-accent;
     }
     for side in root.playing ? [-1, 1] : []: Rectangle {

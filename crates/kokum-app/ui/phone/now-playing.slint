@@ -93,7 +93,7 @@ component Controls inherits VerticalLayout {
         alignment: center;
         spacing: 24px;
         SkipButton {
-            icon: @image-url("../icons/previous.svg");
+            icon: @image-url("icons/previous.svg");
             label: "Previous";
             clicked => { App.previous(); }
         }
@@ -104,7 +104,7 @@ component Controls inherits VerticalLayout {
             clicked => { App.toggle(); }
         }
         SkipButton {
-            icon: @image-url("../icons/next.svg");
+            icon: @image-url("icons/next.svg");
             label: "Next";
             clicked => { App.next(); }
         }
@@ -112,34 +112,34 @@ component Controls inherits VerticalLayout {
     HorizontalLayout {
         alignment: space-between;
         SwitchButton {
-            icon: @image-url("../icons/heart-small.svg");
+            icon: @image-url("icons/heart-small.svg");
             enabled: App.has-track && !App.live;
             on: App.now.favorite;
             label: self.on ? "Remove from favorites" : "Add to favorites";
             clicked => { App.toggle-favorite(); }
         }
         SwitchButton {
-            icon: @image-url("../icons/shuffle.svg");
+            icon: @image-url("icons/shuffle.svg");
             on: App.shuffle;
             label: self.on ? "Shuffle on" : "Shuffle off";
             clicked => { App.toggle-shuffle(); }
         }
         SwitchButton {
-            icon: @image-url("../icons/repeat.svg");
+            icon: @image-url("icons/repeat.svg");
             caption: App.repeat == RepeatMode.one ? "1" : "";
             on: App.repeat != RepeatMode.off;
             label: App.repeat == RepeatMode.off ? "Repeat off" : App.repeat == RepeatMode.all ? "Repeat all" : "Repeat one";
             clicked => { App.cycle-repeat(); }
         }
         SwitchButton {
-            icon: @image-url("../icons/mic.svg");
+            icon: @image-url("icons/mic.svg");
             on: Phone.player-view == PlayerView.lyrics;
             enabled: self.on || !App.live;
             label: self.on ? "Hide the lyrics" : "Show the lyrics";
             clicked => { Phone.player-view = self.on ? PlayerView.cover : PlayerView.lyrics; }
         }
         SwitchButton {
-            icon: @image-url("../icons/view-list.svg");
+            icon: @image-url("icons/view-list.svg");
             on: Phone.player-view == PlayerView.queue;
             label: self.on ? "Hide the queue" : "Show the queue";
             clicked => { Phone.player-view = self.on ? PlayerView.cover : PlayerView.queue; }
@@ -204,7 +204,7 @@ export component NowPlaying inherits Rectangle {
             width: 48px;
             icon-size: 20px;
             fill: transparent;
-            icon: @image-url("../icons/chevron-down.svg");
+            icon: @image-url("icons/chevron-down.svg");
             label: "Close Now Playing";
             clicked => { root.close(); }
         }
@@ -214,7 +214,7 @@ export component NowPlaying inherits Rectangle {
             IconButton {
                 width: 48px;
                 fill: transparent;
-                icon: @image-url("../icons/minus.svg");
+                icon: @image-url("icons/minus.svg");
                 label: "Lyrics half a second earlier";
                 clicked => { Lyrics.change-offset(Lyrics.offset - 500); }
             }
@@ -231,7 +231,7 @@ export component NowPlaying inherits Rectangle {
             IconButton {
                 width: 48px;
                 fill: transparent;
-                icon: @image-url("../icons/plus.svg");
+                icon: @image-url("icons/plus.svg");
                 label: "Lyrics half a second later";
                 clicked => { Lyrics.change-offset(Lyrics.offset + 500); }
             }
@@ -243,7 +243,7 @@ export component NowPlaying inherits Rectangle {
             color: Theme.text-dim;
         }
         SwitchButton {
-            icon: @image-url("../icons/moon.svg");
+            icon: @image-url("icons/moon.svg");
             on: Sleep.text != "";
             label: self.on ? "Sleep timer: " + Sleep.text : "Sleep timer";
             clicked => { Phone.sheet = SheetKind.sleep; }
