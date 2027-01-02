@@ -59,6 +59,7 @@ impl Db {
     pub fn remove_source(&mut self, id: i64) -> Result<()> {
         let tx = self.conn.transaction()?;
         Self::remove_from_playlists(&tx, id)?;
+        Self::unmark_albums(&tx, id)?;
         tx.execute("DELETE FROM sources WHERE id = ?", [id])?;
         tx.commit()?;
         Ok(())

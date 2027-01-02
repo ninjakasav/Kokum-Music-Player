@@ -317,6 +317,30 @@ fn a_removed_source_takes_its_copies_along() {
 }
 
 #[test]
+fn a_removed_source_takes_the_marks_of_its_albums_along() {
+    let test = test();
+    let (url, _server) = serve(vec![song("d", "Low", 100)]);
+    let settings = [("url", url.as_str()), ("username", "me"), ("password", "x")];
+    let settings: Settings = settings.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    let other = test.library.add_source("navidrome", "", &settings).unwrap();
+    test.library.sync(other, &mut |_| {}).unwrap();
+    let marks = || test.library.db().offline_numbers().unwrap().marks;
+    // The library misses the last one, perhaps only for a while.
+    for album in ["Low", "High", "Gone"] {
+        test.keep_album(album, true);
+    }
+    test.keep(&["a"], true);
+    assert_eq!(marks(), 4);
+    // "Low" is in the other source as well.
+    test.library.remove_source(test.source).unwrap();
+    assert_eq!(marks(), 2);
+    test.copy();
+    assert_eq!(test.copied(), "d");
+    test.library.remove_source(other).unwrap();
+    assert_eq!(marks(), 0);
+}
+
+#[test]
 fn less_is_loaded_where_data_is_dear() {
     let test = test();
     assert!(test.stream("a").unwrap().contains("format=raw"));

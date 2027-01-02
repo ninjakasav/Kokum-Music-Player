@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use rusqlite::params;
+use rusqlite::{Transaction, params};
 
 use super::Db;
 use crate::Result;
@@ -62,6 +62,21 @@ impl Db {
             }?;
         }
         tx.commit()?;
+        Ok(())
+    }
+
+    /// Takes the marks from albums that only this source has. Those of tracks go with the source itself.
+    pub(super) fn unmark_albums(tx: &Transaction, source: i64) -> Result<()> {
+        // Without another source, also from albums that are missing at the moment.
+        tx.execute(
+            "DELETE FROM offline_wants AS w WHERE w.album IS NOT NULL
+                 AND NOT EXISTS (SELECT 1 FROM tracks t WHERE t.source_id <> ?1
+                     AND t.album = w.album AND t.album_artist = w.album_artist)
+                 AND (EXISTS (SELECT 1 FROM tracks t WHERE t.source_id = ?1
+                         AND t.album = w.album AND t.album_artist = w.album_artist)
+                     OR NOT EXISTS (SELECT 1 FROM sources WHERE id <> ?1))",
+            [source],
+        )?;
         Ok(())
     }
 

@@ -71,6 +71,9 @@ struct Session {
     user: String,
 }
 
+/// What Jellyfin's list of devices says.
+const DEVICE: &str = if cfg!(target_os = "android") { "Android" } else { "Desktop" };
+
 struct JellyfinProvider {
     agent: Agent,
     base: String,
@@ -103,7 +106,7 @@ impl JellyfinProvider {
             id: String,
         }
         let identity = format!(
-            "MediaBrowser Client=\"{}\", Device=\"Desktop\", DeviceId=\"{}\", Version=\"{}\"",
+            "MediaBrowser Client=\"{}\", Device=\"{DEVICE}\", DeviceId=\"{}\", Version=\"{}\"",
             http::CLIENT,
             self.device,
             http::VERSION
